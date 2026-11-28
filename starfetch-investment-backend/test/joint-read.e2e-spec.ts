@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { ERROR_CODES } from '../src/common/errors/error-codes';
-import { TestApp, cleanDatabase, createTestApp } from './utils/test-app';
+import { TestApp, cleanDatabase, createTestApp, elevateAfterLogin } from './utils/test-app';
 
 const PASSWORD = 'Tr0ub4dor&3starfetch';
 const CSRF_HEADER = 'x-csrf-token';
@@ -41,7 +41,6 @@ describe('Phase 3B Step 3 — Joint Investor READ APIs (e2e, real PostgreSQL)', 
     idC = (await makeVerifiedInvestor('outsider-c@starfetch.dev', 'Outsider', 'Gamma')).userId;
     idD = (await makeVerifiedInvestor('pending-d@starfetch.dev', 'Pending', 'Delta')).userId;
     idStaff = (await makeVerifiedInvestor('staff-e@starfetch.dev', 'Staff', 'Omega')).userId;
-    await t.prisma.user.update({ where: { id: idStaff }, data: { role: 'STAFF' } });
 
     // ── Account 1: single member A, awaiting second holder; invitation to D.
     acct1 = await t.prisma.jointAccount
@@ -141,7 +140,10 @@ describe('Phase 3B Step 3 — Joint Investor READ APIs (e2e, real PostgreSQL)', 
     b = await login('member-b@starfetch.dev');
     c = await login('outsider-c@starfetch.dev');
     d = await login('pending-d@starfetch.dev');
+    // Admin A1 item 14: log in as INVESTOR, then elevate with a STAFF-claim
+    // token for the same live session (investor login refuses STAFF).
     staff = await login('staff-e@starfetch.dev');
+    staff = { ...staff, token: await elevateAfterLogin(t, idStaff, staff.token, 'STAFF') };
   }, 60_000);
 
   afterAll(async () => {

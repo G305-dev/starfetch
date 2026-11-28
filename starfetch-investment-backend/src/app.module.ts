@@ -14,6 +14,7 @@ import { VerificationDocumentsModule } from './modules/verification-documents/ve
 import { IndividualKycModule } from './modules/individual-kyc/individual-kyc.module';
 import { CorporateKycDocumentsModule } from './modules/corporate-kyc-documents/corporate-kyc-documents.module';
 import { MarketDataModule } from './modules/market-data/market-data.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { MarketDataModule } from './modules/market-data/market-data.module';
     IndividualKycModule,
     CorporateKycDocumentsModule,
     MarketDataModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

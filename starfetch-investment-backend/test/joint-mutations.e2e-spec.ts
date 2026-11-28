@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { ERROR_CODES } from '../src/common/errors/error-codes';
-import { TestApp, cleanDatabase, createTestApp } from './utils/test-app';
+import { TestApp, cleanDatabase, createTestApp, elevateAfterLogin } from './utils/test-app';
 
 const PASSWORD = 'Tr0ub4dor&3starfetch';
 const CSRF_HEADER = 'x-csrf-token';
@@ -25,12 +25,14 @@ describe('Phase 3B Step 4 — joint account creation & invitation workflow (e2e,
     t = await createTestApp();
     await cleanDatabase(t.prisma);
     const staffId = await makeVerified('staffer@starfetch.dev', 'Sade', 'Five');
-    await t.prisma.user.update({ where: { id: staffId }, data: { role: 'STAFF' } }); // BEFORE login — JWT carries the role claim at mint time
     a = await verifiedLogin('creator@starfetch.dev', 'Ada', 'One');
     b = await verifiedLogin('invitee@starfetch.dev', 'Bola', 'Two');
     c = await verifiedLogin('unrelated@starfetch.dev', 'Chris', 'Three');
     v = await verifiedLogin('second@starfetch.dev', 'Vera', 'Four');
+    // Admin A1 item 14: investor login refuses STAFF, so log in as INVESTOR,
+    // then elevate and carry a STAFF-claim token for the same live session.
     staff = await login('staffer@starfetch.dev', staffId);
+    staff = { ...staff, token: await elevateAfterLogin(t, staffId, staff.token, 'STAFF') };
   }, 90_000);
 
   beforeEach(() => {

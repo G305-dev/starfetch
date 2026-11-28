@@ -24,7 +24,7 @@ import { countActiveMembers, lockJointAccount } from '../src/modules/joint/joint
 import { JointModule } from '../src/modules/joint/joint.module';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { ERROR_CODES } from '../src/common/errors/error-codes';
-import { TestApp, cleanDatabase, createTestApp } from './utils/test-app';
+import { TestApp, cleanDatabase, createTestApp, elevateAfterLogin } from './utils/test-app';
 
 const PASSWORD = 'Tr0ub4dor&3starfetch';
 const CSRF_HEADER = 'x-csrf-token';
@@ -121,7 +121,6 @@ describe('Phase 3B Step 2 — authorization & security foundation (e2e, real Pos
     outsiderId = (await makeVerifiedInvestor('outsider@starfetch.dev')).userId;
     pendingId = (await makeVerifiedInvestor('pending@starfetch.dev')).userId;
     staffId = (await makeVerifiedInvestor('staff@starfetch.dev')).userId;
-    await t.prisma.user.update({ where: { id: staffId }, data: { role: 'STAFF' } });
 
     // Account A: member belongs (JOINT portfolio holding 999_999_00 kobo).
     acctA = await makeJointAccount(memberId, 999_999_00n);
@@ -167,7 +166,10 @@ describe('Phase 3B Step 2 — authorization & security foundation (e2e, real Pos
     member = await loginActive('member@starfetch.dev');
     outsider = await loginActive('outsider@starfetch.dev');
     pending = await loginActive('pending@starfetch.dev');
+    // Admin A1 item 14: log in as INVESTOR, then elevate with a STAFF-claim
+    // token for the same live session (investor login refuses STAFF).
     staff = await loginActive('staff@starfetch.dev');
+    staff = { ...staff, token: await elevateAfterLogin(t, staffId, staff.token, 'STAFF') };
   }, 60_000);
 
   afterAll(async () => {

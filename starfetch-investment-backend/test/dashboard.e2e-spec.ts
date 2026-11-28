@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { UserRole } from '@prisma/client';
-import { TestApp, cleanDatabase, createTestApp } from './utils/test-app';
+import { TestApp, cleanDatabase, createTestApp, elevateAfterLogin } from './utils/test-app';
 
 const PASSWORD = 'a perfectly valid passphrase';
 
@@ -108,11 +108,17 @@ describe('Phase 2D — investor dashboard read APIs (e2e, real PostgreSQL)', () 
 
     it('denies non-INVESTOR roles (403 FORBIDDEN)', async () => {
       const staff = await createVerifiedInvestor(t, 'staff@example.com');
-      await t.prisma.user.update({ where: { id: staff.userId }, data: { role: UserRole.STAFF } });
-      const login = await request(t.server)
+      // Admin A1 item 14: investor login now refuses non-INVESTOR users (generic
+      // 401), so elevate AFTER login and present a token whose role claim matches
+      // the current STAFF role for the same live session — the role authorizer
+      // must still answer 403.
+      const elevatedToken = await elevateAfterLogin(t, staff.userId, staff.accessToken, UserRole.STAFF);
+      const refused = await request(t.server)
         .post('/api/v1/auth/login')
         .send({ email: 'staff@example.com', password: PASSWORD })
-        .expect(200);
+        .expect(401);
+      expect(refused.body.error.code).toBe('INVALID_CREDENTIALS');
+      const login = { body: { data: { accessToken: elevatedToken } } };
       const res = await request(t.server)
         .get('/api/v1/me/portfolio')
         .set('Authorization', `Bearer ${login.body.data.accessToken}`)
@@ -185,11 +191,17 @@ describe('Phase 2D — investor dashboard read APIs (e2e, real PostgreSQL)', () 
 
     it('denies non-INVESTOR roles (403 FORBIDDEN)', async () => {
       const staff = await createVerifiedInvestor(t, 'stafftx@example.com');
-      await t.prisma.user.update({ where: { id: staff.userId }, data: { role: UserRole.ADMIN } });
-      const login = await request(t.server)
+      // Admin A1 item 14: investor login now refuses non-INVESTOR users (generic
+      // 401), so elevate AFTER login and present a token whose role claim matches
+      // the current ADMIN role for the same live session — the role authorizer
+      // must still answer 403.
+      const elevatedToken = await elevateAfterLogin(t, staff.userId, staff.accessToken, UserRole.ADMIN);
+      const refused = await request(t.server)
         .post('/api/v1/auth/login')
         .send({ email: 'stafftx@example.com', password: PASSWORD })
-        .expect(200);
+        .expect(401);
+      expect(refused.body.error.code).toBe('INVALID_CREDENTIALS');
+      const login = { body: { data: { accessToken: elevatedToken } } };
       const res = await request(t.server)
         .get('/api/v1/me/transactions')
         .set('Authorization', `Bearer ${login.body.data.accessToken}`)

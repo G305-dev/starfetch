@@ -1517,3 +1517,393 @@ model IndividualKycWorkerRequestNonce {
   @@index([expiresAt])
   @@map("individual_kyc_worker_request_nonces")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase A1 — admin staff security foundation (migration M1).
+//
+// Staff identities are a SEPARATE principal space: no relation to `User`, no
+// shadow investor rows, and no change to any financial or KYC actor relation.
+// Constraints that Prisma cannot express (CHECKs, partial unique indexes,
+// append-only triggers, the audit hash chain, the permission catalogue seed)
+// live in migration 20261127120000_admin_a1_staff_security_foundation.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum StaffAccountStatus {
+  INVITED
+  PENDING_MFA
+  ACTIVE
+  SUSPENDED
+  OFFBOARDED
+}
+
+/// WEBAUTHN is reserved; passkeys are NOT operational in A1.
+enum StaffMfaFactorType {
+  TOTP
+  WEBAUTHN
+}
+
+enum StaffMfaFactorStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+enum StaffChallengePurpose {
+  LOGIN
+  ENROLMENT
+  STEP_UP
+}
+
+model StaffAccount {
+  id                  String             @id @default(uuid()) @db.Uuid
+  /// Display email as provisioned (trimmed). Any domain (D-18); invitation-only.
+  email               String             @db.VarChar(254)
+  /// trim + lower-case only. No provider-specific dot/plus folding (D-18).
+  normalizedEmail     String             @unique @db.VarChar(254)
+  displayName         String             @db.VarChar(120)
+  /// Argon2id; null until the invitation is accepted.
+  passwordHash        String?
+  status              StaffAccountStatus @default(INVITED)
+  passwordChangedAt   DateTime?          @db.Timestamptz(3)
+  lockedUntil         DateTime?          @db.Timestamptz(3)
+  activatedAt         DateTime?          @db.Timestamptz(3)
+  suspendedAt         DateTime?          @db.Timestamptz(3)
+  suspendReason       String?            @db.VarChar(200)
+  offboardedAt        DateTime?          @db.Timestamptz(3)
+  lastLoginAt         DateTime?          @db.Timestamptz(3)
+  isBootstrapIdentity Boolean            @default(false)
+  /// Bumped on every security-relevant change; step-up grants bind to it.
+  version             Int                @default(1)
+  /// Hardening (H-07): set atomically when a recovery code is used. While set,
+  /// the account cannot sign in. A1 has no path to clear it (DB trigger); the
+  /// A2 independent-approval workflow replaces that guard.
+  recoveryReviewRequiredAt      DateTime? @db.Timestamptz(3)
+  recoveryReviewAuthorizationId String?   @unique @db.Uuid
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
+
+  invitations            StaffInvitation[]            @relation("InvitationFor")
+  issuedInvitations      StaffInvitation[]            @relation("InvitationIssuer")
+  mfaFactors             StaffMfaFactor[]
+  recoveryCodes          StaffRecoveryCode[]
+  challenges             StaffAuthChallenge[]
+  sessions               StaffSession[]
+  stepUpGrants           StaffStepUpGrant[]
+  roleAssignments        StaffRoleAssignment[]
+  passwordResets         StaffPasswordReset[]
+  recoveryAuthorizations StaffRecoveryAuthorization[] @relation("RecoveryAuthorizationOwner")
+  recoveryReviewAuthorization StaffRecoveryAuthorization? @relation("RecoveryReviewPending", fields: [recoveryReviewAuthorizationId], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@map("staff_accounts")
+}
+
+model StaffInvitation {
+  id                String    @id @default(uuid()) @db.Uuid
+  staffAccountId    String    @db.Uuid
+  tokenHash         String    @unique @db.Char(64)
+  enrolmentPinHmac  String    @db.Char(64)
+  pinAttempts       Int       @default(0)
+  pinConsumedAt     DateTime? @db.Timestamptz(3)
+  /// Null only for bootstrap-CLI invitations, which then require approvalReference (CHECK).
+  invitedByStaffId  String?   @db.Uuid
+  approvalReference String?   @db.VarChar(120)
+  expiresAt         DateTime  @db.Timestamptz(3)
+  acceptedAt        DateTime? @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  revokeReason      String?   @db.VarChar(40)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  staffAccount StaffAccount  @relation("InvitationFor", fields: [staffAccountId], references: [id], onDelete: Restrict)
+  invitedBy    StaffAccount? @relation("InvitationIssuer", fields: [invitedByStaffId], references: [id], onDelete: Restrict)
+
+  @@index([staffAccountId])
+  @@map("staff_invitations")
+}
+
+model StaffMfaFactor {
+  id               String               @id @default(uuid()) @db.Uuid
+  staffAccountId   String               @db.Uuid
+  type             StaffMfaFactorType
+  status           StaffMfaFactorStatus @default(PENDING)
+  /// AES-256-GCM ciphertext (base64); AAD = staffId|factorId|keyVersion.
+  secretCiphertext String
+  secretIv         String               @db.VarChar(32)
+  secretAuthTag    String               @db.VarChar(32)
+  keyVersion       String               @db.VarChar(64)
+  /// RFC 6238 replay prevention: a code is accepted only for a step > lastUsedStep.
+  lastUsedStep     BigInt               @default(0)
+  /// Hardening (H-10): incremented on every status change; factor step-up grants bind to it.
+  version          Int                  @default(1)
+  confirmedAt      DateTime?            @db.Timestamptz(3)
+  revokedAt        DateTime?            @db.Timestamptz(3)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+
+  staffAccount StaffAccount         @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+  sessions     StaffSession[]
+  challenges   StaffAuthChallenge[]
+
+  @@index([staffAccountId, status])
+  @@map("staff_mfa_factors")
+}
+
+model StaffRecoveryCode {
+  id             String    @id @default(uuid()) @db.Uuid
+  staffAccountId String    @db.Uuid
+  batchId        String    @db.Uuid
+  codeHmac       String    @unique @db.Char(64)
+  usedAt         DateTime? @db.Timestamptz(3)
+  invalidatedAt  DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+
+  @@index([staffAccountId, batchId])
+  @@map("staff_recovery_codes")
+}
+
+model StaffAuthChallenge {
+  id                String                @id @default(uuid()) @db.Uuid
+  staffAccountId    String                @db.Uuid
+  purpose           StaffChallengePurpose
+  /// LOGIN/ENROLMENT: SHA-256 of the __Host-sf_admin_mfa token. STEP_UP: null (bound to sessionId).
+  tokenHash         String?               @unique @db.Char(64)
+  sessionId         String?               @db.Uuid
+  enrolmentFactorId String?               @db.Uuid
+  ipClassHash       String                @db.Char(64)
+  attempts          Int                   @default(0)
+  expiresAt         DateTime              @db.Timestamptz(3)
+  consumedAt        DateTime?             @db.Timestamptz(3)
+  consumedReason    String?               @db.VarChar(24)
+  lockedAt          DateTime?             @db.Timestamptz(3)
+  /// LOGIN/ENROLMENT: when the password was verified. Re-issue never extends a
+  /// pending login beyond 15 minutes from this instant.
+  passwordVerifiedAt DateTime?            @db.Timestamptz(3)
+  // STEP_UP binding (all required for STEP_UP by CHECK).
+  operation         String?               @db.VarChar(80)
+  targetType        String?               @db.VarChar(60)
+  targetId          String?               @db.VarChar(80)
+  targetVersion     Int?
+  payloadHash       String?               @db.Char(64)
+  /// Hardening (H-02): the challenge that replaced this one (re-issue or a new
+  /// login). A failure recorded against a replaced challenge is carried to the
+  /// replacement, so counters are never lost or reset by a race.
+  replacedById      String?               @db.Uuid
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+
+  staffAccount    StaffAccount         @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+  session         StaffSession?        @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  enrolmentFactor StaffMfaFactor?      @relation(fields: [enrolmentFactorId], references: [id], onDelete: Restrict)
+  replacedBy      StaffAuthChallenge?  @relation("ChallengeReplacement", fields: [replacedById], references: [id], onDelete: Restrict)
+  replaces        StaffAuthChallenge[] @relation("ChallengeReplacement")
+
+  @@index([staffAccountId, createdAt])
+  @@map("staff_auth_challenges")
+}
+
+model StaffSession {
+  id                String    @id @default(uuid()) @db.Uuid
+  staffAccountId    String    @db.Uuid
+  tokenHash         String    @unique @db.Char(64)
+  factorId          String    @db.Uuid
+  amr               String[]
+  recoveryCodeUsed  Boolean   @default(false)
+  mfaVerifiedAt     DateTime  @db.Timestamptz(3)
+  createdAt         DateTime  @db.Timestamptz(3)
+  lastActivityAt    DateTime  @db.Timestamptz(3)
+  idleExpiresAt     DateTime  @db.Timestamptz(3)
+  absoluteExpiresAt DateTime  @db.Timestamptz(3)
+  ipClassHash       String    @db.Char(64)
+  ipClassLabel      String    @db.VarChar(64)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  revokeReason      String?   @db.VarChar(40)
+
+  staffAccount StaffAccount         @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+  factor       StaffMfaFactor       @relation(fields: [factorId], references: [id], onDelete: Restrict)
+  challenges   StaffAuthChallenge[]
+  stepUpGrants StaffStepUpGrant[]
+
+  @@index([staffAccountId, createdAt])
+  @@map("staff_sessions")
+}
+
+model StaffStepUpGrant {
+  id             String    @id @default(uuid()) @db.Uuid
+  staffAccountId String    @db.Uuid
+  sessionId      String    @db.Uuid
+  challengeId    String    @unique @db.Uuid
+  tokenHash      String    @unique @db.Char(64)
+  operation      String    @db.VarChar(80)
+  targetType     String    @db.VarChar(60)
+  targetId       String    @db.VarChar(80)
+  targetVersion  Int
+  payloadHash    String    @db.Char(64)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  consumedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @db.Timestamptz(3)
+
+  staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+  session      StaffSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId])
+  @@map("staff_step_up_grants")
+}
+
+/// Password reset tokens (30 min, TOTP required to complete; never bypasses MFA).
+model StaffPasswordReset {
+  id             String    @id @default(uuid()) @db.Uuid
+  staffAccountId String    @db.Uuid
+  tokenHash      String    @unique @db.Char(64)
+  attempts       Int       @default(0)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  consumedAt     DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @db.Timestamptz(3)
+
+  staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+
+  @@index([staffAccountId])
+  @@map("staff_password_resets")
+}
+
+/// D-20: a recovery-code login yields ONLY this restricted, durable record and
+/// a mandatory security review. A CHECK constraint pins status to the single
+/// restricted value in A1, so no path can mark it complete before the A2
+/// independent-approval workflow (and its migration) exists.
+model StaffRecoveryAuthorization {
+  id             String   @id @default(uuid()) @db.Uuid
+  staffAccountId String   @db.Uuid
+  challengeId    String   @unique @db.Uuid
+  recoveryCodeId String   @unique @db.Uuid
+  status         String   @default("RESTRICTED_PENDING_SECURITY_REVIEW") @db.VarChar(48)
+  ipClassHash    String   @db.Char(64)
+  createdAt      DateTime @db.Timestamptz(3)
+
+  staffAccount     StaffAccount  @relation("RecoveryAuthorizationOwner", fields: [staffAccountId], references: [id], onDelete: Restrict)
+  pendingReviewFor StaffAccount? @relation("RecoveryReviewPending")
+
+  @@index([staffAccountId, status])
+  @@map("staff_recovery_authorizations")
+}
+
+/// Permission catalogue reference (83 frontend keys + 19 A0 additions; 2 non-grantable).
+model StaffPermission {
+  key          String   @id @db.VarChar(128)
+  nonGrantable Boolean  @default(false)
+  source       String   @db.VarChar(24)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("staff_permissions")
+}
+
+/// Versioned role definitions. v1 rows are the UNAPPROVED_BASELINE seed (D-45).
+model StaffRoleDefinition {
+  id          String    @id @default(uuid()) @db.Uuid
+  roleKey     String    @db.VarChar(40)
+  version     Int
+  permissions String[]
+  status      String    @db.VarChar(32)
+  approvalId  String?   @unique @db.Uuid
+  effectiveAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  approval StaffRoleApproval? @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+
+  @@unique([roleKey, version])
+  @@map("staff_role_definitions")
+}
+
+/// Hardening (H-08): insert-only approval records. An APPROVED role definition
+/// must reference one for the same role (DB trigger staff_role_definitions_policy).
+/// BOOTSTRAP_SUPER_ADMIN_DEFINITION is written once, by the CLI. A2_MAKER_CHECKER
+/// is reserved for A2: the database requires two distinct staff (no self-approval).
+model StaffRoleApproval {
+  id                String    @id @default(uuid()) @db.Uuid
+  kind              String    @db.VarChar(40)
+  roleKey           String    @db.VarChar(40)
+  approvalReference String    @db.VarChar(120)
+  operatorLabel     String?   @db.VarChar(120)
+  makerStaffId      String?   @db.Uuid
+  checkerStaffId    String?   @db.Uuid
+  approvedAt        DateTime  @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  definition StaffRoleDefinition?
+
+  @@index([roleKey])
+  @@map("staff_role_approvals")
+}
+
+model StaffRoleAssignment {
+  id                String    @id @default(uuid()) @db.Uuid
+  staffAccountId    String    @db.Uuid
+  roleKey           String    @db.VarChar(40)
+  /// PENDING_APPROVAL | PENDING_ACTIVATION | ACTIVE | REVOKED
+  status            String    @db.VarChar(24)
+  grantedApprovalId String?   @db.Uuid
+  bootstrap         Boolean   @default(false)
+  activatedAt       DateTime? @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+
+  @@index([staffAccountId, status])
+  @@map("staff_role_assignments")
+}
+
+/// Append-only, hash-chained admin audit. sequence/prevHash/eventHash are set
+/// by the BEFORE INSERT trigger; caller-supplied values are overwritten.
+model AdminAuditEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  sequence     BigInt   @unique @default(0)
+  occurredAt   DateTime @default(now()) @db.Timestamptz(3)
+  actorKind    String   @db.VarChar(16)
+  actorStaffId String?  @db.Uuid
+  sessionId    String?  @db.Uuid
+  action       String   @db.VarChar(80)
+  targetType   String?  @db.VarChar(60)
+  targetId     String?  @db.VarChar(80)
+  outcome      String   @db.VarChar(16)
+  reasonCode   String?  @db.VarChar(80)
+  requestId    String?  @db.VarChar(100)
+  ipClassHash  String?  @db.Char(64)
+  details      Json?
+  prevHash     String   @default("") @db.VarChar(64)
+  eventHash    String   @default("") @db.VarChar(64)
+
+  @@index([actorStaffId, occurredAt])
+  @@index([targetType, targetId, occurredAt])
+  @@map("admin_audit_events")
+}
+
+/// BFF request-signature nonces (PostgreSQL only; no Redis path). Inserted only
+/// after the signature and timestamp verify; unique per (keyId, nonce).
+model AdminServiceNonce {
+  id               String   @id @default(uuid()) @db.Uuid
+  keyId            String   @db.VarChar(64)
+  nonce            String   @db.VarChar(64)
+  requestTimestamp DateTime @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([keyId, nonce])
+  @@index([expiresAt])
+  @@map("admin_service_nonces")
+}
+
+/// Durable, single-row bootstrap state (id = 1). Its existence means the
+/// first-admin bootstrap has been performed; it can never be deleted or reset,
+/// so suspending/offboarding staff cannot reopen bootstrap.
+model AdminBootstrapState {
+  id                Int       @id @default(1) @db.SmallInt
+  status            String    @db.VarChar(24)
+  approvalReference String    @db.VarChar(120)
+  operatorLabel     String    @db.VarChar(120)
+  staffAccountIds   String[]  @db.Uuid
+  reissueCount      Int       @default(0)
+  issuedAt          DateTime  @db.Timestamptz(3)
+  completedAt       DateTime? @db.Timestamptz(3)
+
+  @@map("admin_bootstrap_state")
+}
