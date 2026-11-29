@@ -1,0 +1,309 @@
+{
+  "protocol": "SF-ADMIN-HMAC-V1",
+  "status": "SYNTHETIC — the keys below are public test keys and must never be configured in any environment.",
+  "generatedFrom": "src/modules/admin/core/canonical-request.ts (verified by src/modules/admin/core/hmac-vectors.spec.ts)",
+  "canonicalStringRules": [
+    "16 lines, each terminated by \"\\n\" (including the last).",
+    "Absent optional values are the single character \"-\".",
+    "credentialDigest = hex SHA-256 of \"session:\"+cookie or \"challenge:\"+cookie (raw cookie value).",
+    "csrf/stepUp/If-Match/Idempotency digests = hex SHA-256 of the exact header value.",
+    "contentSha256 = hex SHA-256 of the exact transmitted body bytes (SHA-256 of \"\" for no body); also sent as X-SF-Admin-Content-SHA256.",
+    "Signature header value: \"v1=\" + lower-case hex HMAC-SHA-256(key, canonicalString).",
+    "Timestamp: unix seconds; accepted within ±60 s. Nonce: single use per key id.",
+    "X-Request-ID (canonical line 10) is REQUIRED: a UUID (versions 1-8, RFC 4122 variant), sent as the X-Request-ID header, identical to the signed value, and echoed in the response (X-Request-ID header, meta.requestId / error.requestId). Missing, non-UUID or mismatched -> 404. Generate a fresh one per upstream call (crypto.randomUUID()); never forward the browser value.",
+    "Transport headers (unsigned, never used for decisions): Origin, Referer, Authorization, Sec-Fetch-Site, Sec-Fetch-Dest and Sec-Fetch-User -> 404. A single \"Sec-Fetch-Mode: cors\" is tolerated (Node/undici fetch always adds it); any other value or a duplicate -> 404. Cookie may carry only the admin credential cookies (__Host-sf_admin_session or __Host-sf_admin_mfa), each at most once, never both; any other cookie -> 404."
+  ],
+  "headers": {
+    "client": "X-SF-Admin-Client: bff-v1",
+    "keyId": "X-SF-Admin-Key-Id",
+    "timestamp": "X-SF-Admin-Timestamp",
+    "nonce": "X-SF-Admin-Nonce",
+    "clientIp": "X-SF-Admin-Client-IP",
+    "activity": "X-SF-Admin-Activity",
+    "contentSha256": "X-SF-Admin-Content-SHA256",
+    "signature": "X-SF-Admin-Signature",
+    "requestId": "X-Request-ID"
+  },
+  "vectors": [
+    {
+      "name": "login",
+      "description": "Password step: no credential cookie, no CSRF.",
+      "input": {
+        "keyId": "bff-test-1",
+        "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/login",
+        "rawQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "b3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c",
+        "body": "{\"email\":\"ada@synthetic.test\",\"password\":\"correct horse battery staple\"}",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e01",
+        "activity": "interactive",
+        "credential": null,
+        "csrfToken": null,
+        "stepUpToken": null,
+        "ifMatch": null,
+        "idempotencyKey": null
+      },
+      "expected": {
+        "keyId": "bff-test-1",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/login",
+        "canonicalQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "b3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c",
+        "contentSha256": "a3d549dda203820a7583507adb4827df18d58dc3960c3ff37e154aa7b441b266",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e01",
+        "activity": "interactive",
+        "credentialDigest": "-",
+        "csrfDigest": "-",
+        "stepUpDigest": "-",
+        "versionDigest": "-",
+        "idempotencyDigest": "-",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-1\nPOST\n/api/v1/admin/auth/login\n\n1798372800\nb3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c\na3d549dda203820a7583507adb4827df18d58dc3960c3ff37e154aa7b441b266\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e01\ninteractive\n-\n-\n-\n-\n-\n",
+        "signatureHeader": "v1=07142a6a7ca78b770771149d1f48dcce7fbece65753816e3ea640b4055ca09c2"
+      }
+    },
+    {
+      "name": "mfa-verify",
+      "description": "Challenge-bound: challenge cookie digest + challenge CSRF token.",
+      "input": {
+        "keyId": "bff-test-1",
+        "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/mfa/verify",
+        "rawQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "5a7d1e2f-3c4b-4a59-8e6f-7a8b9c0d1e2f",
+        "body": "{\"method\":\"totp\",\"code\":\"287082\"}",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e02",
+        "activity": "interactive",
+        "credential": {
+          "kind": "challenge",
+          "value": "Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5"
+        },
+        "csrfToken": "Y2hhbGxlbmdlOjAwMDAwMDAw.cmFuZG9t.bWFj",
+        "stepUpToken": null,
+        "ifMatch": null,
+        "idempotencyKey": null
+      },
+      "expected": {
+        "keyId": "bff-test-1",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/mfa/verify",
+        "canonicalQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "5a7d1e2f-3c4b-4a59-8e6f-7a8b9c0d1e2f",
+        "contentSha256": "641835dcd5fbbe5f155c16c7c5871b0138684c07058c08e9ed50621be9993f17",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e02",
+        "activity": "interactive",
+        "credentialDigest": "3debd322b8d295956fceacc1a8ebbcfbc76d01db5ff3154b3308e7a1bc9afac8",
+        "csrfDigest": "51f7f78dcf49e77abacaf91f8865a9c692ff0d5688ca9dd0fb18afcf6a157a86",
+        "stepUpDigest": "-",
+        "versionDigest": "-",
+        "idempotencyDigest": "-",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-1\nPOST\n/api/v1/admin/auth/mfa/verify\n\n1798372800\n5a7d1e2f-3c4b-4a59-8e6f-7a8b9c0d1e2f\n641835dcd5fbbe5f155c16c7c5871b0138684c07058c08e9ed50621be9993f17\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e02\ninteractive\n3debd322b8d295956fceacc1a8ebbcfbc76d01db5ff3154b3308e7a1bc9afac8\n51f7f78dcf49e77abacaf91f8865a9c692ff0d5688ca9dd0fb18afcf6a157a86\n-\n-\n-\n",
+        "signatureHeader": "v1=118ac800e7de145c50c2d11ed4a6a78f8402454fd33d889070a94779f6e93149"
+      }
+    },
+    {
+      "name": "session-poll",
+      "description": "GET with empty body, passive polling (never extends idle).",
+      "input": {
+        "keyId": "bff-test-1",
+        "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "method": "GET",
+        "path": "/api/v1/admin/auth/session",
+        "rawQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "0f1e2d3c-4b5a-4968-8776-655443322110",
+        "body": "",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e03",
+        "activity": "passive",
+        "credential": {
+          "kind": "session",
+          "value": "c2Vzc2lvbi10b2tlbi1zeW50aGV0aWMtMDAwMDAwMDAwMDA"
+        },
+        "csrfToken": null,
+        "stepUpToken": null,
+        "ifMatch": null,
+        "idempotencyKey": null
+      },
+      "expected": {
+        "keyId": "bff-test-1",
+        "method": "GET",
+        "path": "/api/v1/admin/auth/session",
+        "canonicalQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "0f1e2d3c-4b5a-4968-8776-655443322110",
+        "contentSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e03",
+        "activity": "passive",
+        "credentialDigest": "c332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f",
+        "csrfDigest": "-",
+        "stepUpDigest": "-",
+        "versionDigest": "-",
+        "idempotencyDigest": "-",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-1\nGET\n/api/v1/admin/auth/session\n\n1798372800\n0f1e2d3c-4b5a-4968-8776-655443322110\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e03\npassive\nc332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f\n-\n-\n-\n-\n",
+        "signatureHeader": "v1=ad74c7813828917139059191d614dd49f904b3940093425d575f4dc6a6de98ea"
+      }
+    },
+    {
+      "name": "canonical-query",
+      "description": "Query keys re-encoded per RFC 3986 and sorted; \"+\" decodes to space.",
+      "input": {
+        "keyId": "bff-test-1",
+        "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "method": "GET",
+        "path": "/api/v1/admin/auth/sessions",
+        "rawQuery": "z=last&a=first+value&m=%7Etilde%2A",
+        "timestamp": "1798372800",
+        "nonce": "9e8d7c6b-5a49-4837-a625-140f0e0d0c0b",
+        "body": "",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e04",
+        "activity": "navigation",
+        "credential": {
+          "kind": "session",
+          "value": "c2Vzc2lvbi10b2tlbi1zeW50aGV0aWMtMDAwMDAwMDAwMDA"
+        },
+        "csrfToken": null,
+        "stepUpToken": null,
+        "ifMatch": null,
+        "idempotencyKey": null
+      },
+      "expected": {
+        "keyId": "bff-test-1",
+        "method": "GET",
+        "path": "/api/v1/admin/auth/sessions",
+        "canonicalQuery": "a=first%20value&m=~tilde%2A&z=last",
+        "timestamp": "1798372800",
+        "nonce": "9e8d7c6b-5a49-4837-a625-140f0e0d0c0b",
+        "contentSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e04",
+        "activity": "navigation",
+        "credentialDigest": "c332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f",
+        "csrfDigest": "-",
+        "stepUpDigest": "-",
+        "versionDigest": "-",
+        "idempotencyDigest": "-",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-1\nGET\n/api/v1/admin/auth/sessions\na=first%20value&m=~tilde%2A&z=last\n1798372800\n9e8d7c6b-5a49-4837-a625-140f0e0d0c0b\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e04\nnavigation\nc332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f\n-\n-\n-\n-\n",
+        "signatureHeader": "v1=a3e8b0079b6e5729c975f54c637f862b155bd9a69b41b2d2980442db75aabc75"
+      }
+    },
+    {
+      "name": "step-up-protected",
+      "description": "Session + CSRF + step-up token + If-Match + Idempotency-Key all bound.",
+      "input": {
+        "keyId": "bff-test-1",
+        "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/mfa/recovery-codes/regenerate",
+        "rawQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+        "body": "",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e05",
+        "activity": "interactive",
+        "credential": {
+          "kind": "session",
+          "value": "c2Vzc2lvbi10b2tlbi1zeW50aGV0aWMtMDAwMDAwMDAwMDA"
+        },
+        "csrfToken": "c2Vzc2lvbjowMDAwMDAwMA.cmFuZG9t.bWFj",
+        "stepUpToken": "c3RlcC11cC10b2tlbi1zeW50aGV0aWMtMDAwMDAwMDAwMDA",
+        "ifMatch": "\"7\"",
+        "idempotencyKey": "idem-synthetic-0005"
+      },
+      "expected": {
+        "keyId": "bff-test-1",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/mfa/recovery-codes/regenerate",
+        "canonicalQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+        "contentSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e05",
+        "activity": "interactive",
+        "credentialDigest": "c332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f",
+        "csrfDigest": "f468a034eb2e3f2e5d5ab0bb7cdd353a933f456d403783ff0d1c94ca0df72351",
+        "stepUpDigest": "ad22df1173899b847bbccc46d1d8508f33fbb03407014e84bd2eef4008c164d7",
+        "versionDigest": "266aa5886067fbbc1a3a39fe432fc5bbf561abc90e4b8a322215ac17df6ce012",
+        "idempotencyDigest": "d8d1402b7991ca9c2543e282eb987a3a71f7acfeff80234c4ff7bb18b50ba77a",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-1\nPOST\n/api/v1/admin/auth/mfa/recovery-codes/regenerate\n\n1798372800\n1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e05\ninteractive\nc332093f64a84c0977ba855d1b2dab46734af56fb30f313be40eaff62fb4d36f\nf468a034eb2e3f2e5d5ab0bb7cdd353a933f456d403783ff0d1c94ca0df72351\nad22df1173899b847bbccc46d1d8508f33fbb03407014e84bd2eef4008c164d7\n266aa5886067fbbc1a3a39fe432fc5bbf561abc90e4b8a322215ac17df6ce012\nd8d1402b7991ca9c2543e282eb987a3a71f7acfeff80234c4ff7bb18b50ba77a\n",
+        "signatureHeader": "v1=9d462c64dd85dd350f8d3a757d7334581e519337b4dbfd7a83cc38f9769c3198"
+      }
+    },
+    {
+      "name": "rotated-key",
+      "description": "Same request as \"login\" signed with a second key id during rotation.",
+      "input": {
+        "keyId": "bff-test-2",
+        "keyHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/login",
+        "rawQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "b3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c",
+        "body": "{\"email\":\"ada@synthetic.test\",\"password\":\"correct horse battery staple\"}",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e06",
+        "activity": "interactive",
+        "credential": null,
+        "csrfToken": null,
+        "stepUpToken": null,
+        "ifMatch": null,
+        "idempotencyKey": null
+      },
+      "expected": {
+        "keyId": "bff-test-2",
+        "method": "POST",
+        "path": "/api/v1/admin/auth/login",
+        "canonicalQuery": "",
+        "timestamp": "1798372800",
+        "nonce": "b3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c",
+        "contentSha256": "a3d549dda203820a7583507adb4827df18d58dc3960c3ff37e154aa7b441b266",
+        "clientIp": "203.0.113.10",
+        "requestId": "0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e06",
+        "activity": "interactive",
+        "credentialDigest": "-",
+        "csrfDigest": "-",
+        "stepUpDigest": "-",
+        "versionDigest": "-",
+        "idempotencyDigest": "-",
+        "canonicalString": "SF-ADMIN-HMAC-V1\nbff-test-2\nPOST\n/api/v1/admin/auth/login\n\n1798372800\nb3f1c2a4-0d5e-4f6a-9b7c-8d9e0f1a2b3c\na3d549dda203820a7583507adb4827df18d58dc3960c3ff37e154aa7b441b266\n203.0.113.10\n0b9f4c1e-7d2a-4e3b-9c5d-1a2b3c4d5e06\ninteractive\n-\n-\n-\n-\n-\n",
+        "signatureHeader": "v1=46bdfab9b88aafe66fa39e298b15eb9edf260d33322a359d3b6bfe7062ceb65e"
+      }
+    }
+  ],
+  "invalidQueries": [
+    {
+      "rawQuery": "a=1&a=2",
+      "expected": "reject (404)",
+      "ok": false
+    },
+    {
+      "rawQuery": "a=1&&b=2",
+      "expected": "reject (404)",
+      "ok": false
+    },
+    {
+      "rawQuery": "=x",
+      "expected": "reject (404)",
+      "ok": false
+    },
+    {
+      "rawQuery": "a=%E0%A4%A",
+      "expected": "reject (404)",
+      "ok": false
+    }
+  ]
+}

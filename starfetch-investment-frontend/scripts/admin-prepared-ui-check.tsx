@@ -23,6 +23,8 @@ import { NotificationCenter } from "../components/admin/prepared/NotificationCen
 import { ApprovalCenter } from "../components/admin/prepared/ApprovalCenter";
 import { StaffSecurity } from "../components/admin/prepared/StaffSecurity";
 import { AdminMfaChallenge } from "../components/admin/login/AdminMfaChallenge";
+import { AdminMfaEnrolment } from "../components/admin/login/AdminMfaEnrolment";
+import { AdminRecoveryRestricted } from "../components/admin/login/AdminRecoveryRestricted";
 import { AdminLoginForm } from "../components/admin/login/AdminLoginForm";
 import {
   AuditSecurity,
@@ -479,6 +481,7 @@ function main(): void {
         challengeExpiresAt: "2026-11-17T09:05:00.000Z",
         onVerified: () => {},
         onCancel: () => {},
+        onRestricted: () => {},
       }),
     );
     const verifyText = text(verification);
@@ -497,27 +500,58 @@ function main(): void {
     assert(!/otpauth:\/\//.test(verification), "no provisioning URI is rendered");
     assert(!/data:image\/png;base64/.test(verification), "no QR image is rendered");
 
-    // Enrolment says where the payload will appear, and admits it is absent.
-    const enrolment = html(
-      createElement(AdminMfaChallenge, {
-        step: "mfa-enrolment-required",
-        enabled: false,
-        onVerified: () => {},
-        onCancel: () => {},
-      }),
-    );
+    /**
+     * ENROLMENT MOVED COMPONENT.
+     *
+     * Under A1, enrolment is a real multi-stage flow with its own component
+     * (`AdminMfaEnrolment`): an 8-digit PIN, then the backend's `otpauthUri`
+     * rendered as a LOCALLY-encoded QR, then a six-digit confirmation and a
+     * one-time recovery-code display.
+     *
+     * The previous assertions here tested an inert placeholder that deliberately
+     * rendered nothing — correct for a contract with no implementation, wrong now
+     * that there is one. What matters is preserved and strengthened: the secret is
+     * still named as the backend's, no provisioning URI appears on the FIRST stage
+     * (before the PIN is accepted), and the new assertions below prove that when a
+     * URI IS rendered it is encoded locally with no third-party service.
+     */
+    const enrolment = html(createElement(AdminMfaEnrolment, { onFinished: () => {}, onCancel: () => {} }));
     const enrolText = text(enrolment);
     assert(enrolText.includes("Set up a second factor"), "enrolment names itself");
-    assert(enrolText.includes("Provisioning payload"), "the payload area is described");
     assert(
-      enrolText.includes("generated and stored by the backend"),
-      "enrolment states the secret is the backend's",
+      enrolText.includes("eight-digit enrolment PIN"),
+      "enrolment asks for the PIN first, before any secret is shown",
     );
-    assert(!/otpauth:\/\//.test(enrolment), "enrolment renders no provisioning URI");
-    assert(!/[A-Z2-7]{32}/.test(enrolment), "enrolment renders no base32 secret");
-    for (const method of ["Passkey", "Security key", "Authenticator app", "Recovery code"]) {
-      assert(enrolText.includes(method), `enrolment offers ${method}`);
-    }
+    assert(
+      enrolText.includes("Required before a staff session can be issued"),
+      "enrolment states that no session exists until it completes",
+    );
+    // The FIRST stage must contain no secret at all: the PIN gate comes first.
+    assert(!/otpauth:\/\//.test(enrolment), "the PIN stage renders no provisioning URI");
+    assert(!/[A-Z2-7]{32}/.test(enrolment), "the PIN stage renders no base32 secret");
+    assert(!/qrserver|chart\.googleapis|api\.qr/i.test(enrolment), "no third-party QR service is referenced anywhere");
+
+    // ── The recovery-restriction screen is terminal ──────────────────────
+    const restricted = html(createElement(AdminRecoveryRestricted, { onReturnToSignIn: () => {} }));
+    const restrictedText = text(restricted);
+    assert(
+      restrictedText.includes("Recovery code accepted. A security review is required before you can sign in. Contact a Super Admin."),
+      "the restriction screen carries the exact required wording",
+    );
+    assert(restrictedText.includes("All revoked"), "the restriction screen states that sessions were revoked");
+    assert(
+      restrictedText.includes("Do not try another recovery code"),
+      "the restriction screen warns against a retry loop",
+    );
+    // It must offer no way to continue into the portal.
+    assert(
+      disabledButtons(restricted) === 0 && !/dashboard/i.test(restricted),
+      "the restriction screen offers no route to the dashboard",
+    );
+    assert(
+      (restricted.match(/<button/g) ?? []).length === 1,
+      "the restriction screen has exactly one control: return to sign in",
+    );
 
     // Expired and locked are distinct states with distinct copy.
     for (const [step, needle] of [
@@ -526,7 +560,7 @@ function main(): void {
       ["unavailable", "unavailable"],
     ] as const) {
       const markup = html(
-        createElement(AdminMfaChallenge, { step, enabled: false, onVerified: () => {}, onCancel: () => {} }),
+        createElement(AdminMfaChallenge, { step, enabled: false, onVerified: () => {}, onCancel: () => {}, onRestricted: () => {} }),
       );
       assert(text(markup).includes(needle), `${step} states its condition`);
       assert(

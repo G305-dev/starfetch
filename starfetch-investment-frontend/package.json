@@ -58,12 +58,18 @@
         "test:admin-maker-checker": "node scripts/run-typescript-check.cjs scripts/admin-maker-checker-check.ts",
         "test:admin-prepared-logic": "node scripts/run-typescript-check.cjs scripts/admin-prepared-logic-check.ts",
         "test:admin-prepared-ui": "node scripts/run-tsx-check.cjs scripts/admin-prepared-ui-check.tsx",
-        "test:admin-security": "node scripts/run-typescript-check.cjs scripts/admin-security-corrections-check.ts",
+        "test:admin-security": "node scripts/run-strict-typescript-check.cjs scripts/admin-security-corrections-check.ts",
         "test:admin-session": "node scripts/run-typescript-check.cjs scripts/admin-session-validation-check.ts",
         "test:admin-mfa-session": "node scripts/run-typescript-check.cjs scripts/admin-mfa-session-confirmation-check.ts",
         "test:admin-host-http": "node scripts/admin-host-http-check.cjs",
         "test:admin-host-availability": "node scripts/admin-host-availability-check.cjs",
-        "test:admin": "npm run test:admin-host && npm run test:admin-consolidation && npm run test:admin-notifications && npm run test:admin-maker-checker && npm run test:admin-prepared-logic && npm run test:admin-prepared-ui && npm run test:admin-security && npm run test:admin-session && npm run test:admin-mfa-session"
+        "test:admin": "npm run test:admin-host && npm run test:admin-consolidation && npm run test:admin-notifications && npm run test:admin-maker-checker && npm run test:admin-prepared-logic && npm run test:admin-prepared-ui && npm run test:admin-security && npm run test:admin-session && npm run test:admin-mfa-session",
+        "test:admin-a1-signing": "node scripts/run-strict-typescript-check.cjs scripts/admin-hmac-signing-check.ts",
+        "test:admin-a1-qr": "node scripts/run-strict-typescript-check.cjs scripts/admin-qr-check.ts",
+        "test:admin-a1-policy": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-policy-check.ts",
+        "test:admin-a1-account-flows": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-account-flows-check.ts",
+        "test:admin-a1-bff": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-bff-check.ts",
+        "test:admin-a1-contract": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-contract-check.ts"
     },
     "dependencies": {
         "@types/node": "22.13.10",

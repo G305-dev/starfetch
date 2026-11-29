@@ -25,13 +25,12 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { button, input } from "@/components/admin/live/UI";
-import {
-  classifyMfaCode,
-  readPasswordResponse,
-  stepMessage,
-  type LoginStep,
-} from "@/lib/admin/mfa";
+import { stepMessage, type LoginStep } from "@/lib/admin/mfa";
+import { login as loginRequest, mfaStatus } from "@/lib/admin-api/auth-client";
+import { classifySignInError } from "@/lib/admin-api/policy";
 import { AdminMfaChallenge } from "./AdminMfaChallenge";
+import { AdminMfaEnrolment } from "./AdminMfaEnrolment";
+import { AdminRecoveryRestricted } from "./AdminRecoveryRestricted";
 
 
 
@@ -49,6 +48,13 @@ export function AdminLoginForm({ enabled }: { enabled: boolean }) {
    * when the BFF reports a backend-confirmed session.
    */
   const [step, setStep] = useState<LoginStep>("credentials");
+  /**
+   * Set only by the recovery-restriction outcome. It is a separate flag rather than
+   * a `LoginStep` because it is not a step in the sign-in state machine — the state
+   * machine has no path through it, and giving it a step name would invite someone
+   * to add a transition out of it.
+   */
+  const [restricted, setRestricted] = useState(false);
   const [challenge, setChallenge] = useState<{
     expiresAt: string | null;
     methods: ("passkey" | "security-key" | "totp" | "recovery-code")[];
@@ -61,61 +67,104 @@ export function AdminLoginForm({ enabled }: { enabled: boolean }) {
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/admin-auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-        body: JSON.stringify({ email, password }),
-      });
+      const result = await loginRequest(email, password);
 
-      const payload: unknown = await res.json().catch(() => null);
-
-      if (!res.ok) {
-        const code =
-          payload && typeof payload === "object" && "error" in payload
-            ? String((payload as { error?: { code?: unknown } }).error?.code ?? "")
-            : "";
-        // A 401 after a valid password can still mean "second factor required" if
-        // the backend signals it in the code, so the code is consulted first.
-        const classified = classifyMfaCode(code, res.status);
-        if (classified !== "credentials") {
-          setChallenge({ expiresAt: null, methods: ["totp", "recovery-code"], attempts: 0 });
-          setStep(classified);
+      if (!result.ok) {
+        // A RECOVERY-SECURITY-RESTRICTED account returns 403 for the CORRECT
+        // password (H-07). That is a terminal state, not a failed sign-in: the
+        // account is already restricted and every session revoked, so offering
+        // "try again" would only produce the same answer.
+        if (result.code === "RECOVERY_SECURITY_REVIEW_REQUIRED") {
+          setPassword("");
+          setRestricted(true);
           return;
         }
-        setError(
-          res.status === 429
-            ? "Too many attempts. Try again later."
-            : res.status === 503
-              ? "Staff authentication is unavailable."
-              : "Invalid staff credentials or insufficient authorization.",
-        );
+        const outcome = classifySignInError(result.status, result.code);
+        if (outcome.kind === "recovery-restricted") {
+          setPassword("");
+          setRestricted(true);
+          return;
+        }
+        if (outcome.kind === "terminal") {
+          // Locked or expired: the challenge is gone, so the only path forward is
+          // to start again. The message explains which.
+          setStep(outcome.reason.includes("locked") ? "mfa-locked" : "unavailable");
+          setError(outcome.reason);
+          return;
+        }
+        if (outcome.kind === "retry") {
+          setError(outcome.reason);
+          return;
+        }
+        // `challenge` is unreachable from an error response; treat it as a refusal
+        // rather than falling through to a success path.
+        setError("Sign-in could not be completed. No session was issued.");
         return;
       }
 
-      // A 2xx is NOT a sign-in. Read what factor the backend demands.
-      const accepted = readPasswordResponse(payload, new Date().toISOString());
-      setPassword("");
-      if (!accepted) {
+      // ── A 2xx here is NOT a sign-in ──────────────────────────────────────
+      // The backend cannot issue a session at the password stage, so what comes
+      // back is a challenge. `readPasswordResponse` used to parse it from the raw
+      // backend payload; the BFF now returns a typed challenge, and this asserts
+      // the shape before advancing.
+      const data = result.data;
+      const challengeStep: LoginStep | null =
+        data?.step === "MFA_ENROLMENT_REQUIRED"
+          ? "mfa-enrolment-required"
+          : data?.step === "MFA_REQUIRED"
+            ? "mfa-verification-required"
+            : null;
+
+      if (!challengeStep) {
         // The backend accepted the password but did not say what to demand next.
         // That is an unusable contract, and guessing "let them in" is exactly the
         // failure this correction removes.
+        setPassword("");
         setStep("unavailable");
         setError("The authentication service accepted the password but did not request a second factor.");
         return;
       }
+
+      setPassword("");
       setChallenge({
-        expiresAt: accepted.challengeExpiresAt,
-        methods: accepted.methods.length > 0 ? accepted.methods : ["totp", "recovery-code"],
-        attempts: 0,
+        expiresAt: typeof data.challengeExpiresAt === "string" ? data.challengeExpiresAt : null,
+        methods: Array.isArray(data.methods) && data.methods.length > 0 ? data.methods : ["totp", "recovery-code"],
+        attempts: typeof data.attemptsRemaining === "number" ? data.attemptsRemaining : 0,
       });
-      setStep(accepted.step);
+      setStep(challengeStep);
     } catch {
       setError("Staff authentication service is unavailable.");
     } finally {
       setLoading(false);
     }
+  }
+
+  /** Abandon the challenge and return to the password step. Issues nothing. */
+  function backToCredentials() {
+    setStep("credentials");
+    setPassword("");
+    setError("");
+    setChallenge({ expiresAt: null, methods: ["totp", "recovery-code"], attempts: 0 });
+  }
+
+  if (restricted) {
+    return <AdminRecoveryRestricted onReturnToSignIn={() => { setRestricted(false); backToCredentials(); }} />;
+  }
+
+  // Enrolment has its own multi-stage flow and does NOT end in a session.
+  if (step === "mfa-enrolment-required") {
+    return (
+      <AdminMfaEnrolment
+        onFinished={() => {
+          // Enrolment is complete, but no session exists. Go to the verification
+          // step and tell the staff member to use the NEXT code — the one used to
+          // confirm enrolment cannot be replayed.
+          setStep("mfa-verification-required");
+          setChallenge({ expiresAt: null, methods: ["totp", "recovery-code"], attempts: 0 });
+        }}
+        onCancel={backToCredentials}
+      />
+    );
   }
 
   if (step !== "credentials") {
@@ -133,10 +182,11 @@ export function AdminLoginForm({ enabled }: { enabled: boolean }) {
           router.replace("/admin/dashboard");
           router.refresh();
         }}
-        onCancel={() => {
-          setStep("credentials");
-          setPassword("");
-          setError("");
+        onCancel={backToCredentials}
+        onRestricted={() => {
+          // A recovery code was accepted. The account is now restricted and the
+          // cookies are cleared; no session exists and none can be obtained.
+          setRestricted(true);
         }}
       />
     );

@@ -428,9 +428,22 @@ export function isVerificationCodeShaped(value: string): boolean {
   return /^\d{6}$/.test(value.trim());
 }
 
+/**
+ * RECOVERY CODES ARE EXACTLY 12 BASE32 CHARACTERS.
+ *
+ * The backend accepts `^[A-Za-z2-7]{4}[- ]?{4}[- ]?{4}$` — twelve characters from
+ * the base32 alphabet (no 0, 1, 8 or 9), optionally grouped 4-4-4. This function
+ * previously accepted any 8–32 alphanumerics, which was a shape check standing in
+ * for a different format: it would enable the Verify control for `ABC-DEF` and for
+ * a 32-character token that can never be a recovery code.
+ *
+ * Passing this still says nothing about whether a code is CORRECT — it is a
+ * format gate that decides whether a request is worth sending. The server remains
+ * the only authority on validity, and a wrong code is refused there.
+ */
 export function isRecoveryCodeShaped(value: string): boolean {
   const normalised = value.trim().replace(/[\s-]/g, "");
-  return /^[A-Za-z0-9]{8,32}$/.test(normalised);
+  return /^[A-Za-z2-7]{12}$/.test(normalised);
 }
 
 export type ChallengeInput = {
@@ -448,7 +461,7 @@ export function canAttemptVerification(input: ChallengeInput): { enabled: boolea
       enabled: false,
       reason:
         input.method === "recovery-code"
-          ? "Recovery codes are 8–32 letters and digits."
+          ? "Recovery codes are 12 characters, in groups of four."
           : "Enter the six-digit code from your authenticator.",
     };
   }
