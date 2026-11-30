@@ -12,9 +12,10 @@ import request from 'supertest';
 import { AccessTokenService } from '../src/modules/auth/services/access-token.service';
 import { CsrfService } from '../src/modules/auth/services/csrf.service';
 import {
-  INDIVIDUAL_KYC_DOCUMENT_STORAGE,
+
   IsolatedMemoryIndividualKycDocumentStorage,
 } from '../src/modules/individual-kyc/individual-kyc-document-ports';
+import { CORPORATE_KYC_DOCUMENT_STORAGE } from '../src/modules/corporate-kyc-documents/corporate-kyc-document-storage';
 import { TestApp, cleanDatabase, createTestApp } from './utils/test-app';
 
 /**
@@ -38,7 +39,7 @@ describe('Corporate KYC documents and submission (synthetic data, verified local
 
   beforeAll(async () => {
     storage = new IsolatedMemoryIndividualKycDocumentStorage('test');
-    t = await createTestApp({ providerOverrides: [{ provide: INDIVIDUAL_KYC_DOCUMENT_STORAGE, useValue: storage }] });
+    t = await createTestApp({ providerOverrides: [{ provide: CORPORATE_KYC_DOCUMENT_STORAGE, useValue: storage }] });
     accessTokens = t.app.get(AccessTokenService);
     csrf = t.app.get(CsrfService);
     const identity = await t.prisma.$queryRaw<Array<{ db: string; host: string; db_user: string }>>`
