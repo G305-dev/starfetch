@@ -42,6 +42,8 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { callAdmin, readBackendBase, readReleaseGates, readSigningMaterial, signingHealth } from "./upstream";
+import { describeClientIpPolicy, resolveClientIpFromHeaders } from "./client-ip";
+import { effectiveActivity, navigationSignal } from "./activity";
 import { getOperation, operationPath, type AdminOperationId } from "./operations";
 import { collectRelayableCookies, toNextCookieOptions, credentialCookieName } from "./cookies";
 import { ADMIN_COOKIES, type AdminActivity } from "./signing";
@@ -116,12 +118,105 @@ export type AdminHandlerInput = {
   activity?: AdminActivity;
 };
 
-/** Same-origin, non-cross-site. Both halves are required. */
-export function sameOrigin(request: NextRequest): boolean {
+/**
+ * Same-origin, non-cross-site. Both halves are required.
+ *
+ * THE DEFECT THIS FIXES — and it was a total sign-in outage, not a near miss.
+ *
+ * The old implementation compared `Origin` against `request.nextUrl.origin`. In a
+ * Next.js route handler that value is NOT the origin the browser used: it is built
+ * from the server's own bind address and protocol. Behind a TLS-terminating proxy —
+ * which is the ONLY topology in which the `__Host-` Secure cookies this portal
+ * depends on are even accepted by a browser — the server listens on
+ * `http://127.0.0.1:3130` and the value came back as `https://localhost:3130`.
+ * `Origin` was `https://admin.starfetchinvestltd.com.ng`, so the comparison failed
+ * for EVERY state-changing request and every sign-in returned `ORIGIN_REJECTED`
+ * before a password was ever checked. A load balancer, a reverse proxy, a CDN, or
+ * simply running `next start` on a non-default port does the same thing.
+ *
+ * The correct comparison is against the HOST THE CLIENT ADDRESSED, which arrives in
+ * the `Host` header (and is corroborated by `X-Forwarded-Host` / `X-Forwarded-Proto`
+ * when a proxy wrote them). That header is attacker-supplied in general, so this
+ * function is NOT allowed to become a new trust boundary:
+ *
+ *   - `Origin` must be present. Absent means there is nothing to compare, and it is
+ *     refused (browsers always send `Origin` on the cross-origin and same-origin
+ *     requests this matters for).
+ *   - `Sec-Fetch-Site: cross-site` is refused outright, independent of any header.
+ *   - The scheme must be `https`, or `http` for a loopback host only. A self-signed
+ *     local harness is covered; `http://` on a real hostname is not.
+ *   - The host in `Origin` must be one of the deployment's own hostnames — the SAME
+ *     allow-list the host policy enforces (`PUBLIC_HOSTNAMES` / `ADMIN_HOSTNAMES`) —
+ *     so a request that IS same-origin but arrives on a hostname nobody vetted fails
+ *     here too, and a spoofed `Host` cannot widen the rule.
+ *   - A non-default port in `Origin` must match the port in `Host`. Without that, a
+ *     page served from an attacker-chosen port on an approved hostname would pass.
+ *   - `X-Forwarded-Host`, when present, must agree with `Host`. A proxy that rewrites
+ *     one and not the other is refused rather than guessed at.
+ *
+ * What this does NOT defend against, stated plainly: an attacker who can make a
+ * browser send a request whose `Host` and `Origin` both name this deployment. That
+ * is the same-origin policy's job, plus `Sec-Fetch-Site`, plus the CSRF double-submit
+ * token that every mutation also carries. Origin checking here is one layer, not the
+ * whole boundary, and it is deliberately not weakened to make it "work".
+ */
+export function requestHostnameFromHeaders(
+  hostHeader: string | null,
+  forwardedHost: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const host = (hostHeader ?? "").trim().toLowerCase();
+  if (!host) return null;
+  // An agreeing X-Forwarded-Host is accepted; a disagreeing one is refused.
+  const forwarded = (forwardedHost ?? "").trim().toLowerCase();
+  if (forwarded && forwarded !== host) return null;
+  const hostname = host.split(":")[0];
+  if (!hostname) return null;
+  const allowed = `${env.PUBLIC_HOSTNAMES ?? ""},${env.ADMIN_HOSTNAMES ?? ""}`
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(hostname) ? hostname : null;
+}
+
+export function sameOrigin(request: NextRequest, env: NodeJS.ProcessEnv = process.env): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return false;
-  if (origin !== request.nextUrl.origin) return false;
-  return request.headers.get("sec-fetch-site") !== "cross-site";
+  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
+
+  const expectedHost = requestHostnameFromHeaders(
+    request.headers.get("host"),
+    request.headers.get("x-forwarded-host"),
+    env,
+  );
+  // A request addressed to a hostname this deployment does not own is not
+  // same-origin with anything, whatever its Origin says.
+  if (!expectedHost) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+  if (parsed.pathname !== "/") return false;
+
+  const isLoopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) return false;
+
+  if (parsed.hostname.toLowerCase() !== expectedHost) return false;
+
+  // Ports must agree. `Host` may omit the default port for its scheme; `Origin` may
+  // too, so compare the EFFECTIVE port rather than the raw strings.
+  const hostHeader = (request.headers.get("host") ?? "").toLowerCase();
+  const hostPort = hostHeader.includes(":") ? hostHeader.split(":")[1] : "";
+  const defaultPort = parsed.protocol === "https:" ? "443" : "80";
+  const originPort = parsed.port || defaultPort;
+  const effectiveHostPort = hostPort || defaultPort;
+  if (originPort !== effectiveHostPort) return false;
+
+  return true;
 }
 
 /**
@@ -143,13 +238,19 @@ export function csrfVerdict(request: NextRequest): "ok" | "missing" | "mismatch"
   return "ok";
 }
 
-function clientIpHeader(request: NextRequest): string | null {
-  // Vercel writes the real client IP as the FIRST entry of `x-forwarded-for`.
-  // The platform header is preferred; the fallback is only reached in local
-  // development where there is no proxy, and in that case BOTH are absent and
-  // the call fails closed in the upstream client.
-  return request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for");
-}
+/**
+ * The client IP is NOT read here any more.
+ *
+ * This function used to return `x-real-ip ?? x-forwarded-for` and let the upstream
+ * client take the first comma entry — a convention that is correct on exactly one
+ * hosting platform and silently attacker-controlled everywhere else. The whole
+ * request header bag now goes to the central trust policy
+ * (`lib/admin-api/client-ip.ts`), which owns the decision for both this pipeline and
+ * server-side session verification, so the two can no longer drift apart.
+ *
+ * There is deliberately no helper left here that names a forwarding header: a second
+ * reader would be a second policy.
+ */
 
 type BodyResult = { ok: true; text: string; parsed: Record<string, unknown> | null } | { ok: false; response: NextResponse };
 
@@ -233,6 +334,18 @@ export async function handleAdminRequest(request: NextRequest, input: AdminHandl
   const backend = readBackendBase();
   if (!signing.ok || !backend.ok) return fail(503, "FEATURE_UNAVAILABLE", "Admin integration is not configured");
 
+  // ── 1b. Trusted client IP ──────────────────────────────────────────────
+  // Refused HERE, before the operation is even resolved: BEFORE same-origin, CSRF,
+  // credential and body handling, and — the part that matters — before any nonce,
+  // timestamp or signature is minted in `buildAdminRequest`. A request whose origin
+  // cannot be established under the configured trust boundary must not cause a signed
+  // upstream call, and must not be able to use this route as an oracle for whether a
+  // cookie, a CSRF token or a body shape would otherwise have been accepted.
+  const clientVerdict = resolveClientIpFromHeaders(request.headers, process.env);
+  if (!clientVerdict.ok) {
+    return fail(503, "FEATURE_UNAVAILABLE", "The admin service could not complete the request");
+  }
+
   // ── 2. Operation ───────────────────────────────────────────────────────
   const op = getOperation(input.operation);
   if (op.method !== request.method) return fail(405, "METHOD_NOT_ALLOWED", "Unsupported method for this operation");
@@ -285,15 +398,28 @@ export async function handleAdminRequest(request: NextRequest, input: AdminHandl
   const stepUpToken = op.stepUp ? request.headers.get("x-sf-step-up") : null;
   if (op.stepUp && !stepUpToken) return fail(403, "STEP_UP_REQUIRED", "Re-authentication is required for this action");
 
-  // ACTIVITY. The browser may ask for `passive` (a background poll) and may not ask
-  // for anything else: `navigation` and `interactive` come from the operation's own
-  // declaration. The direction matters — a caller must be able to DOWNGRADE a read
-  // to a non-idle-extending poll (so a polling tab cannot keep a session alive) but
-  // must never be able to UPGRADE a poll into a navigation that extends the idle
-  // window. An unrecognised or absent value falls back to the declared default.
+  // ACTIVITY.
+  //
+  // The old rule here was "the browser may ask for `passive`, anything else falls
+  // back to the operation's declared activity". For `GET /auth/session` that declared
+  // activity is `navigation` — so a plain `fetch('/api/admin-auth/session')` from the
+  // browser was signed as a navigation and DID extend the idle window. The `passive`
+  // header was the only way to avoid it, which made the safe behaviour opt-in and the
+  // unsafe behaviour the default. A background tab, a `setInterval`, a prefetch that
+  // slipped past the headers, or any future call site would keep a staff session
+  // alive indefinitely.
+  //
+  // Now: the request must LOOK like a document navigation before a navigation is
+  // signed, whatever the operation declares. `passive` from the browser is still
+  // honoured (it can only ever lower the activity), `interactive` for state-changing
+  // operations is unaffected, and an ordinary GET from a script — `Sec-Fetch-Mode:
+  // cors`, or an RSC/flight request, or a prefetch — is signed passive.
   const requestedActivity = request.headers.get("x-sf-activity");
+  const observed = navigationSignal(request.headers);
   const activity =
-    op.method === "GET" && requestedActivity === "passive" ? "passive" : (input.activity ?? op.activity);
+    requestedActivity === "passive"
+      ? "passive"
+      : effectiveActivity(input.activity ?? op.activity, observed.activity);
 
   const result = await callAdmin({
     operation: input.operation,
@@ -306,7 +432,9 @@ export async function handleAdminRequest(request: NextRequest, input: AdminHandl
     ifMatch: request.headers.get("if-match") ?? undefined,
     idempotencyKey: request.headers.get("idempotency-key") ?? undefined,
     activity,
-    clientIpHeader: clientIpHeader(request),
+    // The unparsed header bag: the trust boundary, not this route, decides which
+    // header counts and whether it is well-formed.
+    requestHeaders: request.headers,
   });
 
   // ── 8. Respond ─────────────────────────────────────────────────────────
@@ -430,17 +558,30 @@ export function relayError(status: number, json: unknown, setCookies: readonly s
   return response;
 }
 
-/** The browser-visible signing health. Reports WHETHER, never WHAT. */
+/**
+ * The browser-visible signing health. Reports WHETHER, never WHAT.
+ *
+ * The client-IP trust boundary is reported here as well as the signing material,
+ * because a deployment with a correct key and an unconfigured trust boundary refuses
+ * every signed request — and an operator looking at "signing configured: yes,
+ * requests failing" needs to see why without reading the source. The mode NAME and a
+ * fixed reason string are safe to expose: they name configuration, never values, and
+ * this route is only reachable on the admin hostname behind the host policy.
+ */
 export function healthResponse(): NextResponse {
   const health = signingHealth();
+  const ip = describeClientIpPolicy();
   return NextResponse.json(
     {
       data: {
         signingConfigured: health.signingConfigured,
         releaseOpen: health.releaseOpen,
         backendConfigured: health.backendConfigured,
+        clientIpTrustMode: ip.mode,
+        clientIpTrustUsable: ip.usable,
         // The reason names a missing VARIABLE, never a value.
         detail: health.detail,
+        clientIpDetail: ip.reason,
       },
     },
     { headers: NO_STORE },

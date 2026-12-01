@@ -46,6 +46,18 @@ function withEnv(overrides: Record<string, string | undefined> = {}): () => void
     ADMIN_BACKEND_URL: "https://admin-backend.example.test/api/v1/admin",
     ADMIN_BFF_HMAC_KEY_ID: KEY_ID,
     ADMIN_BFF_HMAC_SECRET: SECRET_B64URL,
+    // THE TRUST BOUNDARY. The client IP is resolved by an explicit per-deployment
+    // policy (`lib/admin-api/client-ip.ts`), not by "whatever forwarding header
+    // exists", so the harness must state the topology it is pretending to be. These
+    // suite requests come from a single-hop proxy that overwrites
+    // `x-forwarded-for`, which is exactly what `forwarded-single` asserts.
+    ADMIN_CLIENT_IP_TRUST: "forwarded-single",
+    // SAME-ORIGIN needs to know which hostnames this deployment owns. That is the
+    // SAME allow-list the host policy enforces, so the harness must declare it: a
+    // request addressed to a hostname nobody vetted is not same-origin with anything,
+    // and `sameOrigin` must refuse it rather than fall back to the listen address.
+    ADMIN_HOSTNAMES: "admin.starfetch.test",
+    PUBLIC_HOSTNAMES: "starfetch.test",
     ...overrides,
   };
   for (const [key, value] of Object.entries(values)) {
@@ -84,6 +96,9 @@ function makeRequest(
 ): NextRequest {
   const url = `https://admin.starfetch.test${path}`;
   const headers = new Headers({
+    // A real request ALWAYS carries Host; `sameOrigin` compares against the host the
+    // client addressed, so the fixture must supply the one a browser would send.
+    host: "admin.starfetch.test",
     origin: "https://admin.starfetch.test",
     "sec-fetch-site": "same-origin",
     "x-forwarded-for": "203.0.113.10",
@@ -595,9 +610,13 @@ async function behaviourUnderStubbedBackend(): Promise<void> {
 
 // ═══════════════════════════════════════ §5 ORIGIN AND CSRF PRIMITIVES
 async function originAndCsrfPrimitives(): Promise<void> {
+  // The env the pipeline itself will run with: the harness must state the same
+  // allow-list the real deployment states, because same-origin is decided against it.
+  const restoreEnv = withEnv();
+  try {
   // Same-origin: both halves required.
   const good = makeRequest("/api/admin-auth/login", { method: "POST" });
-  assert(sameOrigin(good), "a same-origin request must pass");
+  assert(sameOrigin(good, process.env), "a same-origin request must pass");
 
   const crossSite = makeRequest("/api/admin-auth/login", {
     method: "POST",
@@ -613,6 +632,74 @@ async function originAndCsrfPrimitives(): Promise<void> {
     headers: { "sec-fetch-site": "same-origin" },
   });
   assert(!sameOrigin(noOrigin), "a missing Origin must fail — there is nothing to compare");
+
+  // ── Behind a TLS-terminating proxy or on a non-default port ────────────────
+  // THE REGRESSION GUARD. `request.nextUrl.origin` in a route handler is derived
+  // from the server's own listen address (e.g. `https://localhost:3130`), NOT from
+  // the request. Comparing `Origin` against it rejected every mutation behind any
+  // proxy, load balancer or non-default port — a total sign-in outage in exactly the
+  // topology `__Host-` cookies require. These cases pin the corrected rule.
+  const proxied = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: {
+      host: "admin.starfetch.test",
+      origin: "https://admin.starfetch.test",
+      "x-forwarded-proto": "https",
+      "sec-fetch-site": "same-origin",
+    },
+  });
+  assert(sameOrigin(proxied), "a TLS-terminated request must pass even though the app listens on http://127.0.0.1:3130");
+
+  const nonDefaultPort = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "admin.starfetch.test:8443", origin: "https://admin.starfetch.test:8443", "sec-fetch-site": "same-origin" },
+  });
+  assert(sameOrigin(nonDefaultPort), "an explicit port must match itself, whatever port the app listens on");
+
+  // …and the correspondence is still enforced, port included.
+  const portMismatch = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "admin.starfetch.test:8443", origin: "https://admin.starfetch.test:9443", "sec-fetch-site": "same-origin" },
+  });
+  assert(!sameOrigin(portMismatch), "a different port is a different origin");
+
+  const noPortVsPort = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "admin.starfetch.test", origin: "https://admin.starfetch.test:8443", "sec-fetch-site": "same-origin" },
+  });
+  assert(!sameOrigin(noPortVsPort), "a port in Origin that Host does not carry must fail");
+
+  // A hostname this deployment does not own is never same-origin, even when Host and
+  // Origin agree: the allow-list is the one the host policy already enforces.
+  const foreignHost = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "evil.example", origin: "https://evil.example", "sec-fetch-site": "same-origin" },
+  });
+  assert(!sameOrigin(foreignHost), "an unapproved hostname must fail even when Host and Origin agree");
+
+  // A proxy that rewrites one of the two host headers is refused, not guessed at.
+  const splitHost = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: {
+      host: "admin.starfetch.test",
+      "x-forwarded-host": "evil.example",
+      origin: "https://admin.starfetch.test",
+      "sec-fetch-site": "same-origin",
+    },
+  });
+  assert(!sameOrigin(splitHost), "a disagreeing X-Forwarded-Host must fail");
+
+  // Plain http on a real hostname is refused; loopback http is allowed for local work.
+  const insecure = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "admin.starfetch.test", origin: "http://admin.starfetch.test", "sec-fetch-site": "same-origin" },
+  });
+  assert(!sameOrigin(insecure), "http on a non-loopback hostname must fail");
+  const loopbackHttp = new NextRequest("http://127.0.0.1:3130/api/admin-auth/login", {
+    method: "POST",
+    headers: { host: "127.0.0.1:3130", origin: "http://127.0.0.1:3130", "sec-fetch-site": "same-origin" },
+  });
+  assert(sameOrigin(loopbackHttp, { ...process.env, PUBLIC_HOSTNAMES: "127.0.0.1" } as NodeJS.ProcessEnv), "loopback over http must pass for local verification only");
 
   // CSRF: canonical header + matching cookie is the only pass.
   assert(csrfVerdict(makeRequest("/x", { headers: { "x-csrf-token": CSRF }, cookies: { [ADMIN_COOKIES.csrf]: CSRF } })) === "ok", "matching header and cookie must pass");
@@ -632,6 +719,9 @@ async function originAndCsrfPrimitives(): Promise<void> {
     csrfVerdict(makeRequest("/x", { headers: { "x-csrf-token": CSRF, "x-sf-csrf": CSRF }, cookies: { [ADMIN_COOKIES.csrf]: CSRF } })) === "ambiguous-header",
     "both spellings present must be REFUSED as ambiguous, even when they agree; the pipeline itself refuses a cross-origin mutation with ORIGIN_REJECTED before minting any signature, refuses a body field outside the allow-list and a non-JSON or non-object body without contacting the backend, re-serialises an accepted body to exactly the allowed fields, and refuses a session or challenge operation that arrives without its declared credential",
   );
+  } finally {
+    restoreEnv();
+  }
   // And an actual request carrying both is refused by the pipeline.
   {
     const restore = withEnv();

@@ -315,26 +315,19 @@ export function newNonce(): string {
 }
 
 /**
- * The client IP the backend signs and binds challenges to.
+ * The client IP is NOT resolved here any more.
  *
- * Only platform-written headers count. `X-Forwarded-For` is attacker-controllable
- * in general, so only the hop Vercel itself writes (the FIRST entry) is used, and
- * a header the client supplied is never trusted. Getting this wrong would let a
- * caller choose their own challenge-binding network class.
+ * This module used to export `resolveClientIp(headerValue)`, which took the FIRST
+ * comma-separated entry of whatever forwarding header a caller handed it and did a
+ * loose IPv4/IPv6 shape check. That was a second, weaker implementation of a security
+ * decision: the BFF and the RSC session path each read a different header to feed it,
+ * and the "first entry" rule is only correct on one hosting platform.
+ *
+ * The single implementation now lives in `lib/admin-api/client-ip.ts`, which owns the
+ * trust boundary (which header counts, in which topology) and is the only code in the
+ * application that reads a forwarding header. The signer stays a pure canonicaliser:
+ * it signs the IP it is given and never decides whether to believe it.
  */
-export function resolveClientIp(headerValue: string | null | undefined): string | null {
-  if (!headerValue) return null;
-  const first = headerValue.split(",")[0]?.trim();
-  if (!first) return null;
-  // IPv4, or IPv6 in any of its usual spellings. A hostname is not an IP.
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-  if (ipv4.test(first)) {
-    const parts = first.split(".").map(Number);
-    return parts.every((p) => p >= 0 && p <= 255) ? first : null;
-  }
-  if (/^[0-9a-f:]+$/i.test(first) && first.includes(":")) return first;
-  return null;
-}
 
 /**
  * Guard against a secret reaching the client bundle.

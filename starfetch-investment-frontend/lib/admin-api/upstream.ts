@@ -33,10 +33,13 @@
  *     are read from `process.env` here and reach nothing else. `describeConfig`
  *     reports whether signing is possible, never what it is.
  *
- *  5. **A trusted client IP or a refusal.** The IP is signed and is what the
- *     backend binds a challenge to. `resolveClientIp` accepts only a well-formed
- *     IP from the platform-written header; a missing or malformed value fails the
- *     call rather than signing a guess.
+ *  5. **A trusted client IP or a refusal — before anything is signed.** The IP is
+ *     signed and is what the backend binds a challenge to, so it is resolved by the
+ *     central trust policy in `lib/admin-api/client-ip.ts` (an explicit
+ *     per-deployment trust boundary, never "whichever header happens to exist").
+ *     The resolution happens BEFORE `signRequest`: an unestablished origin produces
+ *     no nonce, no timestamp and no signature, so a request that cannot say where it
+ *     came from never leaves this process in a form the backend could accept.
  */
 
 import {
@@ -45,10 +48,14 @@ import {
   signRequest,
   newNonce,
   newRequestId,
-  resolveClientIp,
   type AdminActivity,
   type SignedRequest,
 } from "./signing";
+import {
+  headerReader,
+  resolveClientIpFromHeaders,
+  type ClientIpVerdict,
+} from "./client-ip";
 import { getOperation, operationPath, type AdminOperationId } from "./operations";
 
 /** Upstream base — the origin and prefix the backend serves the admin API under. */
@@ -146,8 +153,12 @@ export type AdminCallInput = {
   ifMatch?: string;
   idempotencyKey?: string;
   activity?: AdminActivity;
-  /** The platform-written client IP header, unparsed. */
-  clientIpHeader: string | null | undefined;
+  /**
+   * The request headers the client IP is resolved from. The trust boundary — the
+   * header name that counts and the shape it must have — is decided in
+   * `lib/admin-api/client-ip.ts`, not here and not by the caller.
+   */
+  requestHeaders: Headers | Record<string, string | undefined>;
   /** Test seam only; production callers never pass these. */
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
@@ -192,8 +203,16 @@ export function buildAdminRequest(
   const backend = readBackendBase(env);
   if (!backend.ok) return { ok: false, status: 503, problem: backend.problem };
 
-  const clientIp = resolveClientIp(input.clientIpHeader);
-  if (!clientIp) return { ok: false, status: 503, problem: "client-ip-unavailable" };
+  // BEFORE the operation, the nonce, the timestamp or the signature: a request whose
+  // origin cannot be established is refused here, with nothing minted.
+  const clientVerdict: ClientIpVerdict = resolveClientIpFromHeaders(
+    headerReader(input.requestHeaders),
+    env,
+  );
+  if (!clientVerdict.ok) {
+    return { ok: false, status: 503, problem: "client-ip-unavailable" };
+  }
+  const clientIp = clientVerdict.ip;
 
   const op = getOperation(input.operation);
   const path = operationPath(op, input.params);

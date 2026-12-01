@@ -71,7 +71,10 @@ export default async function Page() {
  * a second browser request.
  */
 async function SessionBoundSecurity() {
-  const session = await getSession();
+  // PASSIVE, deliberately: `ProtectedPage` above has already signed a navigation for
+  // this same render. A second navigation read would extend the idle window twice per
+  // page view, so the inner read is classified for what it is — a supporting read.
+  const session = await getSession("passive");
   if (!session) return null;
   return <PersonalSecurityLive session={toClientSessionView(session)} />;
 }
