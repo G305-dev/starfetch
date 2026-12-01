@@ -403,6 +403,35 @@ function main(): void {
       );
     }
 
+    // ── Static assets on the staff hostname ────────────────────────────────
+    // The staff portal renders the company logo and brand mark from /images/*. The
+    // admin branch denies anything it cannot classify, so those assets used to 404
+    // on the admin host only — every staff screen showed a broken logo. The rule is
+    // an EXACT list, so it must not widen into "the admin host serves the public site".
+    for (const asset of ["/images/logo-icon.svg", "/images/about-vision.png", "/icon.svg", "/favicon.ico"]) {
+      assert(classifyPath(asset) === "public", `${asset} must classify as a public static asset`);
+      assert(
+        decide(ADMIN, asset, cfg).action === "allow",
+        `the ADMIN host must serve its own static asset ${asset}`,
+      );
+      assert(decide(PUBLIC, asset, cfg).action === "allow", `the public host must still serve ${asset}`);
+    }
+    // …and the exemption stops there. Pages, APIs and anything outside the exact list
+    // stay refused on the staff hostname.
+    for (const path of [
+      "/images/../../etc/passwd",
+      "/images/logo-icon.svg/extra",
+      "/images/nested/deeper/logo.svg",
+      "/images/logo-icon.html",
+      "/about",
+      "/api/v1/me/profile",
+    ]) {
+      assert(
+        decide(ADMIN, path, cfg).action === "deny",
+        `the ADMIN host must still refuse ${path} — the static allowance must not widen`,
+      );
+    }
+
     // Traversal attempts must be caught, not shrugged off.
     for (const path of ["/api/v1/x/../admin/users", "/api/v1/./admin/users", "/api/v1\\admin"]) {
       assert(isRawAdminApiPath(path) === true, `traversal ${path} must be refused by the rewrite guard`);

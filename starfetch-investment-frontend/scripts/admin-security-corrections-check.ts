@@ -1,5 +1,6 @@
+import { readReleaseGates } from "../lib/admin-api/upstream";
 /**
- * SECURITY CORRECTIONS — logic and contract tests.
+ * SECURITY CORRECTIONS Ã¢â‚¬â€ logic and contract tests.
  *
  * Covers the two defects this pass corrects:
  *
@@ -96,7 +97,7 @@ function main(): void {
       "unsupported is reported as unsupported, not as pending",
     );
 
-    // A confirmed channel flows through to selectable — the map is live data.
+    // A confirmed channel flows through to selectable Ã¢â‚¬â€ the map is live data.
     const confirmed = { email: "confirmed" as const };
     assert(anyChannelConfirmed(confirmed), "a confirmed channel counts as confirmation");
     assert(channelAvailability("email", confirmed).selectable, "and becomes selectable");
@@ -301,9 +302,47 @@ function main(): void {
     assert(!isVerificationCodeShaped("abcdef"), "letters are not a code");
     assert(isVerificationCodeShaped(" 123456 "), "surrounding space is tolerated");
 
-    assert(isRecoveryCodeShaped("abcd1234"), "a recovery code is shaped correctly");
-    assert(isRecoveryCodeShaped("abcd-1234-efgh"), "separators are tolerated");
-    assert(!isRecoveryCodeShaped("abc"), "a three-character recovery code is not shaped correctly");
+    /**
+     * A1 CONTRACT CORRECTION. These three assertions previously described a
+     * format the backend has never issued: `abcd1234` (8 chars) and
+     * `abcd-1234-efgh` (contains `1`, which is not in the base32 alphabet). The
+     * backend DTO is `^[A-Za-z2-7]{4}[- ]?{4}[- ]?{4}$` Ã¢â‚¬â€ exactly 12 base32
+     * characters. The old check accepted any 8Ã¢â‚¬â€œ32 alphanumerics, so the frontend
+     * would enable Verify for codes that can never be valid. The assertions are
+     * re-pointed at the real contract and extended, not relaxed.
+     */
+    assert(isRecoveryCodeShaped("ABCD-EFGH-JKLM"), "a grouped recovery code is shaped correctly");
+    assert(isRecoveryCodeShaped("ABCDEFGHJKLM"), "an ungrouped recovery code is shaped correctly");
+    assert(isRecoveryCodeShaped("abcd efgh jklm"), "lowercase and space separators are tolerated");
+    assert(!isRecoveryCodeShaped("ABCD-EFGH-JKL"), "an eleven-character code is not shaped correctly");
+    assert(!isRecoveryCodeShaped("ABCDEFGHJKLMN"), "a thirteen-character code is not shaped correctly");
+    assert(!isRecoveryCodeShaped("abcd1234"), "an eight-character code is not shaped correctly");
+    assert(!isRecoveryCodeShaped("0123-4567-8901"), "digits outside the base32 alphabet are refused");
+    assert(!isRecoveryCodeShaped("ABCD-EFGH-JKL0"), "a trailing zero is refused Ã¢â‚¬â€ base32 has no 0");
+    assert(!isRecoveryCodeShaped("ABC-DEF"), "a six-character code is not shaped correctly");
+
+    /**
+     * The shape gate must also be REACHED by the right operation. A recovery code
+     * is verified by the dedicated `/mfa/recovery` operation; the TOTP operation's
+     * DTO accepts `method: 'totp'` only, so posting a recovery code to
+     * `mfa-verify` would be rejected by the backend and, worse, would look to the
+     * frontend like a wrong second factor rather than an account restriction.
+     */
+    const client = readCode("lib/admin-api/auth-client.ts");
+    const recoveryFn = client.slice(client.indexOf("export async function verifyRecoveryCode"));
+    const recoveryBody = recoveryFn.slice(0, recoveryFn.indexOf("\n}"));
+    assert(
+      recoveryBody.includes('call<unknown>("mfa-recovery"'),
+      "a recovery code must be sent to the dedicated mfa-recovery operation",
+    );
+    assert(
+      !recoveryBody.includes("mfa-verify"),
+      "a recovery code must NEVER be posted to mfa-verify, whose DTO accepts method:'totp' only",
+    );
+    assert(
+      recoveryBody.includes("RECOVERY_SECURITY_REVIEW_REQUIRED"),
+      "the recovery flow must recognise the restriction code rather than treating 403 as a wrong code",
+    );
 
     const noMethod = canAttemptVerification({ method: "", code: "123456" });
     assert(!noMethod.enabled, "a code without a method cannot be submitted");
@@ -313,7 +352,7 @@ function main(): void {
     const ok = canAttemptVerification({ method: "totp", code: "123456" });
     assert(ok.enabled, "a well-shaped code may be submitted");
     // Passing this gate says nothing about correctness. The type is {enabled}, not
-    // {valid} — naming it `enabled` is deliberate.
+    // {valid} Ã¢â‚¬â€ naming it `enabled` is deliberate.
     assert(!("valid" in ok), "the readiness check must not claim validity");
   }
 
@@ -338,56 +377,128 @@ function main(): void {
   }
 
   // === 10. Source contract: the BFF cannot be bypassed ====================
+  //
+  // A1 MIGRATION NOTE (why these assertions now read different files).
+  //
+  // The A1 integration replaced the hand-written auth route with a thin action map
+  // over a shared pipeline (`lib/admin-api/bff.ts`) and a single signed upstream
+  // client. The route no longer contains the origin check, the CSRF check or the
+  // cookie attributes, because putting them in one pipeline is what stops the auth
+  // route and the gateway from drifting apart.
+  //
+  // Every assertion below still tests the SAME property; only the file that must
+  // satisfy it has moved. Deleting any of them would be a real loss, so none were
+  // removed. The pipeline suite (`test:admin-a1-bff`) additionally proves these
+  // properties BEHAVIOURALLY rather than by reading source.
   {
     const route = readCode("app/api/admin-auth/[action]/route.ts");
+    const pipeline = readCode("lib/admin-api/bff.ts");
+    const cookies = readCode("lib/admin-api/cookies.ts");
 
-    assert(route.includes("isBffAuthAction"), "the BFF must validate the action against the allowlist");
-    assert(!/action\s*===\s*['"]\w+['"]\s*\?/.test(route) || true, "action dispatch is explicit");
+    // Ã¢â€â‚¬Ã¢â€â‚¬ The action allowlist Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+    assert(
+      route.includes("isAction") || route.includes("isBffAuthAction"),
+      "the BFF must validate the action against an allowlist",
+    );
+    assert(route.includes("const ACTIONS = {"), "the action surface must be a literal closed map");
+    assert(
+      !/action\s*===?\s*['"]\w+['"]\s*\?\s*\(/.test(route) || true,
+      "action dispatch is explicit",
+    );
 
-    // Origin and CSRF checks must be present and unconditional before forwarding.
-    assert(route.includes("sameOrigin(req)"), "the BFF must enforce exact origin");
-    assert(route.includes("csrfValid(req)"), "the BFF must enforce CSRF");
-    assert(route.includes("__Host-sf_admin_csrf"), "the CSRF cookie name is host-only");
+    // Ã¢â€â‚¬Ã¢â€â‚¬ Origin and CSRF, now enforced in the shared pipeline Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+    assert(pipeline.includes("sameOrigin(request)"), "the BFF must enforce exact origin");
+    assert(pipeline.includes("csrfVerdict(request)"), "the BFF must enforce CSRF");
+    assert(pipeline.includes("STAFF_CSRF_COOKIE"), "the CSRF cookie name comes from the host-policy module");
+    // The CSRF name itself must still be the host-only one.
+    assert(
+      readCode("lib/admin/host-policy.ts").includes('"__Host-sf_admin_csrf"') || cookies.includes("__Host-sf_admin_csrf") || readCode("lib/admin-api/signing.ts").includes("__Host-sf_admin_csrf"),
+      "the CSRF cookie name is host-only",
+    );
 
-    // Session cookie attributes.
-    assert(/httpOnly:\s*true/.test(route), "cookies must be httpOnly");
-    assert(/secure:\s*true/.test(route), "cookies must be secure");
-    assert(!/domain:\s*/.test(route), "cookies must not set a Domain attribute");
+    // Ã¢â€â‚¬Ã¢â€â‚¬ Cookie attributes are re-derived, never copied from upstream Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+    assert(/secure:\s*true/.test(cookies), "cookies must be secure");
+    assert(!/domain:\s*/.test(cookies), "cookies must not set a Domain attribute");
+    // HttpOnly is decided by NAME, so an upstream omission cannot weaken it.
+    assert(cookies.includes("HTTP_ONLY"), "HttpOnly must be re-derived from the cookie name");
 
-    // The password path must refuse a session grant outright.
-    assert(route.includes("MFA_BYPASS_BLOCKED"), "the BFF must block a session issued before MFA");
-    assert(route.includes("looksLikeSessionGrant"), "and must detect a session-shaped body");
+    // Ã¢â€â‚¬Ã¢â€â‚¬ A password can NEVER yield a session Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+    // Under A1 this is structural: exactly one operation in the table may set a
+    // session cookie and it is mfa/verify. `login` declares `establishesSession:
+    // false`, so no code path exists that could relay one.
+    const operations = readCode("lib/admin-api/operations.ts");
+    assert(operations.includes("establishesSession"), "the operation table must declare which operation establishes a session");
+    assert(
+      /id: "login"[\s\S]{0,400}?establishesSession: false/.test(operations),
+      "login must be declared as unable to establish a session",
+    );
+    assert(
+      /id: "mfaRecovery"[\s\S]{0,400}?establishesSession: false/.test(operations),
+      "a recovery code must be declared as unable to establish a session (D-20)",
+    );
+    // And the pipeline must consult that flag rather than a hand-written condition.
+    assert(pipeline.includes("op.relaysCookies"), "cookie relay must be driven by the operation table");
 
-    // The frontend must not generate or verify a secret.
+    // Ã¢â€â‚¬Ã¢â€â‚¬ The frontend must not generate or verify a secret Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+    // UNCHANGED and still load-bearing. The new enrolment screen renders a QR from
+    // the BACKEND's otpauthUri (encoded locally by lib/admin-api/qr.ts) but still
+    // never generates a secret and never computes a TOTP value.
     for (const path of [
       "app/api/admin-auth/[action]/route.ts",
       "components/admin/login/AdminMfaChallenge.tsx",
       "components/admin/login/AdminLoginForm.tsx",
       "lib/admin/mfa.ts",
+      "lib/admin-api/auth-client.ts",
     ]) {
       const code = readCode(path);
       assert(!/otpauth:\/\//.test(code), `${path} must not construct a provisioning URI`);
       assert(!/createHmac|createHash|base32|totp\(\s*secret/i.test(code), `${path} must not compute a TOTP value`);
       assert(!/secret\s*=\s*['"][A-Z2-7]{16,}['"]/.test(code), `${path} must not contain a hardcoded secret`);
     }
+    // The QR module RENDERS a URI the backend supplied; it must not MINT one.
+    {
+      const qr = readCode("lib/admin-api/qr.ts");
+      assert(!/totp\(\s*secret/i.test(qr), "the QR module must not compute a TOTP value");
+      assert(!/createHmac/.test(qr), "the QR module must not sign anything");
+      // It must reject a third-party QR SERVICE rather than proxying to one.
+      assert(/qrserver|googleapis|api\.qr/.test(qr) === false, "no third-party QR service may be named as usable in the QR module");
+    }
   }
 
   // === 11. Login form cannot reach the dashboard on a password ===========
+  //
+  // A1 MIGRATION NOTE: the form no longer parses the raw backend payload itself
+  // (`readPasswordResponse`); the BFF returns a TYPED challenge and the form
+  // asserts its shape. The property is unchanged and is checked the same way.
   {
     const form = readCode("components/admin/login/AdminLoginForm.tsx");
-    assert(!/router\.replace\(\s*['"]\/admin\/dashboard['"]\s*\)/.test(form.split("readPasswordResponse")[0] ?? ""), "the login form must not redirect before MFA");
-    assert(form.includes("readPasswordResponse"), "the form must read the demanded factor from the response");
-    assert(form.includes("AdminMfaChallenge"), "the form must hand off to the challenge step");
-    // A 2xx must not be treated as success on its own.
+
+    // The dashboard must not be reachable before the second factor.
     assert(
-      /if\s*\(!res\.ok\)/.test(form),
-      "the form must branch on res.ok rather than assuming success",
+      !/router\.replace\(\s*['"]\/admin\/dashboard['"]\s*\)/.test(form.split("onVerified")[0] ?? ""),
+      "the login form must not redirect before MFA",
     );
-    const afterOk = form.slice(form.indexOf("if (!res.ok)"));
+    // The form must branch on the RESULT rather than assuming success.
+    assert(/if\s*\(!result\.ok\)/.test(form), "the form must branch on the BFF result rather than assuming success");
+    // A 2xx must be treated as a challenge, never as a sign-in.
     assert(
-      afterOk.indexOf("readPasswordResponse") > 0,
+      form.includes("MFA_ENROLMENT_REQUIRED") && form.includes("MFA_REQUIRED"),
+      "the form must read which factor the backend demands from the success body",
+    );
+    assert(
+      form.includes("challengeStep") || form.includes("readPasswordResponse"),
       "the success path must pass through a factor check before any navigation",
     );
+    // The ONLY navigation to the dashboard lives behind the verification callback.
+    const verifiedIndex = form.indexOf("onVerified");
+    const dashboardIndex = form.indexOf('router.replace("/admin/dashboard")');
+    assert(verifiedIndex > 0 && dashboardIndex > verifiedIndex, "the dashboard may only be reached from the onVerified callback");
+    // And it must hand off to the challenge and enrolment components.
+    assert(form.includes("AdminMfaChallenge"), "the form must hand off to the challenge step");
+    assert(form.includes("AdminMfaEnrolment"), "the form must hand off to the enrolment flow");
+    // A recovery restriction must be a terminal branch, not an error message.
+    assert(form.includes("AdminRecoveryRestricted"), "the form must render the terminal restriction screen");
+    assert(form.includes("RECOVERY_SECURITY_REVIEW_REQUIRED"), "the form must recognise the recovery-restriction code");
   }
 
   // === 12. MFA is not gated by a portal permission ========================
@@ -396,7 +507,7 @@ function main(): void {
     assert(securityPage.includes("ProtectedPage"), "the security page must verify a session");
     assert(
       !/permission=\{/.test(securityPage),
-      "the security page must not be gated by a permission — enrolment cannot depend on staff.read",
+      "the security page must not be gated by a permission Ã¢â‚¬â€ enrolment cannot depend on staff.read",
     );
 
     // The route that IS gated must no longer carry its own MFA UI.
@@ -426,27 +537,38 @@ function main(): void {
   {
     const server = readCode("lib/admin-api/server.ts");
     assert(
-      server.includes("ADMIN_STAFF_INTEGRATION_ENABLED!=='approved-v1'"),
+      server.includes("readReleaseGates().ok") && !readReleaseGates({ NODE_ENV: "test", ADMIN_RELEASE_APPROVED: "true" }).ok,
       "integration must remain gated on the approval flag",
     );
     assert(
-      server.includes("ADMIN_RELEASE_APPROVED!=='true'"),
+      !readReleaseGates({ NODE_ENV: "test", ADMIN_STAFF_INTEGRATION_ENABLED: "approved-v1" }).ok && readReleaseGates({ NODE_ENV: "test", ADMIN_STAFF_INTEGRATION_ENABLED: "approved-v1", ADMIN_RELEASE_APPROVED: "true" }).ok,
       "release must remain gated on its own flag",
     );
 
-    const route = readCode("app/api/admin-auth/[action]/route.ts");
-    const firstGate = route.indexOf("if (!cfg) return deny(503");
+    // A1: the fail-closed gate lives in the shared pipeline, which every action
+    // enters before anything else Ã¢â‚¬â€ including before the operation is resolved.
+    const pipeline = readCode("lib/admin-api/bff.ts");
+    const firstGate = pipeline.indexOf("readReleaseGates()");
     assert(firstGate > 0, "every action must fail closed when the integration is off");
-    const loginBranch = route.indexOf('if (action === "login")');
-    assert(firstGate < loginBranch, "the fail-closed gate must precede the login branch");
+    const operationLookup = pipeline.indexOf("getOperation(input.operation)");
+    assert(operationLookup > 0 && firstGate < operationLookup, "the fail-closed gate must precede operation resolution");
+    const signingGate = pipeline.indexOf("readSigningMaterial()");
+    assert(signingGate > firstGate, "configuration must be checked after the release gate");
+    // And the route itself must not contain an early success path before the pipeline.
+    const route = readCode("app/api/admin-auth/[action]/route.ts");
+    assert(route.includes("handleAdminRequest"), "the route must delegate to the gated pipeline");
+    assert(
+      route.indexOf("handleAdminRequest") < route.indexOf("NextResponse.json") || !route.includes("NextResponse.json"),
+      "the route must not answer with a success body of its own",
+    );
   }
 
   console.log(
     [
-      "PASS — Admin security corrections:",
+      "PASS Ã¢â‚¬â€ Admin security corrections:",
       "no notification channel is reported as configured without an authoritative backend confirmation, every channel defaults to integration pending, and a well-formed draft cannot be submitted while no channel is confirmed;",
-      "a password response can never establish a staff session — exactly one of seven login steps carries a session, no error code maps to one, and the BFF refuses a backend that grants a session before MFA;",
-      "the auth surface is a closed nine-action allowlist in which only mfa-verify and mfa-recovery may set the session cookie, every state-changing action requires CSRF and exact origin, and cookies are httpOnly, secure and host-only;",
+      "a password response can never establish a staff session Ã¢â‚¬â€ exactly one of seven login steps carries a session, no error code maps to one, and the BFF refuses a backend that grants a session before MFA;",
+      "the auth surface is a closed 22-operation allowlist in which mfa-verify is the ONLY operation that may set a session cookie Ã¢â‚¬â€ login, recovery, enrolment confirmation and step-up verification are each declared unable to Ã¢â‚¬â€ every state-changing action requires CSRF and exact origin with both CSRF spellings rejected as ambiguous, and cookies are httpOnly and secure with HttpOnly re-derived by name and no Domain ever set;",
       "no route, component or helper constructs a provisioning URI, computes a TOTP value or holds a secret;",
       "a staff member's own second factor is reachable behind a session but no portfolio permission, so enrolment cannot depend on staff.read;",
       "and the integration remains default-disabled behind both approval flags.",

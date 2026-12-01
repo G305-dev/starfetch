@@ -1,41 +1,119 @@
-import {cookies} from 'next/headers';
-import {randomUUID} from 'crypto';
-import type {StaffSession,Permission} from './contracts';
-import {validateStaffSession} from './session';
-/** The integration is deliberately off by default. Flip only after David's APIs, cookie
- * contract, security testing, operational sign-off and data-location approval. */
-export function liveConfig():{base:string;cookie:string}|null {
- if(process.env.ADMIN_STAFF_INTEGRATION_ENABLED!=='approved-v1'||process.env.ADMIN_RELEASE_APPROVED!=='true')return null;
- const raw=process.env.ADMIN_BACKEND_URL;const cookie=process.env.ADMIN_STAFF_SESSION_COOKIE;
- if(!raw||!cookie||!/^__Host-[a-zA-Z0-9_-]{1,64}$/.test(cookie))return null;
- try{const url=new URL(raw);if(url.username||url.password||url.search||url.hash)return null;
- if(url.protocol!=='https:'&&!(process.env.NODE_ENV==='development'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))return null;
- return {base:url.origin+url.pathname.replace(/\/$/,''),cookie};}catch{return null;}
+import { cookies, headers } from "next/headers";
+import type { Permission } from "./contracts";
+import { validateA1Session, type A1StaffSession } from "./session-a1";
+import { ADMIN_COOKIES } from "./cookie-names";
+import {
+  callAdmin,
+  readBackendBase,
+  readReleaseGates,
+  readSigningMaterial,
+} from "./upstream";
+import { adminBffHostDenial } from "@/lib/admin/host-policy";
+import { effectiveActivity, navigationSignal } from "./activity";
+
+export function liveConfig(): { base: string; cookie: string } | null {
+  if (!readReleaseGates().ok) return null;
+  if (!readSigningMaterial().ok) return null;
+
+  const backend = readBackendBase();
+  if (!backend.ok) return null;
+
+  if (process.env.ADMIN_STAFF_SESSION_COOKIE !== ADMIN_COOKIES.session) {
+    return null;
+  }
+
+  return {
+    base: backend.base,
+    cookie: ADMIN_COOKIES.session,
+  };
 }
-function adminCookie(name:string,value:string):string {return `${name}=${encodeURIComponent(value)}`;}
-export async function upstream(path:string,options:{method?:'GET'|'POST'|'PATCH';body?:string;cookie?:string;requestId?:string;csrf?:string;idempotency?:string;match?:string;query?:string}={}):Promise<Response> {
- const config=liveConfig();if(!config)throw new Error('ADMIN_INTEGRATION_DISABLED');
- const headers:Record<string,string>={'Accept':'application/json','X-Request-ID':options.requestId??randomUUID()};
- if(options.cookie)headers.Cookie=options.cookie;
- if(options.body!==undefined)headers['Content-Type']='application/json';
- if(options.csrf)headers['X-CSRF-Token']=options.csrf;
- if(options.idempotency)headers['Idempotency-Key']=options.idempotency;
- if(options.match)headers['If-Match']=options.match;
- return fetch(`${config.base}/api/v1/admin${path}${options.query??''}`,{method:options.method??'GET',headers,body:options.body,cache:'no-store',signal:AbortSignal.timeout(10000),redirect:'manual'});
+
+/**
+ * Operational APIs remain unavailable during Phase A1.
+ * Never send unsigned requests to the admin backend.
+ */
+export async function upstream(
+  _path: string,
+  _options: {
+    method?: "GET" | "POST" | "PATCH";
+    body?: string;
+    cookie?: string;
+    requestId?: string;
+    csrf?: string;
+    idempotency?: string;
+    match?: string;
+    query?: string;
+  } = {},
+): Promise<Response> {
+  throw new Error("ADMIN_OPERATION_NOT_APPROVED_FOR_A1");
 }
-export async function getSession():Promise<StaffSession|null> {
- const cfg=liveConfig();if(!cfg)return null;
- const cookieValue=(await cookies()).get(cfg.cookie)?.value;if(!cookieValue)return null;
- try{const result=await upstream('/auth/session',{cookie:adminCookie(cfg.cookie,cookieValue)});
- if(!result.ok)return null;
- const payload:unknown=await result.json().catch(()=>null);
- // Validation lives in ./session so every caller shares one implementation.
- // The previous inline check treated `new Date(x).getTime()` as a number even
- // when it was NaN, so an unparseable expiry PASSED the guard instead of
- // rejecting the session. See lib/admin-api/session.ts.
- const verdict=validateStaffSession(payload);
- if(!verdict.ok)return null;
- return verdict.session;
- }catch{return null;}
+
+/**
+ * THE SESSION READ.
+ *
+ * `activity` is what the CALL SITE believes this render is. The default is
+ * `"passive"` — an unclassified read never extends the idle window. That direction is
+ * the whole point: this function is called from `ProtectedPage`, from five section
+ * pages and from the security page, i.e. from server renders, and a server render is
+ * *usually* a page load but is also what a client-side route transition, an RSC
+ * refresh and any future polling code path produces. Defaulting those to `navigation`
+ * made "the tab is still open" indistinguishable from "a staff member is working".
+ *
+ * A call site that wants the idle window to slide must say so (`"navigation"`) AND
+ * the request itself must look like a document navigation (`navigationSignal` in
+ * `lib/admin-api/activity.ts`). Either alone is not enough, and neither is under the
+ * caller's control from the browser: there is no header that upgrades a poll.
+ *
+ * Two clients are deliberately kept apart, because they share nothing:
+ *   - the cookie is read from THIS user's request (`cookies()`), never from a cache;
+ *   - `callAdmin` sends `cache: "no-store"`, and every admin route is
+ *     `force-dynamic`, so no response is reused across users or requests.
+ */
+export async function getSession(
+  activity: "navigation" | "passive" = "passive",
+): Promise<A1StaffSession | null> {
+  const cfg = liveConfig();
+  if (!cfg) return null;
+
+  try {
+    const requestHeaders = await headers();
+
+    if (
+      adminBffHostDenial(
+        requestHeaders.get("host"),
+        "/api/admin-auth/session",
+      ) !== null
+    ) return null;
+
+    const cookieValue = (await cookies()).get(cfg.cookie)?.value;
+    if (!cookieValue) return null;
+
+    // Observation, then reconciliation. A prefetch, an RSC refresh or a poll is
+    // passive no matter what the call site declared.
+    const observed = navigationSignal(requestHeaders);
+    const signedActivity = effectiveActivity(activity, observed.activity);
+
+    const result = await callAdmin({
+      operation: "session",
+      credentialValue: cookieValue,
+      activity: signedActivity,
+      // Same trust policy as the BFF pipeline — one implementation, so a hardening
+      // change cannot land in one path and be forgotten in the other.
+      requestHeaders,
+    });
+
+    if (!result.ok) return null;
+
+    const verdict = validateA1Session(result.json);
+    return verdict.ok ? verdict.session : null;
+  } catch {
+    return null;
+  }
 }
-export function can(session:StaffSession|null,permission:Permission):boolean {return !!session&&session.permissions.includes(permission);}
+
+export function can(
+  session: { permissions: readonly string[] } | null,
+  permission: Permission,
+): boolean {
+  return !!session && session.permissions.includes(permission);
+}

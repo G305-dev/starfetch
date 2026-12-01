@@ -1,0 +1,178 @@
+[
+  {
+    "method": "POST",
+    "path": "/auth/invitations/accept",
+    "operationId": "staffInvitationAccept",
+    "credential": "none",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/invitations/preview",
+    "operationId": "staffInvitationPreview",
+    "credential": "none",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/login",
+    "operationId": "staffLogin",
+    "credential": "none",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/password/reset/complete",
+    "operationId": "staffPasswordResetComplete",
+    "credential": "none",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/password/reset/request",
+    "operationId": "staffPasswordResetRequest",
+    "credential": "none",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/logout",
+    "operationId": "staffLogout",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/challenge",
+    "operationId": "staffMfaChallengeReissue",
+    "credential": "challenge",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/enrol",
+    "operationId": "staffMfaEnrol",
+    "credential": "challenge",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/enrol/confirm",
+    "operationId": "staffMfaEnrolConfirm",
+    "credential": "challenge",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "GET",
+    "path": "/auth/mfa/factors",
+    "operationId": "staffMfaFactorsList",
+    "credential": "session",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/factors/{factorId}/revoke",
+    "operationId": "staffFactorRevoke",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": true
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/recovery",
+    "operationId": "staffMfaRecovery",
+    "credential": "challenge",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/recovery-codes/regenerate",
+    "operationId": "staffRecoveryCodesRegenerate",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": true
+  },
+  {
+    "method": "GET",
+    "path": "/auth/mfa/recovery-codes/remaining",
+    "operationId": "staffRecoveryCodesRemaining",
+    "credential": "session",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "GET",
+    "path": "/auth/mfa/status",
+    "operationId": "staffMfaStatus",
+    "credential": "challenge",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/totp/rotate",
+    "operationId": "staffTotpRotate",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": true
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/totp/rotate/confirm",
+    "operationId": "staffTotpRotateConfirm",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/mfa/verify",
+    "operationId": "staffMfaVerify",
+    "credential": "challenge",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "GET",
+    "path": "/auth/session",
+    "operationId": "staffSessionGet",
+    "credential": "session",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "GET",
+    "path": "/auth/sessions",
+    "operationId": "staffOwnSessions",
+    "credential": "session",
+    "csrf": false,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/step-up",
+    "operationId": "staffStepUpStart",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/step-up/verify",
+    "operationId": "staffStepUpVerify",
+    "credential": "session",
+    "csrf": true,
+    "stepUp": false
+  }
+]

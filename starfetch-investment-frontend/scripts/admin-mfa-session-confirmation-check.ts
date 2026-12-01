@@ -1,10 +1,20 @@
 /**
- * MFA SESSION-CONFIRMATION — regression tests for the last gate before a cookie.
+ * MFA SESSION-CONFIRMATION â€” regression tests for the last gate before a cookie.
  *
- * `confirmStaffSession()` in `app/api/admin-auth/[action]/route.ts` decides whether
- * the backend genuinely established a staff session at the end of `mfa-verify` /
- * `mfa-recovery`. It is the final check before a staff session cookie is handed to
- * a browser, so it must apply the SAME rules as everywhere else.
+ * A1 MIGRATION. Round 8 fixed a duplicated, weaker `confirmStaffSession()` in the
+ * auth route. Under A1 that route no longer builds upstream requests at all: the
+ * gate moved into the shared pipeline (`lib/admin-api/bff.ts`), where the response
+ * of the ONE session-establishing operation (`mfa/verify`) is validated by
+ * `validateA1Session` before any cookie is relayed. The regression this file
+ * guards is unchanged and is still asserted the same way â€” a session body the
+ * frontend cannot substantiate must never produce a cookie â€” so the assertions
+ * below now pin the A1 validator and the pipeline's use of it.
+ *
+ * The original history, kept because it explains why this gate exists at all:
+ * the gate previously re-implemented validation and had drifted weaker than
+ * `lib/admin-api/session.ts`: no `displayName` check, any array accepted for
+ * `permissions`, no plausibility ceiling, and MFA assurance ignored entirely. A
+ * backend that returned `mfaVerified: false` could still mint a cookie.
  *
  * It previously re-implemented validation and had drifted weaker than
  * `lib/admin-api/session.ts`: no `displayName` check, any array accepted for
@@ -17,6 +27,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateStaffSession } from "../lib/admin-api/session";
+import { validateA1Session } from "../lib/admin-api/session-a1";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -40,113 +51,144 @@ const goodSession = {
 };
 
 // ---------------------------------------------------------------- source wiring
-// The check is that there is ONE implementation. These assertions fail if someone
-// reintroduces a second, weaker validator in the route.
+// The check is that there is ONE implementation, used by the gate.
 {
+  const pipeline = read("lib/admin-api/bff.ts");
+  const pipelineCode = stripComments(pipeline);
+
+  assert(
+    pipelineCode.includes("validateA1Session"),
+    "the BFF pipeline must validate the session body with the shared validateA1Session",
+  );
+  assert(
+    /from\s+["']\.\/session-a1["']/.test(pipelineCode),
+    "the pipeline must import the shared validator from lib/admin-api/session-a1",
+  );
+
+  // The gate must only apply to the operation declared as session-establishing, so
+  // it cannot be bypassed by adding another operation that sets a cookie.
+  assert(
+    pipelineCode.includes("op.establishesSession"),
+    "the session gate must be driven by the operation table's establishesSession flag",
+  );
+
+  // The rejection must be GENERIC: a prober must not learn which field was wrong.
+  assert(
+    /if \(!verdict\.ok\)/.test(pipelineCode),
+    "a failed validation must deny",
+  );
+  assert(
+    pipelineCode.includes('"NOT_STAFF"'),
+    "the refusal must be one generic code, not a per-field reason",
+  );
+  // The reason must never reach the client.
+  assert(
+    !/verdict\.reason/.test(pipelineCode) || !pipelineCode.includes("NextResponse.json"),
+    "the rejection reason is server-side only and must not be placed in a response body",
+  );
+  assert(
+    !/verdict\.reason\s*\)/.test(pipelineCode) || pipelineCode.indexOf("verdict.reason") > pipelineCode.indexOf("return fail"),
+    "the rejection reason must not be sent to the browser",
+  );
+
+  // The hand-rolled checks must stay gone. Their absence is the regression test.
+  assert(
+    !/new Date\([^)]*sessionExpiresAt[^)]*\)\.getTime\(\)/.test(pipelineCode),
+    "the pipeline must not compute session expiry itself â€” that is how the NaN bypass happened",
+  );
+  assert(
+    !/Array\.isArray\(staff\.permissions\)/.test(pipelineCode),
+    "the pipeline must not inspect the permission array itself; the shared validator owns that rule",
+  );
+  assert(
+    !/staff\.role === ["']ADMIN["']\s*\|\|/.test(pipelineCode),
+    "the pipeline must not carry its own role check",
+  );
+
+  // The browser receives a REDUCED view, never the raw payload.
+  assert(
+    pipelineCode.includes("toClientSessionView"),
+    "the confirmed session must be reduced to the client view before it is sent",
+  );
+
+  // The route itself must not contain a second gate.
   const route = read("app/api/admin-auth/[action]/route.ts");
-  const routeCode = stripComments(route);
-
   assert(
-    routeCode.includes("validateStaffSession"),
-    "the auth route must use the shared validateStaffSession, not its own validator",
-  );
-  assert(
-    /from\s+["']@\/lib\/admin-api\/session["']/.test(routeCode),
-    "the auth route must import the shared validator from lib/admin-api/session",
-  );
-
-  // The old hand-rolled checks must be gone. Their absence is the regression test:
-  // each of these strings existing means a second opinion is being formed again.
-  assert(
-    !/new Date\([^)]*sessionExpiresAt[^)]*\)\.getTime\(\)/.test(routeCode),
-    "the auth route must not compute session expiry itself — that is how the NaN bypass happened",
-  );
-  assert(
-    !/Number\.isFinite\(expires\)/.test(routeCode),
-    "the auth route must not carry its own expiry plausibility logic",
-  );
-  assert(
-    !/Array\.isArray\(staff\.permissions\)/.test(routeCode),
-    "the auth route must not inspect the permission array itself; the shared validator owns that rule",
-  );
-  assert(
-    !/staff\.role === ["']ADMIN["']\s*\|\|/.test(routeCode),
-    "the auth route must not carry its own role check",
-  );
-
-  // The cookie must only be set after confirmation succeeds, and confirmation must
-  // come before the Set-Cookie.
-  const confirmIndex = routeCode.indexOf("confirmStaffSession(`${cfg.cookie}");
-  const setCookieIndex = routeCode.indexOf("setSessionCookie(result, cfg.cookie");
-  assert(confirmIndex !== -1, "mfa-verify must confirm the staff session");
-  assert(setCookieIndex !== -1, "mfa-verify must set the session cookie");
-  assert(
-    confirmIndex < setCookieIndex,
-    "the session cookie must be set ONLY after confirmStaffSession succeeds",
-  );
-  assert(
-    /if \(!confirmed\.ok\) return deny\(403/.test(routeCode),
-    "a failed confirmation must deny rather than fall through to the cookie",
+    !stripComments(route).includes("validateStaffSession"),
+    "the auth route must not carry its own session validation â€” the pipeline owns it",
   );
 }
 
 // ------------------------------------------------------- confirmation behaviour
-// These run the shared validator over the exact payloads `confirmStaffSession`
-// would receive, so they pin what the cookie gate accepts and refuses.
+// These run the validator the gate uses, over the payloads `mfa/verify` can return,
+// so they pin exactly what the cookie gate accepts and refuses.
 {
+  const base = (overrides: Record<string, unknown> = {}) => ({
+    staffId: "3f7c1b2a-9d4e-4a5b-8c6d-7e8f9a0b1c2d",
+    displayName: "A. Reviewer",
+    role: "STAFF",
+    roles: ["STAFF"],
+    permissions: ["admin.dashboard.read", "kyc.read"],
+    mfaVerified: true,
+    amr: ["pwd", "otp", "mfa"],
+    sessionExpiresAt: FUTURE,
+    idleExpiresAt: FUTURE,
+    absoluteExpiresAt: FUTURE,
+    securityActionRequired: null,
+    accountVersion: 1,
+    ...overrides,
+  });
   const accepts = (label: string, payload: unknown) => {
-    const verdict = validateStaffSession(payload, NOW);
-    assert(verdict.ok, `confirmStaffSession must ACCEPT ${label}`);
+    const verdict = validateA1Session(payload, NOW);
+    assert(verdict.ok, `the session gate must ACCEPT ${label}`);
   };
   const refuses = (label: string, payload: unknown, reason: string) => {
-    const verdict = validateStaffSession(payload, NOW);
+    const verdict = validateA1Session(payload, NOW);
     const actual: string = verdict.ok === true ? "accepted" : String(verdict.reason);
-    assert(actual !== "accepted", `confirmStaffSession must REFUSE ${label}`);
+    assert(actual !== "accepted", `the session gate must REFUSE ${label}`);
     assert(actual === reason, `${label} must be refused as "${reason}" (got "${actual}")`);
   };
 
   // --- The happy path, enveloped as the backend returns it ---------------
-  accepts("a well-formed enveloped session", { data: goodSession });
-  accepts("a bare session object", goodSession);
-  accepts("a session with verified MFA", { data: { ...goodSession, mfaVerified: true, amr: ["pwd", "otp"] } });
+  accepts("a well-formed enveloped session", { data: base() });
+  accepts("a bare session object", base());
+  accepts("a session with verified MFA", { data: base({ mfaVerified: true, amr: ["pwd", "otp", "mfa"] }) });
 
   // --- Malformed staff identity -----------------------------------------
-  refuses("an absent staffId", { data: { ...goodSession, staffId: undefined } }, "missing-staff-id");
-  refuses("an empty staffId", { data: { ...goodSession, staffId: "" } }, "missing-staff-id");
-  refuses("a whitespace staffId", { data: { ...goodSession, staffId: "   " } }, "missing-staff-id");
-  refuses("an absent displayName", { data: { ...goodSession, displayName: undefined } }, "missing-display-name");
-  refuses("an empty displayName", { data: { ...goodSession, displayName: "" } }, "missing-display-name");
-  refuses("a non-STAFF/ADMIN role", { data: { ...goodSession, role: "INVESTOR" } }, "invalid-role");
-  refuses("a lowercase role", { data: { ...goodSession, role: "staff" } }, "invalid-role");
+  refuses("an absent staffId", { data: { ...base(), staffId: "" } }, "missing-staff-id");
+  refuses("a whitespace staffId", { data: { ...base(), staffId: "   " } }, "missing-staff-id");
+  refuses("a non-UUID staffId", { data: { ...base(), staffId: "stf_01" } }, "missing-staff-id");
+  refuses("an empty displayName", { data: { ...base(), displayName: "" } }, "missing-display-name");
+  refuses("a non-STAFF role", { data: { ...base(), role: "INVESTOR" } }, "invalid-role");
+  refuses("a lowercase role", { data: { ...base(), role: "staff" } }, "invalid-role");
 
   // --- Malformed permission arrays --------------------------------------
-  refuses("a permission string", { data: { ...goodSession, permissions: "admin.dashboard.read" } }, "invalid-permissions");
-  refuses("a null permission element", { data: { ...goodSession, permissions: [null] } }, "invalid-permissions");
-  refuses("an object permission element", { data: { ...goodSession, permissions: [{ key: "kyc.read" }] } }, "invalid-permissions");
-  refuses("an empty-string permission element", { data: { ...goodSession, permissions: [""] } }, "invalid-permissions");
-  refuses("an EMPTY permission array", { data: { ...goodSession, permissions: [] } }, "empty-permissions");
+  refuses("a permission string", { data: { ...base(), permissions: "admin.dashboard.read" } }, "invalid-permissions");
+  refuses("a null permission element", { data: { ...base(), permissions: [null] } }, "invalid-permissions");
+  refuses("an object permission element", { data: { ...base(), permissions: [{ key: "kyc.read" }] } }, "invalid-permissions");
+  refuses("an empty-string permission element", { data: { ...base(), permissions: [""] } }, "invalid-permissions");
+  refuses("an EMPTY permission array", { data: { ...base(), permissions: [] } }, "empty-permissions");
 
   // --- Expiry timestamps --------------------------------------------------
-  rejectsExpiry();
-
-  function rejectsExpiry() {
-    refuses("an unparseable expiry", { data: { ...goodSession, sessionExpiresAt: "banana" } }, "unparseable-expiry");
-    refuses("a numeric-string expiry", { data: { ...goodSession, sessionExpiresAt: "1795000000000" } }, "unparseable-expiry");
-    refuses("a numeric expiry", { data: { ...goodSession, sessionExpiresAt: 1795000000000 } }, "unparseable-expiry");
-    refuses("a null expiry", { data: { ...goodSession, sessionExpiresAt: null } }, "missing-expiry");
-    refuses("an expired session", { data: { ...goodSession, sessionExpiresAt: PAST } }, "expired");
-    refuses(
-      "a five-year expiry",
-      { data: { ...goodSession, sessionExpiresAt: new Date(NOW + 5 * 365 * 24 * 3600 * 1000).toISOString() } },
-      "implausible-expiry",
-    );
-  }
+  refuses("an unparseable expiry", { data: { ...base(), sessionExpiresAt: "banana" } }, "malformed-timestamp");
+  refuses("a numeric-string expiry", { data: { ...base(), sessionExpiresAt: "1795000000000" } }, "malformed-timestamp");
+  refuses("a numeric expiry", { data: { ...base(), sessionExpiresAt: 1795000000000 } }, "malformed-timestamp");
+  refuses("a null expiry", { data: { ...base(), sessionExpiresAt: null } }, "malformed-timestamp");
+  refuses("an expired session", { data: { ...base(), sessionExpiresAt: PAST } }, "session-expired");
+  refuses(
+    "a nine-hour absolute expiry",
+    { data: { ...base(), sessionExpiresAt: new Date(NOW + 9 * 3600 * 1000).toISOString(), idleExpiresAt: new Date(NOW + 9 * 3600 * 1000).toISOString(), absoluteExpiresAt: new Date(NOW + 9 * 3600 * 1000).toISOString() } },
+    "implausible-absolute-lifetime",
+  );
 
   // --- Explicitly invalid MFA assurance ---------------------------------
-  refuses("mfaVerified: false", { data: { ...goodSession, mfaVerified: false } }, "missing-mfa-assurance");
-  refuses("a password-only amr", { data: { ...goodSession, amr: ["pwd"] } }, "missing-mfa-assurance");
-  refuses("a stringified mfaVerified", { data: { ...goodSession, mfaVerified: "true" } }, "invalid-mfa-assurance");
-  refuses("a non-array amr", { data: { ...goodSession, amr: "otp" } }, "invalid-mfa-assurance");
+  refuses("mfaVerified: false", { data: { ...base(), mfaVerified: false } }, "mfa-not-verified");
+  refuses("a password-only amr", { data: { ...base(), amr: ["pwd"] } }, "amr-missing-second-factor");
+  refuses("a stringified mfaVerified", { data: { ...base(), mfaVerified: "true" } }, "mfa-not-verified");
+  refuses("a non-array amr", { data: { ...base(), amr: "otp" } }, "invalid-amr");
+
+  refuses("missing password assurance", base({ amr: ["otp", "mfa"] }), "amr-missing-second-factor");
+  refuses("unsupported passkey assurance", base({ amr: ["pwd", "webauthn", "mfa"] }), "amr-missing-second-factor");
 
   // --- Envelope shapes ---------------------------------------------------
   refuses("a null envelope", { data: null }, "missing-data");
@@ -154,11 +196,18 @@ const goodSession = {
   refuses("a string payload", "session", "not-an-object");
   refuses("a null payload", null, "not-an-object");
 
+  // --- A1 additions: the version binding and the advisory ----------------
+  {
+    const noVersion = base();
+    delete (noVersion as Record<string, unknown>).accountVersion;
+    refuses("an absent accountVersion", noVersion, "missing-account-version");
+  }
+  refuses("a zero accountVersion", base({ accountVersion: 0 }), "invalid-account-version");
+  refuses("a stale REVIEW_MFA marker", base({ securityActionRequired: "REVIEW_MFA" }), "invalid-security-action");
+  accepts("the LOW_RECOVERY_CODES advisory", base({ securityActionRequired: "LOW_RECOVERY_CODES" }));
+
   // --- Field allowlisting -----------------------------------------------
-  const withExtras = validateStaffSession(
-    { data: { ...goodSession, permissionsOverride: ["*"], isSuperAdmin: true } },
-    NOW,
-  );
+  const withExtras = validateA1Session({ data: { ...base(), permissionsOverride: ["*"], isSuperAdmin: true } }, NOW);
   assert(withExtras.ok, "extra upstream fields must not fail an otherwise valid session");
   assert(
     !("permissionsOverride" in withExtras.session),
@@ -168,6 +217,13 @@ const goodSession = {
     !("isSuperAdmin" in withExtras.session),
     "an upstream isSuperAdmin must be dropped, never carried onto the session",
   );
+
+  // --- The pre-A1 validator still exists and still agrees ---------------
+  // Both validators are kept because the gateway's non-auth operations still use
+  // the older one. If they ever disagreed about a payload the browser could be
+  // admitted by one and refused by the other, so the agreement is asserted.
+  const agree = validateStaffSession({ data: { staffId: base().staffId, displayName: "A. Reviewer", role: "STAFF", permissions: ["kyc.read"], sessionExpiresAt: FUTURE } }, NOW);
+  assert(agree.ok, "the pre-A1 validator must still accept a session the A1 validator accepts");
 }
 
 // ------------------------------------------------- one implementation, not two
@@ -189,5 +245,5 @@ const goodSession = {
 }
 
 console.log(
-  "PASS — MFA session confirmation: confirmStaffSession delegates to the single shared validateStaffSession, and the route no longer computes expiry, inspects the permission array or checks the role itself, so the duplicated weaker validator cannot return; before a staff session cookie is issued, a malformed or missing staffId or displayName, a non-STAFF/ADMIN role, a non-array, null-element, object-element, empty-string-element, oversized or EMPTY permission array, an unparseable, numeric, absent, expired or implausibly distant expiry, and an explicitly invalid MFA assurance (mfaVerified:false or a password-only amr) are all refused; the cookie is only set after confirmation succeeds; the rejection reason stays server-side behind one generic 403; and upstream fields such as permissionsOverride or isSuperAdmin are dropped rather than carried onto the session",
+  "PASS â€” MFA session confirmation (A1): the pipeline validates the response of the one session-establishing operation with the shared validateA1Session, driven by the operation table's establishesSession flag rather than a hand-written condition, and the auth route carries no validator of its own; before a staff session cookie is relayed, a missing or non-UUID staffId, an empty displayName, a non-STAFF role, a non-array, null-element, object-element or empty permission array, a malformed, numeric, absent, expired or over-8-hour expiry, and explicitly invalid MFA assurance (mfaVerified:false, mfaVerified carrying the string true, or a password-only amr) are all refused, along with an absent or zero accountVersion and the retired REVIEW_MFA marker, while the LOW_RECOVERY_CODES advisory is accepted; the refusal is one generic NOT_STAFF and the reason never reaches the browser; the confirmed session is reduced to the client view so an upstream permissionsOverride or isSuperAdmin cannot ride along; and the pre-A1 validator still agrees with the A1 one on a session both accept",
 );

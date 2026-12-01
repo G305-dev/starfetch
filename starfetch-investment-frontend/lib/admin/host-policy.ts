@@ -47,6 +47,7 @@
 /** Why a request was allowed or denied. Surfaced in tests and 404 pages. */
 export type HostDecisionReason =
   | "admin-host-admin-route"
+  | "admin-host-static-asset"
   | "public-host-public-route"
   | "admin-root-redirect"
   | "public-host-admin-blocked"
@@ -213,6 +214,24 @@ export function normaliseHost(authority: string | null | undefined): string | nu
  *  - "public"       investor/public pages
  *  - "other"        everything else (assets, favicon, unknown paths)
  */
+/**
+ * The public static assets the staff surface legitimately needs.
+ *
+ * The middleware matcher excludes `_next/static`, `_next/image` and `favicon.ico`,
+ * and `classifyPath` has always returned "other" for everything else — but "other"
+ * is DENIED on the admin hostname, so every `/images/*` asset the staff portal
+ * renders (the logo in the header, the brand mark on the sign-in panel) answered
+ * 404 on the admin host while answering 200 on the public one. The result was a
+ * broken logo on every staff screen — a defect the host rules created, not the
+ * assets.
+ *
+ * This allow-list is deliberately tiny and exact: image extensions only, under the
+ * two directories the application actually serves them from. It is not a prefix
+ * denylist being reopened; it is a positive list, and anything not on it still falls
+ * through to the existing deny.
+ */
+const STATIC_ASSET = /^\/(?:images\/[A-Za-z0-9._-]+\.(?:svg|png|jpg|jpeg|webp|gif|avif)|icon\.svg|favicon\.ico)$/i;
+
 export function classifyPath(rawPath: string): "admin" | "investor-api" | "public" | "other" {
   // Normalise first so `//admin//login`, `/ADMIN/login` and a trailing slash
   // cannot slip past a prefix test.
@@ -231,6 +250,11 @@ export function classifyPath(rawPath: string): "admin" | "investor-api" | "publi
   if (path.length > 1) path = path.replace(/\/+$/, "");
   // Windows-style and dot segments: refuse to treat them as admin.
   if (path.includes("..") || path.includes("\\") || path.includes("\0")) return "public";
+
+  // Static assets are classified as public: they are byte-identical for every
+  // visitor, they carry no staff data, and both hostnames need them. Classifying
+  // them explicitly keeps the admin-host deny below honest about what it is refusing.
+  if (STATIC_ASSET.test(path)) return "public";
 
   // Admin is tested FIRST, so `/api/v1/admin` classifies as admin rather than as a
   // generic API path.
@@ -441,6 +465,13 @@ export function resolveHostPolicy(
     // "admin" is the kind this branch would otherwise allow.
     if (isRawAdminApiPath(pathname)) {
       return { action: "deny", status: 404, reason: "admin-host-raw-api-blocked" };
+    }
+    // Static assets are the ONE public-classified thing the staff origin may serve:
+    // without them the portal renders without its logo and brand mark. They are
+    // inert files with no data in them, and `STATIC_ASSET` is an exact list rather
+    // than a prefix, so this cannot widen into "the admin host serves the public site".
+    if (STATIC_ASSET.test(pathname)) {
+      return { action: "allow", host: "admin", reason: "admin-host-static-asset" };
     }
     if (kind === "public") {
       return { action: "deny", status: 404, reason: "admin-host-public-blocked" };

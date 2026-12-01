@@ -38,7 +38,12 @@ export async function ProtectedPage({
       </div>
     );
 
-  const session = await getSession();
+  // EXPLICITLY a navigation: this wrapper only renders on a page load, and the
+  // request must independently look like a document navigation (an RSC refresh or a
+  // prefetch is downgraded to passive inside `getSession`). An unclassified read is
+  // passive by default, so leaving this implicit would stop the idle window sliding
+  // for real staff work.
+  const session = await getSession("navigation");
   if (!session) redirect("/admin/login");
 
   // Only enforced when a permission was named. The backend re-checks every

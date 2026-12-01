@@ -1,0 +1,37 @@
+{
+  "note": "Golden QR matrices. Each matrixSha256 was produced by this encoder AND independently decoded by jsQR (an unrelated implementation) back to the exact input text. Pinned here so a refactor that breaks the symbol fails the suite.",
+  "vectors": [
+    {
+      "text": "otpauth://totp/Starfetch:emmanuel@starfetch.ng?secret=JBSWY3DPEHPK3PXP&issuer=Starfetch&algorithm=SHA1&digits=6&period=30",
+      "level": "M",
+      "version": 7,
+      "mask": 5,
+      "size": 45,
+      "matrixSha256": "b68f127aa92c8c0a206f5c42b0b1388c5a3fc7987f381b03c1ca8e087292243c"
+    },
+    {
+      "text": "otpauth://totp/Starfetch:a.bello@starfetch.ng?secret=KRSXG5CTMVRXEZLUONSWC2LBNRUXG&issuer=Starfetch&algorithm=SHA1&digits=6&period=30",
+      "level": "Q",
+      "version": 10,
+      "mask": 5,
+      "size": 57,
+      "matrixSha256": "d8696b2c5f55f7e290196e7566a063ace06851bb7158ad6e2c2a6a3b51556786"
+    },
+    {
+      "text": "HELLO",
+      "level": "L",
+      "version": 1,
+      "mask": 3,
+      "size": 21,
+      "matrixSha256": "9d7c42e0c2bb1bcf6105b3c5a3065658d9cab81fa80d1a3b44aac4097b21479e"
+    },
+    {
+      "text": "Starfetch",
+      "level": "H",
+      "version": 2,
+      "mask": 1,
+      "size": 25,
+      "matrixSha256": "7c99759e7dbfd3b43835f2d2c3bec749e948aefd9cb2a29290c02fdbcaf42690"
+    }
+  ]
+}

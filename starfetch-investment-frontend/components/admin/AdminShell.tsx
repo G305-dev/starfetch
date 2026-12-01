@@ -28,7 +28,7 @@ function Sidebar({session,close,logout}:{session:StaffSession;close?:()=>void;lo
           {group.items.map(({label,href,icon,status})=>{
            const Icon=ICONS[icon];
            return (
-            <Link key={href} href={href} onClick={close} aria-current={path===href?'page':undefined}
+            <Link prefetch={false} key={href} href={href} onClick={close} aria-current={path===href?'page':undefined}
               className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-[13px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${path===href?'bg-star-lime text-star-900':'text-white/90 hover:bg-white/10'}`}>
              <Icon size={18} aria-hidden="true"/>
              <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -43,10 +43,10 @@ function Sidebar({session,close,logout}:{session:StaffSession;close?:()=>void;lo
   </div>
   <div className="mx-5 border-t border-white/25 py-5">
    <p className="truncate text-xs font-bold">{session.displayName}</p>
-   <p className="mt-1 text-[10px] text-white/70">{session.role} · Authenticated staff</p>
+   <p className="mt-1 text-[10px] text-white/70">{session.role} Â· Authenticated staff</p>
    {/* Account-level, not a section: reachable without any portfolio permission so
        a staff member can always manage their own second factor. */}
-   <Link href="/admin/security" onClick={close} className="mt-3 flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-white/90 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><ShieldCheck size={15} aria-hidden="true"/> My security &amp; MFA</Link>
+   <Link prefetch={false} href="/admin/security" onClick={close} className="mt-3 flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-white/90 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><ShieldCheck size={15} aria-hidden="true"/> My security &amp; MFA</Link>
    <button onClick={logout} className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-xs hover:bg-white/10"><LogOut size={15}/> Sign out</button>
   </div>
  </div>;

@@ -37,14 +37,15 @@ import {
 } from "lucide-react";
 import {
   CHALLENGE_TTL_SECONDS,
-  MFA_INTEGRATION_NOTE,
   attemptsRemaining,
   canAttemptVerification,
   challengeClock,
   methodsForStep,
   stepMessage,
+  isRecoveryCodeShaped,
   type LoginStep,
 } from "@/lib/admin/mfa";
+import { verifyMfa, verifyRecoveryCode } from "@/lib/admin-api/auth-client";
 import { mfaMethodLabel, type MfaMethod } from "@/lib/admin/prepared";
 import { button, input, secondary } from "@/components/admin/live/UI";
 
@@ -65,6 +66,7 @@ export function AdminMfaChallenge({
   attempts = 0,
   onVerified,
   onCancel,
+  onRestricted,
 }: {
   /** Which challenge step is active. Never `credentials` or `authenticated`. */
   step: LoginStep;
@@ -79,6 +81,13 @@ export function AdminMfaChallenge({
   onVerified: () => void;
   /** Abandon the challenge. Returns to the password step; issues nothing. */
   onCancel: () => void;
+  /**
+   * A valid RECOVERY CODE was accepted. The account is now restricted, every
+   * session revoked and the cookies cleared; the caller must show the terminal
+   * security-review screen. This is NOT a sign-in and the callback receives no
+   * session, deliberately.
+   */
+  onRestricted: () => void;
 }) {
   const copy = stepMessage(step);
   const offered = useMemo(() => {
@@ -93,6 +102,9 @@ export function AdminMfaChallenge({
   const [method, setMethod] = useState<MfaMethod | "">(offered[0] ?? "");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  /** Live attempts from the backend, which decrements per failure. */
+  const [liveAttempts, setLiveAttempts] = useState(attempts);
 
   const [nowIso, setNowIso] = useState("");
   useEffect(() => {
@@ -102,18 +114,70 @@ export function AdminMfaChallenge({
     return () => clearInterval(interval);
   }, []);
   const clock = challengeClock(challengeExpiresAt, nowIso);
-  const remaining = attemptsRemaining(attempts);
+  const remaining = attemptsRemaining(liveAttempts);
   const readiness = canAttemptVerification({ method, code });
-  const isEnrolment = step === "mfa-enrolment-required";
+  // Enrolment is handled by `AdminMfaEnrolment`; this component only verifies.
+  const isEnrolment = false;
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    // This deliberately does nothing. There is no approved contract to call, and a
-    // local success here would be indistinguishable from a real one on screen.
-    if (!enabled) return;
-    setError(
-      "Verification is not connected. The backend must implement and approve the MFA contract before a session can be issued.",
-    );
+    if (!enabled || !readiness.enabled || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (method === "recovery-code") {
+        // ── RECOVERY PATH ────────────────────────────────────────────────
+        // A valid recovery code does NOT sign anyone in. It restricts the account.
+        // `verifyRecoveryCode` distinguishes "wrong code" (retryable) from
+        // "account restricted" (terminal) so this form cannot loop.
+        const result = await verifyRecoveryCode(code.trim());
+        if (result.kind === "restricted") {
+          setCode("");
+          onRestricted();
+          return;
+        }
+        setCode("");
+        if (result.retryable) {
+          setLiveAttempts((n) => n + 1);
+          setError("That recovery code was not accepted. Check it and try again, or use your authenticator.");
+        } else {
+          setError(result.message);
+        }
+        return;
+      }
+
+      // ── TOTP PATH ────────────────────────────────────────────────────
+      if (!/^\d{6}$/.test(code)) {
+        setError("Enter the six-digit code from your authenticator.");
+        return;
+      }
+      const result = await verifyMfa(code);
+      if (!result.ok) {
+        setLiveAttempts((n) => n + 1);
+        if (result.code === "MFA_CHALLENGE_EXPIRED") {
+          setError("The verification window closed. Start sign-in again.");
+        } else if (result.code === "MFA_CHALLENGE_LOCKED") {
+          setError("This verification is locked after too many attempts. No session was issued.");
+        } else if (result.code === "CHALLENGE_REQUIRED") {
+          setError("Your challenge has expired. Start sign-in again.");
+        } else if (result.code === "MFA_INVALID_CODE") {
+          setError("That code was not accepted. Wait for your authenticator to show the next code.");
+        } else {
+          setError(result.message);
+        }
+        setCode("");
+        return;
+      }
+      // Only now, and only because the BACKEND confirmed the factor. The session
+      // cookie was set by the BFF from the backend's own Set-Cookie; this component
+      // never holds a session and could not forge one.
+      setCode("");
+      onVerified();
+    } catch {
+      setError("The admin service is unreachable. No session was issued.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -148,7 +212,7 @@ export function AdminMfaChallenge({
 
       {!enabled && (
         <p role="alert" className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
-          {MFA_INTEGRATION_NOTE} No session will be created until this contract is approved and implemented.
+          Staff authentication is not enabled on this deployment. No session will be created.
         </p>
       )}
 
@@ -237,7 +301,7 @@ export function AdminMfaChallenge({
               type="text"
               inputMode={method === "recovery-code" ? "text" : "numeric"}
               autoComplete="one-time-code"
-              maxLength={method === "recovery-code" ? 32 : 6}
+              maxLength={method === "recovery-code" ? 14 : 6}
               value={code}
               disabled={!enabled}
               onChange={(e) => {
@@ -248,7 +312,7 @@ export function AdminMfaChallenge({
                 );
                 setError("");
               }}
-              placeholder={method === "recovery-code" ? "Your saved recovery code" : "000000"}
+              placeholder={method === "recovery-code" ? "ABCD-EFGH-JKLM" : "000000"}
             />
             {!readiness.enabled && code.length > 0 && (
               <span className="mt-1 block text-[11px] text-amber-800">{readiness.reason}</span>
@@ -267,9 +331,9 @@ export function AdminMfaChallenge({
             </p>
           )}
 
-          <button type="submit" className={button + " w-full"} disabled={!enabled || !readiness.enabled}>
+          <button type="submit" className={button + " w-full"} disabled={!enabled || !readiness.enabled || busy}>
             <CheckCircle2 size={15} aria-hidden="true" />
-            {isEnrolment ? "Confirm and continue" : "Verify and continue"}
+            {busy ? "Verifying…" : "Verify and continue"}
           </button>
 
           <button type="button" className={secondary + " w-full"} onClick={onCancel} disabled={!enabled}>

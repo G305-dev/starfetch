@@ -53,7 +53,7 @@ async function processRequest(req:NextRequest,params:Promise<{segments:string[]}
   if(matchProposedRoute(method,path))return fail(503,'CONTRACT_NOT_APPROVED','This operation is proposed but not yet approved or implemented by the backend');
   return fail(404,'RESOURCE_NOT_FOUND','Unknown or unapproved Admin operation');
  }
- const staff=await getSession();if(!staff)return fail(401,'UNAUTHENTICATED','Staff sign-in required');
+ const staff=await getSession("passive");if(!staff)return fail(401,'UNAUTHENTICATED','Staff sign-in required');
  const hasBasicPermission=staff.permissions.includes(route.permission);
  const accountSearchAllowed=path==='/accounts/search'&&['investments.prepare','transactions.prepare'].some(permission=>staff.permissions.includes(permission));
  const eligibilityAction=req.nextUrl.searchParams.get('action');
