@@ -216,6 +216,20 @@ function env(overrides: Record<string, string | undefined> = {}): NodeJS.Process
   );
   assert(ok.ok && ok.ip === "203.0.113.10" && ok.source === "trusted-proxy-header", "trusted-proxy must resolve with a valid secret");
 
+  const missingConfiguredHeader = resolveClientIpFromHeaders(
+    h({
+      "x-forwarded-for": "203.0.113.10",
+      "x-sf-origin-verify": "s3cret-value-for-tests"
+    }),
+    proxyEnv,
+  );
+
+  assert(
+    !missingConfiguredHeader.ok &&
+    missingConfiguredHeader.reason === "client-ip-header-missing",
+    "trusted-proxy must not fall back when the configured header is absent"
+  );
+
   // 4.3 Malformed and chained values are refused here too — the proxy is trusted to
   // identify the hop, not to produce a well-formed address.
   const bad = resolveClientIpFromHeaders(

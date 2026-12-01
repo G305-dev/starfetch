@@ -343,7 +343,7 @@ export function resolveClientIpFromHeaders(
     return { ok: false, mode: trust.mode, reason: "trusted-proxy-unavailable" };
   }
 
-  const value = headers.get(headerName) ?? headers.get(H.forwardedFor);
+  const value = headers.get(headerName);
   if (value === null) return { ok: false, mode: trust.mode, reason: "client-ip-header-missing" };
   const chain = splitChain(value);
   if (chain.length !== 1 || chain[0] === "") {

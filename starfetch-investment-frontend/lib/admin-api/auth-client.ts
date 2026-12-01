@@ -158,7 +158,7 @@ async function call<T>(
       credentials: "same-origin",
       cache: "no-store",
       signal: options.signal,
-      ...(method === "POST" ? { body: JSON.stringify(options.body ?? {}) } : {}),
+      ...(method === "POST" && options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
   } catch (error) {
     if ((error as Error)?.name === "AbortError") throw error;
@@ -301,7 +301,7 @@ export function readSession(
 }
 
 export function logout(): Promise<AuthResult<{ loggedOut: boolean }>> {
-  return call<{ loggedOut: boolean }>("logout", { method: "POST", body: {} });
+  return call<{ loggedOut: boolean }>("logout", { method: "POST" });
 }
 
 export type SessionHistoryEntry = {
@@ -372,11 +372,11 @@ export function readRemainingRecoveryCodes(): Promise<AuthResult<{ remaining: nu
  * The new codes are returned once and never stored here.
  */
 export function regenerateRecoveryCodes(stepUpToken: string): Promise<AuthResult<{ recoveryCodes: string[] }>> {
-  return call<{ recoveryCodes: string[] }>("recovery-codes-regenerate", { method: "POST", body: {}, stepUpToken });
+  return call<{ recoveryCodes: string[] }>("recovery-codes-regenerate", { method: "POST", stepUpToken });
 }
 
 export function rotateTotp(stepUpToken: string): Promise<AuthResult<EnrolmentView>> {
-  return call<EnrolmentView>("totp-rotate", { method: "POST", body: {}, stepUpToken });
+  return call<EnrolmentView>("totp-rotate", { method: "POST", stepUpToken });
 }
 
 export function confirmTotpRotation(enrolmentId: string, code: string): Promise<AuthResult<{ ok: boolean }>> {
@@ -384,7 +384,7 @@ export function confirmTotpRotation(enrolmentId: string, code: string): Promise<
 }
 
 export function revokeFactor(factorId: string, stepUpToken: string): Promise<AuthResult<{ ok: boolean }>> {
-  return call<{ ok: boolean }>("factor-revoke", { method: "POST", body: {}, stepUpToken, factorId });
+  return call<{ ok: boolean }>("factor-revoke", { method: "POST", stepUpToken, factorId });
 }
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ invitation and reset (public)

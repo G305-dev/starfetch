@@ -70,7 +70,8 @@
         "test:admin-a1-account-flows": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-account-flows-check.ts",
         "test:admin-a1-bff": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-bff-check.ts",
         "test:admin-a1-contract": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-contract-check.ts",
-        "test:admin-a1-client-ip-activity": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-client-ip-activity-check.ts"
+        "test:admin-a1-client-ip-activity": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-client-ip-activity-check.ts",
+        "test:admin-a1-bodyless": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-bodyless-check.ts"
     },
     "dependencies": {
         "@types/node": "22.13.10",
