@@ -34,7 +34,12 @@ for (const required of [
 ]) assert(team.includes(required), `Approved Leadership content is missing: ${required}`);
 
 assert(team.includes("max-w-[920px]") && team.includes("h-[58px]") && team.includes("max-w-[125px]") && !team.includes("The management team is supported by an experienced and professional advisory board."), "Institution tiles must use the smaller clear logo treatment and omit the removed supporting text");
-assert(!team.includes("Designate") && !team.includes("pending SEC approval"), "Team roles must not show Designate or the SEC-approval asterisk footnote");
+const secDisclaimer = "(The appointment is subject to the approval of the Securities and Exchange Commission)";
+assert(!team.includes("Designate") && !team.includes("pending SEC approval"), "Leadership must omit the old general SEC footnote and Designate wording");
+assert(!team.includes('role: "Managing Director*"') && !team.includes('role: "Executive Director*"'), "Leadership roles must not retain dangling footnote asterisks");
+assert(team.includes(`people={teamMembers} profileDisclaimer="${secDisclaimer}"`), "Leadership must pass the exact SEC disclaimer to its profile cards");
+assert(peopleSection.includes("profileDisclaimer?: string;") && peopleSection.includes('profileDisclaimer ? <p className="mt-auto pt-5 text-xs italic leading-5 text-star-muted">{profileDisclaimer}</p> : null}</article>'), "Each card must render the optional SEC disclaimer at the bottom");
+assert(!board.includes("profileDisclaimer"), "The separate Board section must not receive the Leadership-specific disclaimer");
 assert(!team.includes("Name to be provided") && !team.includes("executive-placeholder") && !board.includes("Name to be provided") && !board.includes("executive-placeholder"), "Board/Leadership sections must not create or retain placeholder people");
 assert(peopleSection.includes("showBiographies && person.biography"), "The shared profile renderer must be able to suppress biography copy for an approved section without affecting Leadership biographies");
 assert(board.includes("Board of Directors") && board.includes("Sylvia Igwe-Okparaeke") && board.includes("Toluwani Adeseri") && board.includes("Co founder") && board.includes("showBiographies={false}") && !board.includes("biography"), "The separate Board section must include the two approved people and intentionally omit descriptions after their designation");
@@ -45,4 +50,4 @@ for (const asset of [
   "sylvia-igwe-okparaeke.png", "toluwani-adeseri.png", "institution-page.png", "institution-united-capital.png", "institution-arm.png", "institution-ngx.png", "institution-kpmg.png", "institution-renaissance-capital.png", "institution-renmoney.png", "institution-accelerex.png", "institution-aipec.png", "institution-aca.png",
 ]) assert(existsSync(resolve(root, "public/images", asset)), `Approved supplied visual asset is missing: ${asset}`);
 
-console.log("PASS — About Us omits the Board section while retaining the Leadership team and its approved profile cards, supplied assets, and no-placeholder checks");
+console.log("PASS — About Us omits the Board section while retaining Leadership profile cards, per-card SEC disclaimer, supplied assets, and no-placeholder checks");
