@@ -4,7 +4,7 @@ import { PeopleSection, type PeopleProfile } from "./PeopleSection";
 const teamMembers: PeopleProfile[] = [
   {
     name: "Sylvia Igwe-Okparaeke",
-    role: "Managing Director*",
+    role: "Managing Director",
     image: "/images/sylvia-igwe-okparaeke.png",
     alt: "Sylvia Igwe-Okparaeke",
     position: "object-center",
@@ -13,7 +13,7 @@ const teamMembers: PeopleProfile[] = [
   },
   {
     name: "Toluwani Adeseri",
-    role: "Executive Director*",
+    role: "Executive Director",
     image: "/images/toluwani-adeseri.png",
     alt: "Toluwani Adeseri",
     position: "object-center",
@@ -48,13 +48,10 @@ function Institutions() {
           </div>
         ))}
       </div>
-      <p className="mt-6 max-w-[920px] text-xs leading-5 text-star-muted">
-        * These positions are pending SEC approval which is currently in progress.
-      </p>
     </section>
   );
 }
 
 export function Team() {
-  return <PeopleSection id="team" eyebrow="Leadership" title={<>Led by industry <em className="font-serif font-normal text-star-limeDark">trailblazers</em> and experienced professionals</>} description="Two key management team members who have built and led investment businesses at the highest level. They pair complementary strengths across investments, finance, governance and risk." people={teamMembers} afterProfiles={<Institutions />} />;
+  return <PeopleSection id="team" eyebrow="Leadership" title={<>Led by industry <em className="font-serif font-normal text-star-limeDark">trailblazers</em> and experienced professionals</>} description="Two key management team members who have built and led investment businesses at the highest level. They pair complementary strengths across investments, finance, governance and risk." people={teamMembers} profileDisclaimer="(The appointment is subject to the approval of the Securities and Exchange Commission)" afterProfiles={<Institutions />} />;
 }
