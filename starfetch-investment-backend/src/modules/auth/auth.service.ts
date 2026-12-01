@@ -175,7 +175,11 @@ export class AuthService {
     // Identical public outcome for unknown email vs wrong password, with
     // equalized Argon2 verification time (no user-existence oracle).
     const passwordOk = await this.passwords.verifyOrEqualize(user?.passwordHash, dto.password);
-    if (!user || !passwordOk) {
+    // Admin A1 item 14: the investor login never authenticates a STAFF/ADMIN
+    // user. Same generic 401 as a wrong password, decided after the
+    // equalized Argon2 verification, so role is not an oracle either. Staff
+    // authenticate only through /api/v1/admin/auth (password + MFA).
+    if (!user || !passwordOk || user.role !== UserRole.INVESTOR) {
       throw new HttpException(
         { code: ERROR_CODES.INVALID_CREDENTIALS, message: 'We could not sign you in with those details.' },
         HttpStatus.UNAUTHORIZED,
@@ -223,6 +227,13 @@ export class AuthService {
     const session = await this.sessions.rotate(rawRefresh, csrfCookie, csrfHeader);
     const user = await this.prisma.user.findUnique({ where: { id: session.userId } });
     if (!user) {
+      throw new HttpException(INVALID_SESSION, HttpStatus.UNAUTHORIZED);
+    }
+    // Admin A1 item 14: refresh never mints a STAFF/ADMIN access token. The
+    // session (and the refresh credential just rotated) is revoked.
+    if (user.role !== UserRole.INVESTOR) {
+      await this.sessions.revoke(session.sessionId, 'NON_INVESTOR_REFRESH_DENIED');
+      this.logger.warn(`Refresh denied for non-investor role; session ${session.sessionId} revoked.`);
       throw new HttpException(INVALID_SESSION, HttpStatus.UNAUTHORIZED);
     }
     const accessToken = await this.accessTokens.sign({

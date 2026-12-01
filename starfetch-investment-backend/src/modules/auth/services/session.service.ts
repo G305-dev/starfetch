@@ -179,6 +179,14 @@ export class SessionService {
     this.logger.log(`Session ${token.sessionId} revoked by logout (user ${token.session.userId}).`);
   }
 
+  /**
+   * Revokes a session and all its refresh credentials. Used by refresh to
+   * terminate a non-INVESTOR session (Admin A1 item 14).
+   */
+  async revoke(sessionId: string, reason: string): Promise<void> {
+    await this.revokeSession(sessionId, reason);
+  }
+
   private async revokeSession(sessionId: string, reason: string): Promise<void> {
     const now = new Date();
     await this.prisma.$transaction([

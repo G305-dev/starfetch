@@ -1,0 +1,210 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { MfaKeyring } from '../crypto/mfa-secret.cipher';
+
+/**
+ * Admin activation and secret configuration (A1 item 1).
+ *
+ * - Read once from the process environment when the admin module is created.
+ * - Never throws: a missing or invalid admin configuration must not stop the
+ *   investor API from booting (`validateEnv` is deliberately NOT extended).
+ * - `disabled` (flags absent/off) and `misconfigured` (flags on, secrets
+ *   invalid) both make every admin route answer exactly like an unknown route
+ *   (generic 404). Misconfiguration is logged by variable NAME only.
+ */
+
+export const ADMIN_ENABLED_VALUE = 'approved-v1';
+export const ADMIN_EMAIL_POLICY_UNRESTRICTED = 'any-domain-invitation-only';
+
+export interface AdminSecrets {
+  hmacKeys: ReadonlyMap<string, Buffer>;
+  mfaKeyring: MfaKeyring;
+  recoveryCodeSecret: Buffer;
+  csrfSecret: Buffer;
+  rateLimitSecret: Buffer;
+  redisRestUrl: string;
+  redisRestToken: string;
+  emailPolicy: typeof ADMIN_EMAIL_POLICY_UNRESTRICTED;
+}
+
+export type AdminRuntime =
+  | { state: 'disabled' }
+  | { state: 'misconfigured'; problems: string[] }
+  | ({ state: 'enabled' } & AdminSecrets);
+
+/** Investor / KYC / corporate secrets that admin secrets must never reuse. */
+const FOREIGN_SECRET_VARS = [
+  'JWT_ACCESS_SECRET',
+  'CSRF_HMAC_SECRET',
+  'EMAIL_VERIFICATION_HMAC_SECRET',
+  'CORPORATE_O2_RATE_LIMIT_HMAC_SECRET',
+  'CORPORATE_DRAFT_BOOTSTRAP_FINGERPRINT_HMAC_SECRET',
+  'INDIVIDUAL_KYC_WORKER_HMAC_KEY',
+  'MONO_SEC_KEY',
+  'MONO_WEBHOOK_SECRET',
+  'MONO_LOOKUP_SEC_KEY',
+  'CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN',
+];
+const FOREIGN_KEYRING_VARS = ['CORPORATE_O2_HMAC_KEYS_JSON'];
+
+const KEY_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Decodes a canonical base64 or base64url secret. Returns null when malformed. */
+export function decodeSecret(value: unknown, minBytes = 32): Buffer | null {
+  if (typeof value !== 'string') return null;
+  const s = value.trim();
+  if (s !== value || s.length === 0) return null;
+  let buf: Buffer;
+  if (/^[A-Za-z0-9_-]+$/.test(s)) {
+    buf = Buffer.from(s, 'base64url');
+    if (buf.toString('base64url') !== s) return null;
+  } else if (/^[A-Za-z0-9+/]+={0,2}$/.test(s)) {
+    buf = Buffer.from(s, 'base64');
+    if (buf.toString('base64').replace(/=+$/, '') !== s.replace(/=+$/, '')) return null;
+  } else {
+    return null;
+  }
+  return buf.length >= minBytes ? buf : null;
+}
+
+export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
+  if (env.ADMIN_API_ENABLED !== ADMIN_ENABLED_VALUE || env.ADMIN_API_RELEASE_APPROVED !== 'true') {
+    return { state: 'disabled' };
+  }
+  const problems: string[] = [];
+
+  // BFF HMAC keyring: {"<kid>":"<base64url ≥32 bytes>"}, at most 2 keys (rotation).
+  const hmacKeys = new Map<string, Buffer>();
+  try {
+    const parsed = JSON.parse(env.ADMIN_BFF_HMAC_KEYS_JSON ?? '');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    if (entries.length < 1 || entries.length > 2) throw new Error();
+    for (const [kid, raw] of entries) {
+      const key = decodeSecret(raw);
+      if (!KEY_ID_RE.test(kid) || !key) throw new Error();
+      hmacKeys.set(kid, key);
+    }
+  } catch {
+    problems.push('ADMIN_BFF_HMAC_KEYS_JSON');
+  }
+
+  // MFA keyring: {"current":"<kid>","keys":{"<kid>":"<base64 32 bytes>"}}.
+  let mfaKeyring: MfaKeyring | null = null;
+  try {
+    const parsed = JSON.parse(env.ADMIN_MFA_ENCRYPTION_KEYS_JSON ?? '');
+    const keys = new Map<string, Buffer>();
+    if (!parsed || typeof parsed.current !== 'string' || typeof parsed.keys !== 'object' || !parsed.keys) throw new Error();
+    for (const [kid, raw] of Object.entries(parsed.keys as Record<string, unknown>)) {
+      const key = decodeSecret(raw);
+      if (!KEY_ID_RE.test(kid) || !key || key.length !== 32) throw new Error();
+      keys.set(kid, key);
+    }
+    if (!keys.has(parsed.current)) throw new Error();
+    mfaKeyring = { current: parsed.current, keys };
+  } catch {
+    problems.push('ADMIN_MFA_ENCRYPTION_KEYS_JSON');
+  }
+
+  const recoveryCodeSecret = decodeSecret(env.ADMIN_RECOVERY_CODE_HMAC_SECRET);
+  if (!recoveryCodeSecret) problems.push('ADMIN_RECOVERY_CODE_HMAC_SECRET');
+  const csrfSecret = decodeSecret(env.ADMIN_CSRF_HMAC_SECRET);
+  if (!csrfSecret) problems.push('ADMIN_CSRF_HMAC_SECRET');
+  const rateLimitSecret = decodeSecret(env.ADMIN_RATE_LIMIT_HMAC_SECRET);
+  if (!rateLimitSecret) problems.push('ADMIN_RATE_LIMIT_HMAC_SECRET');
+
+  const redisRestUrl = env.ADMIN_RATE_LIMIT_REDIS_REST_URL ?? '';
+  try {
+    const u = new URL(redisRestUrl);
+    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error();
+  } catch {
+    problems.push('ADMIN_RATE_LIMIT_REDIS_REST_URL');
+  }
+  const redisRestToken = env.ADMIN_RATE_LIMIT_REDIS_REST_TOKEN ?? '';
+  if (redisRestToken.length < 20) problems.push('ADMIN_RATE_LIMIT_REDIS_REST_TOKEN');
+
+  // D-18: any email domain, invitation-only. The unrestricted mode must be
+  // stated explicitly; a missing policy is a misconfiguration, never "allow".
+  if (env.ADMIN_STAFF_EMAIL_POLICY !== ADMIN_EMAIL_POLICY_UNRESTRICTED) problems.push('ADMIN_STAFF_EMAIL_POLICY');
+
+  // Separation: admin secrets must be distinct from each other and from every
+  // investor/KYC/corporate secret.
+  const adminSecrets: Array<[string, Buffer | null]> = [
+    ['ADMIN_RECOVERY_CODE_HMAC_SECRET', recoveryCodeSecret],
+    ['ADMIN_CSRF_HMAC_SECRET', csrfSecret],
+    ['ADMIN_RATE_LIMIT_HMAC_SECRET', rateLimitSecret],
+    ...[...hmacKeys.entries()].map(([k, v]) => [`ADMIN_BFF_HMAC_KEYS_JSON[${k}]`, v] as [string, Buffer]),
+    ...[...(mfaKeyring?.keys.entries() ?? [])].map(
+      ([k, v]) => [`ADMIN_MFA_ENCRYPTION_KEYS_JSON[${k}]`, v] as [string, Buffer],
+    ),
+  ];
+  const seen = new Map<string, string>();
+  for (const [name, buf] of adminSecrets) {
+    if (!buf) continue;
+    const hex = buf.toString('hex');
+    if (seen.has(hex)) problems.push(`${name} (reuses ${seen.get(hex)})`);
+    else seen.set(hex, name);
+  }
+  const foreign: Array<[string, string]> = [];
+  for (const v of FOREIGN_SECRET_VARS) if (env[v]) foreign.push([v, env[v] as string]);
+  for (const v of FOREIGN_KEYRING_VARS) {
+    try {
+      const parsed = JSON.parse(env[v] ?? '');
+      for (const [k, raw] of Object.entries(parsed ?? {})) if (typeof raw === 'string') foreign.push([`${v}[${k}]`, raw]);
+    } catch {
+      /* not our variable to validate */
+    }
+  }
+  for (const [fname, raw] of foreign) {
+    const candidates = new Set<string>([Buffer.from(raw, 'utf8').toString('hex')]);
+    const decoded = decodeSecret(raw, 1);
+    if (decoded) candidates.add(decoded.toString('hex'));
+    for (const c of candidates) {
+      if (seen.has(c)) problems.push(`${seen.get(c)} (reuses ${fname})`);
+    }
+  }
+  const adminRaw = [env.ADMIN_RECOVERY_CODE_HMAC_SECRET, env.ADMIN_CSRF_HMAC_SECRET, env.ADMIN_RATE_LIMIT_HMAC_SECRET];
+  for (const [fname, raw] of foreign) if (adminRaw.includes(raw)) problems.push(`admin secret reuses ${fname}`);
+
+  if (problems.length > 0 || !mfaKeyring || !recoveryCodeSecret || !csrfSecret || !rateLimitSecret) {
+    return { state: 'misconfigured', problems: [...new Set(problems)] };
+  }
+  return {
+    state: 'enabled',
+    hmacKeys,
+    mfaKeyring,
+    recoveryCodeSecret,
+    csrfSecret,
+    rateLimitSecret,
+    redisRestUrl,
+    redisRestToken,
+    emailPolicy: ADMIN_EMAIL_POLICY_UNRESTRICTED,
+  };
+}
+
+@Injectable()
+export class AdminConfigService {
+  private readonly logger = new Logger('AdminConfig');
+  readonly runtime: AdminRuntime;
+
+  constructor() {
+    this.runtime = parseAdminRuntime(process.env);
+    if (this.runtime.state === 'misconfigured') {
+      // Variable names only — never values.
+      this.logger.error(
+        `ADMIN_API_MISCONFIGURED: admin routes stay closed (404). Invalid: ${this.runtime.problems.join(', ')}`,
+      );
+    } else if (this.runtime.state === 'enabled') {
+      this.logger.warn('Admin API is ENABLED (ADMIN_API_ENABLED=approved-v1, ADMIN_API_RELEASE_APPROVED=true).');
+    }
+  }
+
+  get enabled(): boolean {
+    return this.runtime.state === 'enabled';
+  }
+
+  /** Secrets for an enabled runtime. Callers run only behind the service-auth guard. */
+  secrets(): AdminSecrets {
+    if (this.runtime.state !== 'enabled') throw new Error('Admin runtime not enabled');
+    return this.runtime;
+  }
+}

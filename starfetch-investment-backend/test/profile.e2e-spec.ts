@@ -4,6 +4,7 @@ import {
   TestApp,
   cleanDatabase,
   createTestApp,
+  elevateAfterLogin,
 } from './utils/test-app';
 
 const PASSWORD = 'a perfectly valid passphrase';
@@ -93,11 +94,15 @@ describe('Phase 2C — investor profile (e2e, real PostgreSQL)', () => {
     it('denies non-INVESTOR roles (403 FORBIDDEN)', async () => {
       const staff = await createVerifiedInvestor(t, 'staffish@example.com');
       // Elevate out-of-band (there is no public staff-registration surface).
-      await t.prisma.user.update({ where: { id: staff.userId }, data: { role: UserRole.STAFF } });
-      const login = await request(t.server)
+      // Admin A1 item 14: investor login refuses non-INVESTOR users, so elevate
+      // AFTER login with a STAFF-claim token for the same live session.
+      const elevatedToken = await elevateAfterLogin(t, staff.userId, staff.accessToken, UserRole.STAFF);
+      const refused = await request(t.server)
         .post('/api/v1/auth/login')
         .send({ email: 'staffish@example.com', password: PASSWORD })
-        .expect(200);
+        .expect(401);
+      expect(refused.body.error.code).toBe('INVALID_CREDENTIALS');
+      const login = { body: { data: { accessToken: elevatedToken } } };
 
       const res = await request(t.server)
         .get('/api/v1/me/profile')

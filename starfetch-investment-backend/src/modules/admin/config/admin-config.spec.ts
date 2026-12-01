@@ -1,0 +1,100 @@
+import { randomBytes } from 'node:crypto';
+import { parseAdminRuntime } from './admin-config.service';
+
+/** [SYNTHETIC — pure unit] A1 item 1 (flags) and item 5 (secret separation). */
+const key = () => randomBytes(32).toString('base64url');
+
+export function syntheticAdminEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  return {
+    ADMIN_API_ENABLED: 'approved-v1',
+    ADMIN_API_RELEASE_APPROVED: 'true',
+    ADMIN_BFF_HMAC_KEYS_JSON: JSON.stringify({ 'bff-v1': key() }),
+    ADMIN_MFA_ENCRYPTION_KEYS_JSON: JSON.stringify({ current: 'mfa-v1', keys: { 'mfa-v1': key() } }),
+    ADMIN_RECOVERY_CODE_HMAC_SECRET: key(),
+    ADMIN_CSRF_HMAC_SECRET: key(),
+    ADMIN_RATE_LIMIT_HMAC_SECRET: key(),
+    ADMIN_RATE_LIMIT_REDIS_REST_URL: 'https://admin-rl.example.test',
+    ADMIN_RATE_LIMIT_REDIS_REST_TOKEN: 'synthetic-token-0123456789',
+    ADMIN_STAFF_EMAIL_POLICY: 'any-domain-invitation-only',
+    ...overrides,
+  };
+}
+
+describe('parseAdminRuntime', () => {
+  it('defaults to disabled (no flags)', () => {
+    expect(parseAdminRuntime({}).state).toBe('disabled');
+  });
+
+  it.each([
+    [{ ADMIN_API_ENABLED: 'true' }],
+    [{ ADMIN_API_ENABLED: 'enabled' }],
+    [{ ADMIN_API_ENABLED: 'disabled' }],
+    [{ ADMIN_API_RELEASE_APPROVED: 'false' }],
+    [{ ADMIN_API_RELEASE_APPROVED: 'TRUE' }],
+    [{ ADMIN_API_RELEASE_APPROVED: undefined }],
+  ])('stays disabled unless BOTH exact flags are set: %j', (o) => {
+    expect(parseAdminRuntime(syntheticAdminEnv(o)).state).toBe('disabled');
+  });
+
+  it('is enabled only with both flags and a valid, separated configuration', () => {
+    const rt = parseAdminRuntime(syntheticAdminEnv());
+    expect(rt.state).toBe('enabled');
+  });
+
+  it.each([
+    'ADMIN_BFF_HMAC_KEYS_JSON',
+    'ADMIN_MFA_ENCRYPTION_KEYS_JSON',
+    'ADMIN_RECOVERY_CODE_HMAC_SECRET',
+    'ADMIN_CSRF_HMAC_SECRET',
+    'ADMIN_RATE_LIMIT_HMAC_SECRET',
+    'ADMIN_RATE_LIMIT_REDIS_REST_URL',
+    'ADMIN_RATE_LIMIT_REDIS_REST_TOKEN',
+    'ADMIN_STAFF_EMAIL_POLICY',
+  ])('fails safe (misconfigured) when %s is missing', (name) => {
+    const rt = parseAdminRuntime(syntheticAdminEnv({ [name]: undefined }));
+    expect(rt.state).toBe('misconfigured');
+    if (rt.state === 'misconfigured') expect(rt.problems.join(',')).toContain(name);
+  });
+
+  it('rejects short keys, >2 HMAC keys, a non-https Redis URL and an unknown email policy', () => {
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_CSRF_HMAC_SECRET: randomBytes(16).toString('base64url') })).state).toBe('misconfigured');
+    expect(
+      parseAdminRuntime(syntheticAdminEnv({ ADMIN_BFF_HMAC_KEYS_JSON: JSON.stringify({ a: key(), b: key(), c: key() }) })).state,
+    ).toBe('misconfigured');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_RATE_LIMIT_REDIS_REST_URL: 'http://x.example.test' })).state).toBe('misconfigured');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_STAFF_EMAIL_POLICY: 'starfetch-only' })).state).toBe('misconfigured');
+  });
+
+  it('rejects reuse between admin purposes', () => {
+    const shared = key();
+    const rt = parseAdminRuntime(syntheticAdminEnv({ ADMIN_CSRF_HMAC_SECRET: shared, ADMIN_RATE_LIMIT_HMAC_SECRET: shared }));
+    expect(rt.state).toBe('misconfigured');
+  });
+
+  it.each(['JWT_ACCESS_SECRET', 'CSRF_HMAC_SECRET', 'INDIVIDUAL_KYC_WORKER_HMAC_KEY', 'CORPORATE_O2_RATE_LIMIT_HMAC_SECRET'])(
+    'rejects reuse of the investor/KYC/corporate secret %s',
+    (foreign) => {
+      const shared = key();
+      const rt = parseAdminRuntime(syntheticAdminEnv({ ADMIN_RECOVERY_CODE_HMAC_SECRET: shared, [foreign]: shared }));
+      expect(rt.state).toBe('misconfigured');
+    },
+  );
+
+  it('rejects an MFA key reused from the corporate HMAC keyring', () => {
+    const shared = key();
+    const rt = parseAdminRuntime(
+      syntheticAdminEnv({
+        ADMIN_MFA_ENCRYPTION_KEYS_JSON: JSON.stringify({ current: 'm', keys: { m: shared } }),
+        CORPORATE_O2_HMAC_KEYS_JSON: JSON.stringify({ v1: shared }),
+      }),
+    );
+    expect(rt.state).toBe('misconfigured');
+  });
+
+  it('never includes secret values in the reported problems', () => {
+    const secret = key();
+    const rt = parseAdminRuntime(syntheticAdminEnv({ ADMIN_CSRF_HMAC_SECRET: secret, ADMIN_RATE_LIMIT_HMAC_SECRET: secret }));
+    expect(rt.state).toBe('misconfigured');
+    if (rt.state === 'misconfigured') expect(rt.problems.join(' ')).not.toContain(secret);
+  });
+});

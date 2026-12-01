@@ -1,11 +1,14 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { UserRole } from '@prisma/client';
 import { Response } from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/infrastructure/database/prisma.service';
 import { EMAIL_PROVIDER } from '../../src/modules/auth/email/email-provider';
 import { FakeEmailProvider } from '../../src/modules/auth/email/fake-email.provider';
+import { AccessTokenService } from '../../src/modules/auth/services/access-token.service';
 import { FakeJointInvitationMailer } from '../../src/modules/joint/email/fake-invitation-mailer';
 import { JOINT_INVITATION_MAILER } from '../../src/modules/joint/email/joint-invitation-mailer';
 import { assertDestructiveTestDatabaseAllowed } from './e2e-db-guard';
@@ -62,6 +65,28 @@ export interface TestApp {
   jointMailer: FakeJointInvitationMailer;
 }
 
+/**
+ * Admin A1 item 14: investor login now refuses non-INVESTOR users and the
+ * access-token guard rejects a role claim that differs from the current DB
+ * role. Tests that need a STAFF/ADMIN principal therefore log in as an
+ * investor, elevate the user out-of-band (there is no staff-registration
+ * surface) and receive an access token carrying the new role for the SAME
+ * live session — exactly what an outstanding token would look like after a
+ * role change. Role-based 403 coverage is preserved; nothing is weakened.
+ */
+export async function elevateAfterLogin(
+  t: TestApp,
+  userId: string,
+  investorAccessToken: string,
+  role: UserRole | 'STAFF' | 'ADMIN',
+): Promise<string> {
+  const tokens = t.app.get(AccessTokenService);
+  const principal = await tokens.verify(investorAccessToken);
+  if (principal.userId !== userId) throw new Error('elevateAfterLogin: token does not belong to the user.');
+  await t.prisma.user.update({ where: { id: userId }, data: { role: role as UserRole } });
+  return tokens.sign({ userId, sessionId: principal.sessionId, role: role as UserRole });
+}
+
 /** Boots the real AppModule with the EMAIL_PROVIDER driven to the test fake.
  * `extras.controllers` mounts test-only probe controllers (e.g. guard security
  * probes) — production routes are never modified by this hook. */
@@ -74,6 +99,16 @@ export async function createTestApp(
 ): Promise<TestApp> {
   const mailer = new FakeEmailProvider();
   const jointMailer = new FakeJointInvitationMailer();
+  // Hardening T9 (H-13): opt-in least-privilege mode. When ADMIN_TEST_APP_DATABASE_URL is set, the APPLICATION
+  // connects with that (non-owner) role while `prisma` returned to the test stays an owner connection for fixtures,
+  // cleanup and CLI operations. Both URLs are fused to the loopback starfetch_test database.
+  const ownerDatabaseUrl = process.env.DATABASE_URL;
+  const appDatabaseUrl = withPoolSettingsFrom(process.env.ADMIN_TEST_APP_DATABASE_URL?.trim() || undefined, ownerDatabaseUrl);
+  if (appDatabaseUrl) {
+    assertDestructiveTestDatabaseAllowed(appDatabaseUrl);
+    assertDestructiveTestDatabaseAllowed(ownerDatabaseUrl);
+    process.env.DATABASE_URL = appDatabaseUrl;
+  }
   let builder = Test.createTestingModule({
     imports: [AppModule, ...(extras.imports ?? [])],
     controllers: extras.controllers ?? [],
@@ -81,24 +116,81 @@ export async function createTestApp(
   for (const override of extras.providerOverrides ?? []) {
     builder = builder.overrideProvider(override.provide as any).useValue(override.useValue);
   }
-  const moduleFixture: TestingModule = await builder
-    .overrideProvider(EMAIL_PROVIDER)
-    .useValue(mailer)
-    .overrideProvider(JOINT_INVITATION_MAILER)
-    .useValue(jointMailer)
-    .compile();
+  let moduleFixture: TestingModule;
+  let app: INestApplication;
+  try {
+    moduleFixture = await builder
+      .overrideProvider(EMAIL_PROVIDER)
+      .useValue(mailer)
+      .overrideProvider(JOINT_INVITATION_MAILER)
+      .useValue(jointMailer)
+      .compile();
 
-  const app = moduleFixture.createNestApplication({ bodyParser: false });
-  configureApp(app);
-  await app.init();
+    app = moduleFixture.createNestApplication({ bodyParser: false });
+    configureApp(app);
+    await app.init();
+  } finally {
+    if (appDatabaseUrl) process.env.DATABASE_URL = ownerDatabaseUrl;
+  }
+
+  let prisma = moduleFixture.get(PrismaService);
+  if (appDatabaseUrl) {
+    try {
+      prisma = await splitFixtureConnection(app, prisma, appDatabaseUrl, ownerDatabaseUrl!);
+    } catch (error) {
+      await app.close();
+      throw error;
+    }
+  }
 
   return {
     app,
     server: app.getHttpServer(),
-    prisma: moduleFixture.get(PrismaService),
+    prisma,
     mailer,
     jointMailer,
   };
+}
+
+/**
+ * A suite may size the application pool through DATABASE_URL (e.g. `connection_limit=12` for the concurrency
+ * tests). The restricted app URL inherits those pool settings unless it sets them itself, so both modes run the
+ * same scenario.
+ */
+function withPoolSettingsFrom(appUrl: string | undefined, sourceUrl: string | undefined): string | undefined {
+  if (!appUrl || !sourceUrl) return appUrl;
+  const app = new URL(appUrl);
+  const source = new URL(sourceUrl);
+  for (const name of ['connection_limit', 'pool_timeout']) {
+    const v = source.searchParams.get(name);
+    if (v !== null && !app.searchParams.has(name)) app.searchParams.set(name, v);
+  }
+  return app.toString();
+}
+
+/** Verifies the app really runs as the restricted role, then returns an owner connection for fixtures (closed with the app). */
+async function splitFixtureConnection(
+  app: INestApplication,
+  appPrisma: PrismaService,
+  appDatabaseUrl: string,
+  ownerDatabaseUrl: string,
+): Promise<PrismaService> {
+  const expected = decodeURIComponent(new URL(appDatabaseUrl).username);
+  const [identity] = await appPrisma.$queryRaw<Array<{ db_user: string; db: string }>>`SELECT current_user AS db_user, current_database() AS db`;
+  if (identity?.db_user !== expected || identity.db_user === decodeURIComponent(new URL(ownerDatabaseUrl).username) || identity.db !== 'starfetch_test') {
+    throw new Error(`ADMIN_TEST_APP_DATABASE_URL was not applied: the app connected as ${identity?.db_user ?? '?'} (expected ${expected}).`);
+  }
+  const fixture = new PrismaService({ getOrThrow: () => ownerDatabaseUrl } as unknown as ConfigService);
+  await fixture.$connect();
+  const close = app.close.bind(app);
+  app.close = async () => {
+    try {
+      await close();
+    } finally {
+      await fixture.$disconnect();
+    }
+  };
+  return fixture;
 }
 
 /** Removes all identity rows in FK-safe order (test isolation).

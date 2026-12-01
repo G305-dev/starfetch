@@ -1,0 +1,75 @@
+import { Module } from '@nestjs/common';
+import { Redis } from '@upstash/redis';
+import { PasswordService } from '../auth/services/password.service';
+import { AdminAuditService } from './audit/admin-audit.service';
+import { AdminAuthController } from './auth/admin-auth.controller';
+import { StaffAccountFlowsService } from './auth/services/staff-account-flows.service';
+import { StaffAuthService } from './auth/services/staff-auth.service';
+import { StaffChallengeService } from './auth/services/staff-challenge.service';
+import { ADMIN_STAFF_MAILER, DisabledStaffMailer } from './auth/services/staff-mailer';
+import { StaffMfaManagementService } from './auth/services/staff-mfa-management.service';
+import { StaffMfaService } from './auth/services/staff-mfa.service';
+import { StaffSessionService } from './auth/services/staff-session.service';
+import { StaffStepUpService } from './auth/services/staff-step-up.service';
+import { AdminConfigService } from './config/admin-config.service';
+import { AdminAuthorizationGuard, AdminCsrfGuard, StaffCredentialGuard } from './core/admin-access.guards';
+import { ADMIN_CLOCK, systemClock } from './core/admin-clock';
+import { AdminCryptoService } from './core/admin-crypto.service';
+import { AdminNonceStore } from './core/nonce-store.service';
+import { AdminServiceAuthGuard } from './core/service-auth.guard';
+import { ADMIN_REDIS_CLIENT, AdminRateLimiter } from './rate-limit/admin-rate-limiter.service';
+import { PermissionResolver } from './rbac/permission.resolver';
+
+/**
+ * Admin backend foundation (Phase A1).
+ *
+ * Self-contained: it registers NO global guard, pipe, filter or interceptor,
+ * and nothing here runs for investor routes. With the default flags
+ * (ADMIN_API_ENABLED unset / ADMIN_API_RELEASE_APPROVED unset) every
+ * /api/v1/admin/* request is answered by AdminServiceAuthGuard with the
+ * byte-identical unknown-route 404 and no database or Redis call is made.
+ */
+@Module({
+  controllers: [AdminAuthController],
+  providers: [
+    AdminConfigService,
+    { provide: ADMIN_CLOCK, useValue: systemClock },
+    {
+      provide: ADMIN_REDIS_CLIENT,
+      inject: [AdminConfigService],
+      useFactory: (config: AdminConfigService) => {
+        const rt = config.runtime;
+        if (rt.state !== 'enabled') return undefined;
+        // Dedicated admin Upstash credentials (never the corporate/market-data ones).
+        // Constructing the client does not connect.
+        return new Redis({
+          url: rt.redisRestUrl,
+          token: rt.redisRestToken,
+          retry: false,
+          enableTelemetry: false,
+          automaticDeserialization: false,
+          signal: () => AbortSignal.timeout(1_500),
+        });
+      },
+    },
+    { provide: ADMIN_STAFF_MAILER, useClass: DisabledStaffMailer },
+    PasswordService,
+    AdminCryptoService,
+    AdminNonceStore,
+    AdminRateLimiter,
+    AdminAuditService,
+    PermissionResolver,
+    AdminServiceAuthGuard,
+    StaffCredentialGuard,
+    AdminCsrfGuard,
+    AdminAuthorizationGuard,
+    StaffChallengeService,
+    StaffMfaService,
+    StaffSessionService,
+    StaffAuthService,
+    StaffStepUpService,
+    StaffMfaManagementService,
+    StaffAccountFlowsService,
+  ],
+})
+export class AdminModule {}

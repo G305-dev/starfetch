@@ -184,8 +184,12 @@ describe('Corporate O3/O11 owner-scoped reads (synthetic data, isolated PostgreS
     await t.prisma.authSession.update({ where: { id: revokedSessionUser.sessionId }, data: { revokedAt: new Date() } });
     await getRead(revokedSessionUser, receipt.corporateAccountId).expect(401);
     const staff = await identity();
+    // Admin A1 item 14: a stale INVESTOR claim after a role change is 401; a
+    // token whose claim matches the current STAFF role reaches the authorizer (403).
     await t.prisma.user.update({ where: { id: staff.userId }, data: { role: UserRole.STAFF } });
-    await getRead(staff, receipt.corporateAccountId).expect(403);
+    await getRead(staff, receipt.corporateAccountId).expect(401);
+    const staffToken = await accessTokens.sign({ userId: staff.userId, role: UserRole.STAFF, sessionId: staff.sessionId });
+    await getRead({ ...staff, token: staffToken }, receipt.corporateAccountId).expect(403);
   });
 
   it('requires If-Match for O4 and exposes no submission, approval, or investment mutation route', async () => {

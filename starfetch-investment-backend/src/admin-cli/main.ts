@@ -1,0 +1,220 @@
+import { PrismaClient } from '@prisma/client';
+import { parseAdminRuntime } from '../modules/admin/config/admin-config.service';
+import {
+  AdminCliError,
+  approveSuperAdminDefinition,
+  bootstrapSuperAdmins,
+  emergencySuspend,
+  purgeExpiredNonces,
+  reissueBootstrapInvitation,
+  verifyAuditChain,
+} from '../modules/admin/cli/admin-cli.operations';
+import { mfaKeyRetirementCheck, mfaKeyUsage, mfaReencrypt } from '../modules/admin/cli/mfa-reencrypt.operations';
+import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher';
+
+/**
+ * Starfetch admin operator CLI (Phase A1). Build, then:
+ *
+ *   node dist/admin-cli/main.js bootstrap --i-am-the-authorized-operator \
+ *     --operator "<name>" --approval-ref "<ref>" \
+ *     --staff "<email>|<Display Name>" --staff "<email>|<Display Name>"
+ *   node dist/admin-cli/main.js approve-super-admin-definition --i-am-the-authorized-operator --operator … --approval-ref …   (once; H-08)
+ *   node dist/admin-cli/main.js bootstrap-reissue --i-am-the-authorized-operator --operator … --approval-ref … --email <email>
+ *   node dist/admin-cli/main.js suspend --i-am-the-authorized-operator --operator … --approval-ref … --email <email> --reason "<text>" [--acknowledge-last-super-admin]
+ *   node dist/admin-cli/main.js mfa-key-usage
+ *   node dist/admin-cli/main.js mfa-reencrypt [--i-am-the-authorized-operator] --from <kid> --to <kid> [--dry-run] [--batch-size N≤500] [--max-batches N] --operator … --approval-ref …
+ *   node dist/admin-cli/main.js mfa-key-retirement-check --key <kid>
+ *   node dist/admin-cli/main.js purge-nonces
+ *   node dist/admin-cli/main.js verify-audit-chain
+ *
+ * Mutating commands require the per-invocation operator flag and an approval
+ * reference. Invitation tokens and PINs are printed ONCE to this terminal and
+ * must be delivered to each person through two different channels. Nothing is
+ * written to disk. Do not run against production without David's approval.
+ */
+
+type Args = { command: string; flags: Map<string, string[]> };
+
+function parse(argv: string[]): Args {
+  const [command = '', ...rest] = argv;
+  const flags = new Map<string, string[]>();
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (!a.startsWith('--')) throw new AdminCliError('INVALID_ARGUMENT', `Unexpected argument: ${a}`);
+    const name = a.slice(2);
+    const next = rest[i + 1];
+    const value = next !== undefined && !next.startsWith('--') ? (i += 1, next) : 'true';
+    flags.set(name, [...(flags.get(name) ?? []), value]);
+  }
+  return { command, flags };
+}
+
+function optionalInt(args: Args, name: string): number | undefined {
+  const v = args.flags.get(name);
+  if (!v) return undefined;
+  if (v.length !== 1 || !/^[0-9]{1,6}$/.test(v[0])) throw new AdminCliError('INVALID_ARGUMENT', `--${name} must be a positive integer given once.`);
+  return Number(v[0]);
+}
+
+function one(args: Args, name: string): string {
+  const v = args.flags.get(name);
+  if (!v || v.length !== 1 || v[0] === 'true') throw new AdminCliError('INVALID_ARGUMENT', `--${name} is required exactly once.`);
+  return v[0];
+}
+
+function requireOperator(args: Args): void {
+  if (args.flags.get('i-am-the-authorized-operator')?.[0] !== 'true') {
+    throw new AdminCliError('OPERATOR_FLAG_REQUIRED', 'Mutating commands require --i-am-the-authorized-operator on every invocation.');
+  }
+}
+
+function hasherFromEnv(): RecoveryCodeHasher {
+  return new RecoveryCodeHasher(enabledRuntime().recoveryCodeSecret);
+}
+
+/** Every mutating command requires a complete, enabled admin configuration in this process. */
+function enabledRuntime() {
+  const rt = parseAdminRuntime(process.env);
+  if (rt.state !== 'enabled') {
+    throw new AdminCliError(
+      'ADMIN_NOT_ENABLED',
+      rt.state === 'disabled'
+        ? 'The admin runtime is disabled (ADMIN_API_ENABLED / ADMIN_API_RELEASE_APPROVED).'
+        : `The admin runtime is misconfigured: ${rt.problems.join(', ')}`,
+    );
+  }
+  return rt;
+}
+
+async function run(args: Args, db: PrismaClient): Promise<void> {
+  switch (args.command) {
+    case 'bootstrap': {
+      requireOperator(args);
+      const staff = (args.flags.get('staff') ?? []).map((s) => {
+        const [email, ...name] = s.split('|');
+        return { email: email ?? '', displayName: name.join('|') };
+      });
+      const r = await bootstrapSuperAdmins(db, hasherFromEnv(), {
+        operatorLabel: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+        identities: staff,
+      });
+      console.log('Bootstrap invitations issued (Super Admin authority stays inactive until each person enrols MFA).');
+      for (const s of r.staff) {
+        console.log(`\n${s.displayName} <${s.email}>  staffId=${s.staffId}  expires=${s.invitation.expiresAt.toISOString()}`);
+        console.log(`  CHANNEL A (email/link) invitation token: ${s.invitation.invitationToken}`);
+        console.log(`  CHANNEL B (phone/in person) enrolment PIN: ${s.invitation.enrolmentPin}`);
+      }
+      console.log('\nNever send the token and the PIN through the same channel. This output is not stored anywhere.');
+      return;
+    }
+    case 'approve-super-admin-definition': {
+      requireOperator(args);
+      enabledRuntime();
+      const r = await approveSuperAdminDefinition(db, { operatorLabel: one(args, 'operator'), approvalReference: one(args, 'approval-ref') });
+      console.log(
+        `Super Admin definition v${r.version} APPROVED (copied as-is from baseline v${r.baselineVersion}; ${r.permissionCount} permissions; approvalId=${r.approvalId}). This command cannot run again.`,
+      );
+      return;
+    }
+    case 'bootstrap-reissue': {
+      requireOperator(args);
+      const r = await reissueBootstrapInvitation(db, hasherFromEnv(), {
+        email: one(args, 'email'),
+        operatorLabel: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+      });
+      console.log(`Invitation re-issued for staffId=${r.staffId} (expires ${r.invitation.expiresAt.toISOString()}).`);
+      console.log(`  CHANNEL A invitation token: ${r.invitation.invitationToken}`);
+      console.log(`  CHANNEL B enrolment PIN: ${r.invitation.enrolmentPin}`);
+      return;
+    }
+    case 'suspend': {
+      requireOperator(args);
+      const r = await emergencySuspend(db, {
+        email: one(args, 'email'),
+        reason: one(args, 'reason'),
+        operatorLabel: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+        acknowledgeLastSuperAdmin: args.flags.get('acknowledge-last-super-admin')?.[0] === 'true',
+      });
+      console.log(`Suspended staffId=${r.staffId}; sessions revoked: ${r.sessionsRevoked}.`);
+      if (r.wasLastActiveSuperAdmin) console.log('WARNING: no active Super Admin remains. Recovery requires the A2 procedure; no bypass exists.');
+      return;
+    }
+    case 'mfa-key-usage': {
+      const r = await mfaKeyUsage(db, enabledRuntime().mfaKeyring);
+      console.log(`Current key: ${r.current}`);
+      for (const u of r.usage) console.log(`  ${u.keyVersion}${u.configured ? '' : ' (NOT CONFIGURED)'}  ${u.status}: ${u.rows}`);
+      if (r.rowsOnUnknownKeys > 0) {
+        console.log(`WARNING: ${r.rowsOnUnknownKeys} row(s) use a key that is not in the keyring. Investigate before rotating.`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+    case 'mfa-reencrypt': {
+      const dryRun = args.flags.get('dry-run')?.[0] === 'true';
+      if (!dryRun) requireOperator(args);
+      const r = await mfaReencrypt(db, {
+        keyring: enabledRuntime().mfaKeyring,
+        from: one(args, 'from'),
+        to: one(args, 'to'),
+        dryRun,
+        batchSize: optionalInt(args, 'batch-size'),
+        maxBatches: optionalInt(args, 'max-batches'),
+        operatorLabel: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+      });
+      console.log(
+        `${r.dryRun ? 'DRY RUN (nothing written)' : 'Re-encryption'} ${r.from} -> ${r.to}: batches=${r.batches} scanned=${r.scanned} migrated=${r.migrated} ` +
+          `skippedConcurrent=${r.skippedConcurrent} failed=${r.failed.length} remainingOnSource=${r.remainingOnSource}`,
+      );
+      for (const id of r.failed) console.log(`  DECRYPT_FAILED factorId=${id}`);
+      if (r.failed.length > 0 || (!r.dryRun && r.remainingOnSource > 0)) process.exitCode = 3;
+      return;
+    }
+    case 'mfa-key-retirement-check': {
+      const r = await mfaKeyRetirementCheck(db, enabledRuntime().mfaKeyring, one(args, 'key'));
+      if (r.allowed) console.log(`Key ${r.key} MAY be removed from the keyring (no dependent rows, not current).`);
+      else {
+        console.log(`Key ${r.key} must NOT be removed: ${r.reason}${r.reason === 'ROWS_DEPEND_ON_KEY' ? ` (${r.dependentRows})` : ''}.`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+    case 'purge-nonces': {
+      console.log(`Expired nonces deleted: ${await purgeExpiredNonces(db)}`);
+      return;
+    }
+    case 'verify-audit-chain': {
+      const broken = await verifyAuditChain(db);
+      if (broken === null) console.log('Admin audit chain intact.');
+      else {
+        console.log(`Admin audit chain BROKEN at sequence ${broken.toString()}.`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+    default:
+      throw new AdminCliError('INVALID_ARGUMENT', 'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | suspend | mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain');
+  }
+}
+
+async function main(): Promise<void> {
+  const db = new PrismaClient();
+  try {
+    await run(parse(process.argv.slice(2)), db);
+  } catch (e) {
+    if (e instanceof AdminCliError) {
+      console.error(`${e.code}: ${e.message}`);
+      process.exitCode = 2;
+    } else {
+      console.error('Unexpected failure; no partial changes were committed by transactional commands.');
+      process.exitCode = 1;
+    }
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+void main();

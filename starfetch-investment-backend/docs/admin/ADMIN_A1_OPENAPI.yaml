@@ -1,0 +1,1546 @@
+openapi: 3.1.0
+info:
+  title: Starfetch Admin API — Phase A1 staff authentication (IMPLEMENTED, NOT DEPLOYED)
+  version: 1.0.0-a1
+  summary: Staff identity, MFA, sessions and step-up for the admin portal, as implemented on feat/admin-backend-phase-a1.
+  description: |
+    Reflects the Phase A1 implementation (src/modules/admin). Implemented and tested against a local
+    PostgreSQL only. Not deployed and not enabled anywhere; no production staff exist.
+
+    * Every route returns the generic unknown-route 404 unless ADMIN_API_ENABLED=approved-v1 AND
+      ADMIN_API_RELEASE_APPROVED=true AND all admin secrets are valid (misconfiguration fails safe to 404).
+    * Called only by the admin BFF. Every request carries the signed `X-SF-Admin-*` headers
+      (protocol SF-ADMIN-HMAC-V1; deterministic vectors in docs/admin/ADMIN_A1_HMAC_TEST_VECTORS.json).
+      A missing, invalid, replayed or out-of-window (±60 s) signature returns 404, identical to an unknown route.
+    * A request carrying `Authorization`, `Origin`, `Referer`, `Sec-Fetch-Site`, a non-admin cookie, duplicate
+      single-value headers or duplicate query keys returns 404. Investor JWTs are never accepted.
+    * `X-Request-ID` is REQUIRED: a fresh UUID per upstream call, signed (canonical line 10) and echoed; missing,
+      non-UUID or mismatched → 404 (hardening H-06).
+    * Bodies: JSON objects only, at most 64 KiB (larger → 404). A non-JSON content type on a signed request → 415.
+    * CSRF tokens are delivered ONLY in the `__Host-sf_admin_csrf` cookie (never in the JSON body) and must be
+      echoed in `X-CSRF-Token`. The legacy `X-SF-CSRF` header is rejected (403), alone or with X-CSRF-Token (D-51).
+    * Success envelope `{data, meta:{requestId}}`; error envelope `{error:{code,message,fields?,context?,requestId}}`.
+      Every response is `Cache-Control: no-store`.
+    * Timestamps are UTC with milliseconds (`.000Z`). Session `role` is always the literal `STAFF` and carries no authority;
+      authority is the `permissions` array resolved from the database on every request.
+    * Later-phase routes (ADMIN_BACKEND_API_CONTRACT.md §10) are not implemented and return 404.
+  license:
+    name: Proprietary — Starfetch Invest Ltd
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://starfetch-api.vercel.app/api/v1/admin
+    description: Production backend — admin module NOT deployed and disabled (flags default off)
+tags:
+  - name: Staff authentication
+    description: Password login, MFA challenge, session issuance and logout.
+  - name: Staff MFA management
+    description: Enrolment, recovery codes, TOTP rotation and factor removal.
+  - name: Staff step-up
+    description: Single-use, operation-bound re-authentication for sensitive actions.
+  - name: Staff invitations and recovery
+    description: Invitation acceptance and password reset (pre-session).
+security:
+  - bffSignature: []
+    bffKeyId: []
+paths:
+  /auth/login:
+    post:
+      tags: [Staff authentication]
+      operationId: staffLogin
+      summary: Verify password and open an MFA challenge
+      description: |
+        Never issues a session. On success sets `__Host-sf_admin_mfa` (challenge, 300 s) and
+        `__Host-sf_admin_csrf` (challenge-bound CSRF token). Unknown email, wrong password, suspended,
+        locked, offboarded and unenrolled accounts all return the same 401 INVALID_CREDENTIALS after exactly
+        one Argon2id verification. A PENDING_MFA account (invitation accepted) receives
+        step=MFA_ENROLMENT_REQUIRED. Limits: 30 / 15 min per IP, then 10 / 15 min per email (429).
+        Hardening (H-07): an account restricted by a recovery-code login returns 403
+        RECOVERY_SECURITY_REVIEW_REQUIRED for the CORRECT password (no cookies are set); a wrong password is still
+        the generic 401.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Password accepted; MFA challenge opened.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetChallengeAndCsrfCookies'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/RecoveryRestrictedLogin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/mfa/challenge:
+    post:
+      tags: [Staff authentication]
+      operationId: staffMfaChallengeReissue
+      summary: Re-issue the challenge for the same pending login
+      description: |
+        Replaces the challenge token (and its CSRF token) for the same pending login. Failed attempts already
+        used are preserved and the chain can never extend beyond 15 minutes from the password step.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Challenge re-issued.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetChallengeAndCsrfCookies'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '423':
+          $ref: '#/components/responses/ChallengeLocked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/status:
+    get:
+      tags: [Staff authentication]
+      operationId: staffMfaStatus
+      summary: State of the pending challenge
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Pending challenge state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/mfa/verify:
+    post:
+      tags: [Staff authentication]
+      operationId: staffMfaVerify
+      summary: Verify a TOTP code and issue the staff session
+      description: |
+        Atomically consumes the challenge and the TOTP step (a step not greater than the factor's lastUsedStep
+        is rejected — the enrolment-confirmation code can never be reused here), revokes any other live session
+        of the same staff member (reason SUPERSEDED, D-07b), sets `__Host-sf_admin_session`, clears the challenge
+        cookie and replaces `__Host-sf_admin_csrf` with a session-bound token. A wrong code returns 401
+        MFA_INVALID_CODE with context.attemptsRemaining; the fifth failure returns 423. The challenge is bound to
+        the client IP network class.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaVerifyRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionIssued'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '423':
+          $ref: '#/components/responses/ChallengeLocked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/recovery:
+    post:
+      tags: [Staff authentication]
+      operationId: staffMfaRecovery
+      summary: Use a single-use recovery code — never issues a session (D-20)
+      description: |
+        A valid recovery code is consumed atomically and produces ONLY a restricted recovery authorization
+        (status RESTRICTED_PENDING_SECURITY_REVIEW) plus an audit event. No session, no permissions and no
+        access to financial, role, permission, KYC, document or business data. The response is always 403
+        RECOVERY_SECURITY_REVIEW_REQUIRED with context.sessionIssued=false.
+        Hardening (H-07): in the same transaction the ACCOUNT is restricted and every session, step-up grant,
+        challenge and password reset is revoked; the session, challenge and CSRF cookies are all cleared. Later
+        logins with the correct password return 403 RECOVERY_SECURITY_REVIEW_REQUIRED. Clearing the restriction
+        requires the Phase A2 independent-approval workflow (the database forbids it in A1).
+        Invalid codes return 401 MFA_RECOVERY_CODE_INVALID and count toward the challenge's 5 attempts.
+        No 2xx response exists by design.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryCodeRequest'
+      responses:
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/RecoveryReviewRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '423':
+          $ref: '#/components/responses/ChallengeLocked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/enrol:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffMfaEnrol
+      summary: Start TOTP enrolment (requires the out-of-band enrolment PIN)
+      description: |
+        Only for an ENROLMENT-purpose challenge (account PENDING_MFA). The 8-digit PIN travels by a separate
+        channel from the invitation token. Five wrong PINs revoke the invitation (403 ENROLMENT_PIN_INVALID with
+        context.attemptsRemaining). Returns the provisioning payload; the backend builds the otpauth URI (D-42).
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrolRequest'
+      responses:
+        '200':
+          description: Pending TOTP factor created.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/enrol/confirm:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffMfaEnrolConfirm
+      summary: Confirm the new TOTP factor; returns recovery codes once
+      description: |
+        Activates the factor, the account and any PENDING_ACTIVATION role assignments, spends the invitation PIN
+        and returns 10 recovery codes once. Does NOT sign in and creates no session: the same challenge continues
+        as a LOGIN challenge and /auth/mfa/verify requires the NEXT TOTP code (the confirmation step is consumed).
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffChallenge: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrolConfirmRequest'
+      responses:
+        '200':
+          description: Factor active; recovery codes shown once.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolConfirmEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '423':
+          $ref: '#/components/responses/ChallengeLocked'
+  /auth/session:
+    get:
+      tags: [Staff authentication]
+      operationId: staffSessionGet
+      summary: Current staff session and resolved permissions
+      description: |
+        Slides the 15-minute idle window only when the signed X-SF-Admin-Activity header is `navigation`.
+        The 8-hour absolute expiry never moves.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/Activity'
+      responses:
+        '200':
+          description: Active session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/logout:
+    post:
+      tags: [Staff authentication]
+      operationId: staffLogout
+      summary: Revoke the current session and its step-up grants
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Session revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/sessions:
+    get:
+      tags: [Staff authentication]
+      operationId: staffOwnSessions
+      summary: Own current session and the last 10 ended sessions
+      description: userAgentFamily is always `unavailable` in A1 (the BFF does not forward the browser user agent).
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Session history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/step-up:
+    post:
+      tags: [Staff step-up]
+      operationId: staffStepUpStart
+      summary: Open a step-up challenge bound to one operation, target, version and payload
+      description: |
+        A1 supports only the caller's own MFA-management operations. The target must be the caller's own
+        staff_account or one of the caller's own factors (otherwise 400). Limit: 10 step-up attempts per session
+        per hour (shared with TOTP-rotation confirmation).
+
+        Hardening (H-10) target discovery: for targetType staff_account use StaffSession.accountVersion; for
+        targetType staff_mfa_factor use the factor's `version` from GET /auth/mfa/factors. A targetVersion that is
+        not the current version returns 409 RESOURCE_VERSION_STALE with context {currentVersion}; reload and
+        restart. A grant whose target changes before use is refused with 403 STEP_UP_INVALID.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpRequest'
+      responses:
+        '200':
+          description: Step-up challenge opened (300 s, 5 attempts).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpChallengeEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ResourceVersionStale'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/step-up/verify:
+    post:
+      tags: [Staff step-up]
+      operationId: staffStepUpVerify
+      summary: Verify a TOTP code and receive a single-use step-up token
+      description: |
+        The token is valid for 5 minutes, once, for exactly the bound staff member, session, operation, target,
+        target version and payload digest (hex SHA-256 of the protected request's body bytes). A protected action
+        that fails for a business reason (e.g. 409 LAST_FACTOR) does not consume the grant.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpVerifyRequest'
+      responses:
+        '200':
+          description: Step-up token issued (single use, 300 s).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpTokenEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '423':
+          $ref: '#/components/responses/ChallengeLocked'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/factors:
+    get:
+      tags: [Staff MFA management]
+      operationId: staffMfaFactorsList
+      summary: The caller's own authenticators (step-up target discovery)
+      description: |
+        Hardening (H-10). Session-only, self only, navigation-only (a passive poll never extends the idle window).
+        Lists the caller's ACTIVE and PENDING factors with the `version` a factor step-up must bind to
+        (targetType staff_mfa_factor). Every factor status change increments `version`. No secret material is ever
+        returned. `isCurrent` marks the factor this session was verified with.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Own factors.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FactorListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/mfa/recovery-codes/remaining:
+    get:
+      tags: [Staff MFA management]
+      operationId: staffRecoveryCodesRemaining
+      summary: Number of unused recovery codes
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Remaining count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemainingEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/mfa/recovery-codes/regenerate:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffRecoveryCodesRegenerate
+      summary: Invalidate the current batch and issue 10 new recovery codes (step-up)
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/StepUp'
+      responses:
+        '200':
+          description: New batch, shown once.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodesEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/mfa/totp/rotate:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffTotpRotate
+      summary: Start TOTP rotation (step-up); old factor stays active until confirmation
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/StepUp'
+      responses:
+        '200':
+          description: Pending replacement factor created.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/mfa/totp/rotate/confirm:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffTotpRotateConfirm
+      summary: Confirm the replacement factor; old factor and other sessions are revoked
+      description: |
+        The current session continues on the new factor. Wrong codes return 401 MFA_INVALID_CODE; guesses share
+        the step-up budget (10 per session per hour) — there is no separate per-factor counter in A1.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrolConfirmRequest'
+      responses:
+        '200':
+          description: Replacement factor active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/mfa/factors/{factorId}/revoke:
+    post:
+      tags: [Staff MFA management]
+      operationId: staffFactorRevoke
+      summary: Remove one of the caller's own factors (step-up); refuses the last factor
+      security:
+        - bffSignature: []
+          bffKeyId: []
+          staffSession: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/StepUp'
+        - name: factorId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Factor revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/invitations/preview:
+    post:
+      tags: [Staff invitations and recovery]
+      operationId: staffInvitationPreview
+      summary: Validate an invitation token and show masked details
+      description: Limit 20 per IP per hour (shared with accept). Unknown, expired, revoked or used tokens → 404.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationTokenRequest'
+      responses:
+        '200':
+          description: Invitation valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPreviewEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/invitations/accept:
+    post:
+      tags: [Staff invitations and recovery]
+      operationId: staffInvitationAccept
+      summary: Set the password; account becomes PENDING_MFA (no session, no challenge)
+      description: |
+        Password 12–256 characters and must not contain the email (400 PASSWORD_POLICY_VIOLATION). Returns
+        step=SIGN_IN_TO_ENROL; the user then signs in and enrols with the out-of-band PIN.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationAcceptRequest'
+      responses:
+        '200':
+          description: Invitation accepted; continue with /auth/login.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationAcceptEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/password/reset/request:
+    post:
+      tags: [Staff invitations and recovery]
+      operationId: staffPasswordResetRequest
+      summary: Request a password reset email (always 202)
+      description: |
+        Identical 202 for unknown, inactive, rate-limited (3 per email per hour) and valid emails. Token TTL 30 min.
+        A1 ships with staff email DISABLED: while disabled no reset token is created at all. Transport acceptance
+        is audited as TRANSPORT_ACCEPTED, never as delivered.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: Accepted; identical for unknown and known emails.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/password/reset/complete:
+    post:
+      tags: [Staff invitations and recovery]
+      operationId: staffPasswordResetComplete
+      summary: Set a new password; requires the current TOTP code and revokes all sessions
+      description: |
+        Recovery codes are NOT accepted here (D-20: reset never bypasses MFA; deviation from the A0 proposal).
+        Invalid/expired/used token → 404. Wrong code → 401 MFA_INVALID_CODE (5 failures revoke the token).
+        Success revokes every session and pending challenge; no session is issued — sign in again with MFA.
+      security:
+        - bffSignature: []
+          bffKeyId: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetCompleteRequest'
+      responses:
+        '200':
+          description: Password changed; sign in again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  securitySchemes:
+    bffSignature:
+      type: apiKey
+      in: header
+      name: X-SF-Admin-Signature
+      description: |
+        `v1=<hex HMAC-SHA-256>` over the canonical request (security spec §11.1), sent with X-SF-Admin-Client,
+        X-SF-Admin-Timestamp (±60 s), X-SF-Admin-Nonce (single use), X-SF-Admin-Client-IP, X-SF-Admin-Activity and
+        X-SF-Admin-Content-SHA256.
+    bffKeyId:
+      type: apiKey
+      in: header
+      name: X-SF-Admin-Key-Id
+      description: Key identifier from ADMIN_BFF_HMAC_KEYS_JSON (rotation supports two active keys).
+    staffChallenge:
+      type: apiKey
+      in: cookie
+      name: __Host-sf_admin_mfa
+      description: Opaque pending-challenge token (300 s). Stored server-side as SHA-256 only.
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: __Host-sf_admin_session
+      description: Opaque staff session token. 15-minute idle, 8-hour absolute, one live session per staff member.
+  headers:
+    SetChallengeAndCsrfCookies:
+      description: |
+        `__Host-sf_admin_mfa=<token>; Path=/; Expires=<challenge expiry>; HttpOnly; Secure; SameSite=Strict` and
+        `__Host-sf_admin_csrf=<challenge-bound token>; Path=/; Secure; SameSite=Strict` (readable, not HttpOnly).
+        Re-set by the BFF on the admin origin.
+      schema:
+        type: string
+    SetSessionCookies:
+      description: |
+        `__Host-sf_admin_session=<token>; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`,
+        `__Host-sf_admin_csrf=<session-bound token>; Path=/; Secure; SameSite=Strict` and an expired
+        `__Host-sf_admin_mfa`. The server enforces the 15-minute idle and 8-hour absolute expiry.
+      schema:
+        type: string
+    NoStore:
+      description: Always `no-store`; the body contains one-time secrets.
+      schema:
+        type: string
+        const: no-store
+    RetryAfter:
+      description: Seconds before retrying.
+      schema:
+        type: integer
+        minimum: 1
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: true
+      description: |
+        REQUIRED on the admin channel (hardening H-06). A UUID (versions 1-8, RFC 4122 variant) generated by the BFF
+        for every upstream call (never the browser's value), bound into the HMAC as canonical line 10 and identical
+        to the signed value. Missing, non-UUID or mismatched requests receive the unknown-route 404. Echoed in the
+        X-Request-ID response header and in meta.requestId / error.requestId.
+      schema:
+        type: string
+        format: uuid
+        pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: |
+        Backend-issued token (from the `__Host-sf_admin_csrf` cookie) bound to the challenge (before verify) or the
+        session (after). Frontend-minted values are rejected. X-SF-CSRF is rejected, alone or together with this header.
+      schema:
+        type: string
+        minLength: 40
+        maxLength: 200
+        pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+    StepUp:
+      name: X-SF-Step-Up
+      in: header
+      required: true
+      description: Single-use step-up token bound to this operation, target, version and payload hash.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{43}$'
+    Activity:
+      name: X-SF-Admin-Activity
+      in: header
+      required: false
+      description: Signed by the BFF. Only `navigation` slides the idle window on /auth/session.
+      schema:
+        type: string
+        enum: [navigation, passive, interactive]
+  responses:
+    SessionIssued:
+      description: Session issued; any previous live session of this staff member was superseded (D-07b).
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/SetSessionCookies'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SessionIssuedEnvelope'
+    ValidationError:
+      description: VALIDATION_FAILED (with `fields`), MFA_METHOD_UNSUPPORTED or PASSWORD_POLICY_VIOLATION; also a step-up target that is not the caller's own account/factor.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthenticated:
+      description: UNAUTHENTICATED, INVALID_CREDENTIALS, MFA_INVALID_CODE, MFA_RECOVERY_CODE_INVALID, MFA_CHALLENGE_INVALID or MFA_CHALLENGE_EXPIRED (older than 300 s).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: CSRF_REJECTED, MFA_ENROLMENT_REQUIRED, ENROLMENT_PIN_INVALID, STEP_UP_REQUIRED, STEP_UP_INVALID or FORBIDDEN.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: |
+        NOT_FOUND. For an unknown route, disabled/misconfigured admin API or any service-authentication failure the body
+        is byte-identical to the framework's unknown-route 404. Unknown/expired invitation or reset tokens also return 404.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: >-
+        MFA_NOT_ENROLLED or LAST_FACTOR; CONFLICT when a concurrent change to the same account won (hardening
+        H-02: reload and retry; the request had no effect).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ResourceVersionStale:
+      description: >-
+        Hardening (H-10): RESOURCE_VERSION_STALE — targetVersion is not the target's current version (context
+        {currentVersion: integer}); or CONFLICT when a concurrent change won. Reload the session / factors and restart.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    RecoveryReviewRequired:
+      description: |
+        RECOVERY_SECURITY_REVIEW_REQUIRED — the recovery code was valid and consumed; a restricted authorization was
+        recorded; the account is restricted; no session was issued. Context:
+        {restriction: "RECOVERY_REVIEW_PENDING", sessionIssued: false, sessionsRevoked: <integer>,
+        recoveryAuthorizationId: <uuid>}. Session, challenge and CSRF cookies are cleared.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    RecoveryRestrictedLogin:
+      description: |
+        Hardening (H-07): RECOVERY_SECURITY_REVIEW_REQUIRED — correct password for an account restricted by a
+        recovery-code login. Context {restriction: "RECOVERY_REVIEW_PENDING", sessionIssued: false}. No cookies set.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UnsupportedMediaType:
+      description: VALIDATION_FAILED with status 415 — a signed request body that is not application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ChallengeLocked:
+      description: |
+        MFA_CHALLENGE_LOCKED (5 failed attempts). Three locked challenges within one hour lock the account for
+        30 minutes (subsequent logins return the generic 401).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    RateLimited:
+      description: RATE_LIMITED.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unavailable:
+      description: FEATURE_UNAVAILABLE — admin enabled but a dependency (rate-limit store or nonce store) is unavailable; fails closed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    UtcTimestamp:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'
+      examples: ['2026-11-27T10:05:00.000Z']
+    Meta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId:
+          type: string
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_FAILED
+                - PASSWORD_POLICY_VIOLATION
+                - UNAUTHENTICATED
+                - INVALID_CREDENTIALS
+                - MFA_INVALID_CODE
+                - MFA_RECOVERY_CODE_INVALID
+                - MFA_CHALLENGE_INVALID
+                - MFA_CHALLENGE_EXPIRED
+                - MFA_CHALLENGE_LOCKED
+                - MFA_ENROLMENT_REQUIRED
+                - MFA_METHOD_UNSUPPORTED
+                - MFA_NOT_ENROLLED
+                - ENROLMENT_PIN_INVALID
+                - RECOVERY_SECURITY_REVIEW_REQUIRED
+                - CSRF_REJECTED
+                - FORBIDDEN
+                - STEP_UP_REQUIRED
+                - STEP_UP_INVALID
+                - LAST_FACTOR
+                - CONFLICT
+                - RESOURCE_VERSION_STALE
+                - NOT_FOUND
+                - RATE_LIMITED
+                - FEATURE_UNAVAILABLE
+                - INTERNAL_ERROR
+            message:
+              type: string
+              maxLength: 200
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+            context:
+              type: object
+              properties:
+                attemptsRemaining:
+                  type: integer
+                  minimum: 0
+                  maximum: 5
+                sessionIssued:
+                  type: boolean
+                  const: false
+                recoveryAuthorizationId:
+                  type: string
+                  format: uuid
+            requestId:
+              type: string
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+    MfaVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [method, code]
+      properties:
+        method:
+          type: string
+          enum: [totp]
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    RecoveryCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: 12 base32 characters; optional hyphen/space separators and lower case are accepted and normalised server-side.
+          pattern: '^[A-Za-z2-7]{4}[-\s]?[A-Za-z2-7]{4}[-\s]?[A-Za-z2-7]{4}$'
+    EnrolRequest:
+      type: object
+      additionalProperties: false
+      required: [method, enrolmentPin]
+      properties:
+        method:
+          type: string
+          enum: [totp]
+        enrolmentPin:
+          type: string
+          pattern: '^[0-9]{8}$'
+    EnrolConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [enrolmentId, code]
+      properties:
+        enrolmentId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    StepUpRequest:
+      type: object
+      additionalProperties: false
+      required: [operation, targetType, targetId, targetVersion, payloadHash]
+      properties:
+        operation:
+          type: string
+          description: A1 supports only own-account MFA management operations.
+          enum:
+            - POST /auth/mfa/recovery-codes/regenerate
+            - POST /auth/mfa/totp/rotate
+            - POST /auth/mfa/factors/{factorId}/revoke
+        targetType:
+          type: string
+          enum: [staff_account, staff_mfa_factor]
+        targetId:
+          type: string
+          format: uuid
+        targetVersion:
+          type: integer
+          minimum: 1
+        payloadHash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    StepUpVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeId, code]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    InvitationTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [invitationToken]
+      properties:
+        invitationToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+    InvitationAcceptRequest:
+      type: object
+      additionalProperties: false
+      required: [invitationToken, password]
+      properties:
+        invitationToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        password:
+          type: string
+          minLength: 12
+          maxLength: 256
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    PasswordResetCompleteRequest:
+      type: object
+      additionalProperties: false
+      required: [resetToken, newPassword, code]
+      properties:
+        resetToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        newPassword:
+          type: string
+          minLength: 12
+          maxLength: 256
+        code:
+          type: string
+          description: Current TOTP code (6 digits). Recovery codes are not accepted (D-20).
+          pattern: '^[0-9]{6}$'
+    Challenge:
+      type: object
+      required: [step, challengeExpiresAt, methods, attemptsRemaining]
+      properties:
+        step:
+          type: string
+          enum: [MFA_REQUIRED, MFA_ENROLMENT_REQUIRED]
+        challengeExpiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        methods:
+          type: array
+          items:
+            type: string
+            enum: [totp, recovery-code]
+        attemptsRemaining:
+          type: integer
+          minimum: 0
+          maximum: 5
+    ChallengeEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/Challenge'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StaffSession:
+      type: object
+      required: [staffId, displayName, role, roles, permissions, mfaVerified, amr, sessionExpiresAt, idleExpiresAt, absoluteExpiresAt, securityActionRequired, accountVersion]
+      properties:
+        staffId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 120
+        role:
+          type: string
+          const: STAFF
+          description: Compatibility field only; carries no authority.
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [SUPER_ADMIN, OPERATIONS, COMPLIANCE, FINANCE, INVESTMENT_MANAGER, MARKETING, AUDITOR]
+        permissions:
+          type: array
+          items:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9.\-]*$'
+            maxLength: 128
+        mfaVerified:
+          type: boolean
+          const: true
+        amr:
+          type: array
+          minItems: 2
+          items:
+            type: string
+            enum: [pwd, otp, mfa]
+          description: Always ["pwd","otp","mfa"] in A1 (passkeys are not operational).
+        sessionExpiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        idleExpiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        absoluteExpiresAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        securityActionRequired:
+          type: ['string', 'null']
+          enum: [LOW_RECOVERY_CODES, null]
+          description: >-
+            Hardening: LOW_RECOVERY_CODES when two or fewer unused recovery codes remain (advisory banner).
+            REVIEW_MFA no longer exists, because a recovery-restricted account cannot hold a session.
+        accountVersion:
+          type: integer
+          minimum: 1
+          description: >-
+            Hardening (H-10): the account's current version — use it as targetVersion for account-level step-up
+            operations (recovery-code regeneration, TOTP rotation). Changes after every account security change.
+    SessionEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StaffSession'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SessionIssuedEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StaffSession'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    EnrolEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [enrolmentId, otpauthUri, issuer, accountLabel, digits, period, algorithm]
+          properties:
+            enrolmentId:
+              type: string
+              format: uuid
+            otpauthUri:
+              type: string
+              pattern: '^otpauth://totp/'
+              description: Shown once; the BFF renders the QR (D-42). Never logged.
+            issuer:
+              type: string
+              const: Starfetch Admin
+            accountLabel:
+              type: string
+            digits:
+              type: integer
+              const: 6
+            period:
+              type: integer
+              const: 30
+            algorithm:
+              type: string
+              const: SHA1
+        meta:
+          $ref: '#/components/schemas/Meta'
+    EnrolConfirmEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [step, recoveryCodes]
+          properties:
+            step:
+              type: string
+              const: MFA_REQUIRED
+            recoveryCodes:
+              type: array
+              minItems: 10
+              maxItems: 10
+              items:
+                type: string
+                pattern: '^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RecoveryCodesEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [recoveryCodes]
+          properties:
+            recoveryCodes:
+              type: array
+              minItems: 10
+              maxItems: 10
+              items:
+                type: string
+                pattern: '^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StaffFactor:
+      type: object
+      additionalProperties: false
+      required: [id, type, status, version, createdAt, confirmedAt, isCurrent]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          const: totp
+        status:
+          type: string
+          enum: [ACTIVE, PENDING]
+        version:
+          type: integer
+          minimum: 1
+          description: Bind factor step-ups to this value (targetVersion).
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        confirmedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        isCurrent:
+          type: boolean
+    FactorListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [factors]
+          properties:
+            factors:
+              type: array
+              maxItems: 4
+              items:
+                $ref: '#/components/schemas/StaffFactor'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RemainingEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [remaining]
+          properties:
+            remaining:
+              type: integer
+              minimum: 0
+              maximum: 10
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StepUpChallengeEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [challengeId, challengeExpiresAt, methods]
+          properties:
+            challengeId:
+              type: string
+              format: uuid
+            challengeExpiresAt:
+              $ref: '#/components/schemas/UtcTimestamp'
+            methods:
+              type: array
+              items:
+                type: string
+                enum: [totp]
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StepUpTokenEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [stepUpToken, expiresAt]
+          properties:
+            stepUpToken:
+              type: string
+            expiresAt:
+              $ref: '#/components/schemas/UtcTimestamp'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SessionSummary:
+      type: object
+      required: [current, createdAt, ipClass, userAgentFamily]
+      properties:
+        current:
+          type: boolean
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        endedAt:
+          oneOf:
+            - $ref: '#/components/schemas/UtcTimestamp'
+            - type: 'null'
+        endReason:
+          type: ['string', 'null']
+          enum: [LOGOUT, SUPERSEDED, IDLE_EXPIRED, ABSOLUTE_EXPIRED, SUSPENDED, OFFBOARDED, FACTOR_CHANGED, PASSWORD_RESET, ADMIN_REVOKED, ACCOUNT_LOCKED, null]
+        ipClass:
+          type: string
+          description: Masked network class, for example 102.89.x.x/24.
+        userAgentFamily:
+          type: string
+          const: unavailable
+    SessionListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [sessions]
+          properties:
+            sessions:
+              type: array
+              maxItems: 11
+              items:
+                $ref: '#/components/schemas/SessionSummary'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    InvitationPreviewEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [maskedEmail, displayName, expiresAt]
+          properties:
+            maskedEmail:
+              type: string
+              examples: ['s***@synthetic.test']
+            displayName:
+              type: string
+            expiresAt:
+              $ref: '#/components/schemas/UtcTimestamp'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    LogoutEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [loggedOut]
+          properties:
+            loggedOut:
+              type: boolean
+              const: true
+        meta:
+          $ref: '#/components/schemas/Meta'
+    OkEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [ok]
+          properties:
+            ok:
+              type: boolean
+              const: true
+        meta:
+          $ref: '#/components/schemas/Meta'
+    InvitationAcceptEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [step]
+          properties:
+            step:
+              type: string
+              const: SIGN_IN_TO_ENROL
+        meta:
+          $ref: '#/components/schemas/Meta'
+    AcceptedEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [accepted]
+          properties:
+            accepted:
+              type: boolean
+              const: true
+        meta:
+          $ref: '#/components/schemas/Meta'

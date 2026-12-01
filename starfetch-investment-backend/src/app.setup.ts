@@ -6,6 +6,7 @@ import { json, urlencoded } from 'express';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
+import { adminRawBodyMiddleware } from './modules/admin/core/admin-request';
 
 /**
  * Shared application wiring used by both src/main.ts (runtime) and
@@ -20,6 +21,12 @@ export function configureApp(app: INestApplication): void {
 
   // Foundation HTTP security headers.
   app.use(helmet());
+
+  // Admin paths only: keep the exact signed body bytes (64 KiB cap) and parse
+  // JSON locally. Mounted before the investor parsers, which then skip these
+  // requests; investor requests never reach this middleware.
+  const apiPrefix = (config.get<string>('api.prefix') ?? 'api/v1').replace(/^\/+|\/+$/g, '');
+  app.use(`/${apiPrefix}/admin`, adminRawBodyMiddleware);
 
   // Request body limits (JSON + urlencoded).
   app.use(json({ limit: '1mb' }));
