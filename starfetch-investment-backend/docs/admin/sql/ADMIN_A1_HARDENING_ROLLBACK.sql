@@ -39,7 +39,8 @@
 \endif
 
 SELECT set_config('starfetch.rollback_operator', :'operator', false),
-       set_config('starfetch.rollback_approval_ref', :'approval_ref', false) \g /dev/null
+       -- (\gset into a throwaway psql variable instead of \g /dev/null: works with psql on Windows, Linux and macOS)
+       set_config('starfetch.rollback_approval_ref', :'approval_ref', false) \gset sf_discard_
 
 BEGIN;
 
@@ -111,7 +112,8 @@ CREATE OR REPLACE TRIGGER "rb_role_approvals_no_truncate_immutable" BEFORE TRUNC
   FOR EACH STATEMENT EXECUTE FUNCTION "admin_reject_mutation"();
 REVOKE ALL ON TABLE "admin_a1_hardening_rollback_recovery_reviews", "admin_a1_hardening_rollback_role_approvals" FROM PUBLIC;
 
-SELECT set_config('starfetch.rollback_id', gen_random_uuid()::text, false) \g /dev/null
+-- (\gset into a throwaway psql variable instead of \g /dev/null: works with psql on Windows, Linux and macOS)
+SELECT set_config('starfetch.rollback_id', gen_random_uuid()::text, false) \gset sf_discard_
 
 INSERT INTO "admin_a1_hardening_rollback_recovery_reviews"
 SELECT current_setting('starfetch.rollback_id')::uuid, date_trunc('milliseconds', now()),

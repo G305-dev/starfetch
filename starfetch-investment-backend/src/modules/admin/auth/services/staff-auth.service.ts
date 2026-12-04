@@ -17,6 +17,7 @@ import { AdminSessionContext } from '../../core/admin-request';
 import { ADMIN_ADVISORY_LOCKS, advisoryXactLock, asConflict, isRecoveryRestricted, lockStaff } from '../../core/staff-locks';
 import { constantTimeEqual } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
 import { ChallengeView, StaffChallengeService } from './staff-challenge.service';
 import { ProvisioningPayload, StaffMfaService } from './staff-mfa.service';
 import { StaffSessionPayload, StaffSessionService } from './staff-session.service';
@@ -60,6 +61,7 @@ export class StaffAuthService {
     private readonly sessions: StaffSessionService,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   // ── POST /auth/login ─────────────────────────────────────────────────────
@@ -91,7 +93,10 @@ export class StaffAuthService {
       throw invalidCredentials();
     }
     // H-07: only revealed after a correct password (a wrong one is the generic 401 above).
-    if (isRecoveryRestricted(staff!)) {
+    // A2-05: once the recovery has been independently approved, the person (who has meanwhile set a NEW password
+    // through the recovery invitation, hence PENDING_MFA) may open an ENROLMENT challenge — never a LOGIN one.
+    const reenrolment = isRecoveryRestricted(staff!) && staff!.status === 'PENDING_MFA' && (await this.recoveryApproved(staff!.recoveryReviewAuthorizationId));
+    if (isRecoveryRestricted(staff!) && !reenrolment) {
       await this.audit.recordDenial({
         actorKind: 'STAFF',
         actorStaffId: staff!.id,
@@ -126,6 +131,13 @@ export class StaffAuthService {
       token: opened.token,
       csrfToken: this.crypto.issueCsrf('challenge', opened.challenge.id),
     };
+  }
+
+  /** A2-05: the account's recovery record has been approved and awaits re-enrolment. */
+  private async recoveryApproved(authorizationId: string | null): Promise<boolean> {
+    if (!authorizationId) return false;
+    const a = await this.prisma.staffRecoveryAuthorization.findUnique({ where: { id: authorizationId }, select: { status: true } });
+    return a?.status === 'RECOVERY_APPROVED_REENROLMENT_PENDING';
   }
 
   // ── GET /auth/mfa/status ─────────────────────────────────────────────────
@@ -395,19 +407,45 @@ export class StaffAuthService {
       return await this.prisma.$transaction(async (tx) => {
         // H-04 then H-02: the bootstrap advisory lock (bootstrap identities only) before the staff row.
         if (bootstrapIdentity) await advisoryXactLock(tx, ADMIN_ADVISORY_LOCKS.bootstrap);
-        await lockStaff(tx, c.staffAccountId);
+        const lockedStaff = await lockStaff(tx, c.staffAccountId);
+        if (!lockedStaff) throw challengeInvalid();
         // Records the confirmation step: this exact code can never be replayed
         // for login; /auth/mfa/verify needs the NEXT code.
         if (!(await this.mfa.consumeStep(tx, factor.id, step, ['PENDING']))) throw new CodeRejected();
-        await tx.staffMfaFactor.update({ where: { id: factor.id }, data: { status: 'ACTIVE', confirmedAt: now, version: { increment: 1 } } });
+        // A2-FAS: the TOTP confirmation code was verified above → evidence for the activation.
+        await tx.staffMfaFactor.update({
+          where: { id: factor.id },
+          data: {
+            status: 'ACTIVE',
+            confirmedAt: now,
+            version: { increment: 1 },
+            authzEvidence: this.evidence.seal('staff_mfa_factors', 'U', factor.id, { staffAccountId: c.staffAccountId, status: 'ACTIVE' }),
+          },
+        });
         const pin = await tx.staffInvitation.updateMany({
           where: { staffAccountId: c.staffAccountId, acceptedAt: { not: null }, revokedAt: null, pinConsumedAt: null },
           data: { pinConsumedAt: now },
         });
         if (pin.count !== 1) throw challengeInvalid();
+        // A2-05 completion: a recovery-restricted account becomes ACTIVE only together with completing its approved
+        // recovery record. The DB guards re-check that the password and the authenticator are both new.
+        const recoveryRecord = isRecoveryRestricted(lockedStaff) ? lockedStaff.recoveryReviewAuthorizationId : null;
+        if (recoveryRecord) {
+          const completed = await tx.staffRecoveryAuthorization.updateMany({
+            where: { id: recoveryRecord, staffAccountId: c.staffAccountId, status: 'RECOVERY_APPROVED_REENROLMENT_PENDING' },
+            data: { status: 'RECOVERY_COMPLETED', completedAt: now },
+          });
+          if (completed.count !== 1) throw challengeInvalid();
+        }
         const activated = await tx.staffAccount.updateMany({
           where: { id: c.staffAccountId, status: 'PENDING_MFA' },
-          data: { status: 'ACTIVE', activatedAt: now, version: { increment: 1 } },
+          data: {
+            status: 'ACTIVE',
+            activatedAt: now,
+            version: { increment: 1 },
+            authzEvidence: this.evidence.seal('staff_accounts', 'U', c.staffAccountId, { status: 'ACTIVE' }, { factor: factor.id }),
+            ...(recoveryRecord ? { recoveryReviewRequiredAt: null, recoveryReviewAuthorizationId: null } : {}),
+          },
         });
         if (activated.count !== 1) throw challengeInvalid();
         await tx.staffRoleAssignment.updateMany({
@@ -419,10 +457,22 @@ export class StaffAuthService {
         // expiry unchanged). No session is created here.
         const moved = await tx.staffAuthChallenge.updateMany({
           where: { id: c.id, consumedAt: null, lockedAt: null, expiresAt: { gt: now } },
-          data: { purpose: 'LOGIN' },
+          data: { purpose: 'LOGIN', authzEvidence: this.evidence.seal('staff_auth_challenges', 'U', c.id, { staffAccountId: c.staffAccountId, purpose: 'LOGIN' }) },
         });
         if (moved.count !== 1) throw challengeInvalid();
         await this.completeBootstrapIfReady(tx, c.staffAccountId, now, meta.requestId);
+        if (recoveryRecord) {
+          await this.audit.record(tx, {
+            actorKind: 'STAFF',
+            actorStaffId: c.staffAccountId,
+            action: 'STAFF_RECOVERY_COMPLETED',
+            targetType: 'staff_recovery_authorization',
+            targetId: recoveryRecord,
+            outcome: 'SUCCESS',
+            requestId: meta.requestId,
+            details: { completion: 'NEW_PASSWORD_AND_NEW_AUTHENTICATOR', backupCredentialsIssued: recoveryCodes.length, sessionIssued: false },
+          });
+        }
         await this.audit.record(tx, {
           actorKind: 'STAFF',
           actorStaffId: c.staffAccountId,

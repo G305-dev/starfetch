@@ -12,6 +12,7 @@ import { RequestMeta } from './staff-auth.service';
 import { ProvisioningPayload, StaffMfaService } from './staff-mfa.service';
 import { StaffSessionService } from './staff-session.service';
 import { StaffStepUpService } from './staff-step-up.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -55,6 +56,7 @@ export class StaffMfaManagementService {
     private readonly limiter: AdminRateLimiter,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   remaining(ctx: AdminSessionContext): Promise<number> {
@@ -163,7 +165,16 @@ export class StaffMfaManagementService {
           where: { staffAccountId: ctx.staffId, status: 'ACTIVE' },
           data: { status: 'REVOKED', revokedAt: now, version: { increment: 1 } },
         });
-        await tx.staffMfaFactor.update({ where: { id: pending.id }, data: { status: 'ACTIVE', confirmedAt: now, version: { increment: 1 } } });
+        // A2-FAS: the new authenticator's code was verified above (inside a step-up-guarded session) → evidence.
+        await tx.staffMfaFactor.update({
+          where: { id: pending.id },
+          data: {
+            status: 'ACTIVE',
+            confirmedAt: now,
+            version: { increment: 1 },
+            authzEvidence: this.evidence.seal('staff_mfa_factors', 'U', pending.id, { staffAccountId: ctx.staffId, status: 'ACTIVE' }),
+          },
+        });
         // The rotating session continues on the new factor; any other session is revoked.
         await tx.staffSession.update({ where: { id: ctx.sessionId }, data: { factorId: pending.id } });
         await this.sessions.revokeAllForStaff(tx, ctx.staffId, 'FACTOR_CHANGED', now, ctx.sessionId);

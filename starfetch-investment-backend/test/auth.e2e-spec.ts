@@ -2,6 +2,7 @@ import request from 'supertest';
 import { randomUUID } from 'crypto';
 import { PrimaryAccountType } from '@prisma/client';
 import { EmailVerificationService } from '../src/modules/auth/services/email-verification.service';
+import { PrismaService } from '../src/infrastructure/database/prisma.service';
 import {
   TestApp,
   cleanDatabase,
@@ -858,11 +859,14 @@ describe('Phase 2B — authentication & identity (e2e, real PostgreSQL)', () => 
       // Simulate a request that READ the challenge at generation 1, then had a
       // resend rotate the code before its atomic increment executed.
       let intercepted = false;
-      const delegate = t.prisma.emailVerificationChallenge.findUnique.bind(
-        t.prisma.emailVerificationChallenge,
+      // Spy on the APPLICATION's Prisma client (identical to t.prisma in the default owner mode; a separate
+      // connection when ADMIN_TEST_APP_DATABASE_URL runs the app as the least-privilege role).
+      const appPrisma = t.app.get(PrismaService);
+      const delegate = appPrisma.emailVerificationChallenge.findUnique.bind(
+        appPrisma.emailVerificationChallenge,
       );
       const spy = jest
-        .spyOn(t.prisma.emailVerificationChallenge, 'findUnique')
+        .spyOn(appPrisma.emailVerificationChallenge, 'findUnique')
         .mockImplementation((async (args: { where?: { id?: string } } & Record<string, unknown>) => {
           const result = await delegate(args);
           if (!intercepted && args?.where?.id === id) {

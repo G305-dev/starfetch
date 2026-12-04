@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service';
 import { ADMIN_POLICY } from '../../admin.constants';
 import { AdminAuditService } from '../../audit/admin-audit.service';
@@ -20,6 +21,8 @@ import { AdminSessionContext } from '../../core/admin-request';
 import { asConflict, isRecoveryRestricted, LockedStaff, lockStaff } from '../../core/staff-locks';
 import { sha256Hex } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
+import { ts } from '../../authz/authz-evidence';
 import { StaffChallengeService } from './staff-challenge.service';
 import { StaffMfaService } from './staff-mfa.service';
 import { RequestMeta } from './staff-auth.service';
@@ -57,9 +60,14 @@ export class StaffStepUpService {
     private readonly challenges: StaffChallengeService,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
-  async start(ctx: AdminSessionContext, binding: StepUpBinding, meta: RequestMeta) {
+  /**
+   * A2 (A2-11): `resolveVersion` supplies the current version of a governance target (another staff member, a role,
+   * an approval request). Without it the A1 own-target rules apply unchanged.
+   */
+  async start(ctx: AdminSessionContext, binding: StepUpBinding, meta: RequestMeta, resolveVersion?: (tx: Tx) => Promise<number | null>) {
     const p = ADMIN_POLICY.stepUpPerSession;
     await this.limiter.enforce('step-up-session', ctx.sessionId, p.limit, p.windowSeconds);
     const factor = await this.mfa.activeFactor(ctx.staffId);
@@ -70,8 +78,9 @@ export class StaffStepUpService {
       // H-10: the target version is checked here, under the staff lock, so a
       // stale client learns it now (409 + currentVersion) instead of after a
       // TOTP code has been spent on a grant that could never be used.
-      const currentVersion =
-        binding.targetType === 'staff_account'
+      const currentVersion = resolveVersion
+        ? await resolveVersion(tx)
+        : binding.targetType === 'staff_account'
           ? staff.version
           : ((await tx.staffMfaFactor.findFirst({ where: { id: binding.targetId, staffAccountId: ctx.staffId }, select: { version: true } }))?.version ?? null);
       if (currentVersion === null) throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.VALIDATION_FAILED, 'Step-up target is not valid for this operation.');
@@ -125,8 +134,25 @@ export class StaffStepUpService {
         if (!(await this.mfa.consumeStep(tx, factor.id, step, ['ACTIVE']))) throw new CodeRejected();
         const { token, hash } = this.crypto.newToken();
         const expiresAt = addSeconds(now, ADMIN_POLICY.stepUpGrantTtlSeconds);
+        const grantId = randomUUID();
+        // A2-FAS: evidence that the TOTP code above was verified for exactly this binding (see authz-evidence.ts).
+        const authzEvidence = this.evidence.seal('staff_step_up_grants', 'I', grantId, {
+          staffAccountId: ctx.staffId,
+          sessionId: ctx.sessionId,
+          challengeId: c.id,
+          tokenHash: hash,
+          operation: c.operation!,
+          targetType: c.targetType!,
+          targetId: c.targetId!,
+          targetVersion: c.targetVersion!,
+          payloadHash: c.payloadHash!,
+          expiresAt: ts(expiresAt),
+          createdAt: ts(now),
+        });
         await tx.staffStepUpGrant.create({
           data: {
+            id: grantId,
+            authzEvidence,
             staffAccountId: ctx.staffId,
             sessionId: ctx.sessionId,
             challengeId: c.id,
@@ -192,5 +218,16 @@ export class StaffStepUpService {
       data: { consumedAt: now },
     });
     if (r.count !== 1) throw stepUpInvalid();
+  }
+
+  /**
+   * A2-IR: `consume` plus the id of the grant that was consumed, for operations whose database guard re-verifies the
+   * grant (independent recovery authorization). Same exact-binding and single-use rules.
+   */
+  async consumeGrant(tx: Tx, ctx: AdminSessionContext, presented: string | undefined, binding: StepUpBinding): Promise<string> {
+    await this.consume(tx, ctx, presented, binding);
+    const g = await tx.staffStepUpGrant.findUnique({ where: { tokenHash: sha256Hex(presented!) }, select: { id: true } });
+    if (!g) throw stepUpInvalid();
+    return g.id;
   }
 }

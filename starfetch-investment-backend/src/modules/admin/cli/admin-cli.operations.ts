@@ -1,4 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { AuthzEvidenceSealer } from '../authz/authz-evidence';
 import { ADMIN_POLICY } from '../admin.constants';
 import { StaffAccountFlowsService, IssuedInvitation } from '../auth/services/staff-account-flows.service';
 import { normalizeStaffEmail } from '../auth/services/staff-auth.service';
@@ -38,6 +40,8 @@ export interface BootstrapInput {
   approvalReference: string;
   identities: BootstrapIdentityInput[];
   now?: Date;
+  /** A2-FAS: the operator CLI is a verifier for its own effects (bootstrap identities and their SUPER_ADMIN rows). */
+  sealer: Pick<AuthzEvidenceSealer, 'seal'>;
 }
 
 export interface BootstrapResult {
@@ -110,8 +114,22 @@ export async function bootstrapSuperAdmins(db: PrismaClient, hasher: RecoveryCod
         const staffIds: string[] = [];
         const created: BootstrapResult['staff'] = [];
         for (const i of identities) {
+          const id = randomUUID();
           const staff = await tx.staffAccount.create({
-            data: { email: i.email, normalizedEmail: i.normalized, displayName: i.displayName, isBootstrapIdentity: true },
+            data: {
+              id,
+              email: i.email,
+              normalizedEmail: i.normalized,
+              displayName: i.displayName,
+              isBootstrapIdentity: true,
+              authzEvidence: input.sealer.seal('staff_accounts', 'I', id, {
+                email: i.email,
+                normalizedEmail: i.normalized,
+                status: 'INVITED',
+                passwordHash: null,
+                isBootstrapIdentity: true,
+              }),
+            },
           });
           staffIds.push(staff.id);
           created.push({ staffId: staff.id, email: i.email, displayName: i.displayName, invitation: undefined as unknown as IssuedInvitation });
@@ -128,8 +146,22 @@ export async function bootstrapSuperAdmins(db: PrismaClient, hasher: RecoveryCod
           },
         });
         for (const c of created) {
+          const assignmentId = randomUUID();
           await tx.staffRoleAssignment.create({
-            data: { staffAccountId: c.staffId, roleKey: 'SUPER_ADMIN', status: 'PENDING_ACTIVATION', bootstrap: true },
+            data: {
+              id: assignmentId,
+              staffAccountId: c.staffId,
+              roleKey: 'SUPER_ADMIN',
+              status: 'PENDING_ACTIVATION',
+              bootstrap: true,
+              authzEvidence: input.sealer.seal('staff_role_assignments', 'I', assignmentId, {
+                staffAccountId: c.staffId,
+                roleKey: 'SUPER_ADMIN',
+                status: 'PENDING_ACTIVATION',
+                grantedApprovalId: null,
+                bootstrap: true,
+              }),
+            },
           });
           c.invitation = await StaffAccountFlowsService.createInvitation(tx, (id, pin) => hasher.hashEnrolmentPin(id, pin), {
             staffId: c.staffId,
@@ -181,7 +213,7 @@ export interface ApproveDefinitionResult {
  */
 export async function approveSuperAdminDefinition(
   db: PrismaClient,
-  input: { operatorLabel: string; approvalReference: string; now?: Date },
+  input: { operatorLabel: string; approvalReference: string; now?: Date; sealer: Pick<AuthzEvidenceSealer, 'seal'> },
 ): Promise<ApproveDefinitionResult> {
   validateLabel('operator', input.operatorLabel, 2, 120);
   validateLabel('approval reference', input.approvalReference, 3, 120);
@@ -206,13 +238,22 @@ export async function approveSuperAdminDefinition(
           throw new AdminCliError('FORBIDDEN_PERMISSION', `The Super Admin baseline contains forbidden permission(s): ${bad.join(', ')}.`);
         }
         const latest = await tx.staffRoleDefinition.findFirstOrThrow({ where: { roleKey: 'SUPER_ADMIN' }, orderBy: { version: 'desc' }, select: { version: true } });
+        const approvalId = randomUUID();
         const approval = await tx.staffRoleApproval.create({
           data: {
+            id: approvalId,
             kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION',
             roleKey: 'SUPER_ADMIN',
             approvalReference: input.approvalReference.trim(),
             operatorLabel: input.operatorLabel.trim(),
             approvedAt: now,
+            authzEvidence: input.sealer.seal('staff_role_approvals', 'I', approvalId, {
+              kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION',
+              roleKey: 'SUPER_ADMIN',
+              approvalRequestId: null,
+              makerStaffId: null,
+              checkerStaffId: null,
+            }),
           },
         });
         const definition = await tx.staffRoleDefinition.create({

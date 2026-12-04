@@ -1,5 +1,6 @@
 import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, StaffAuthChallenge, StaffChallengePurpose } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service';
 import { ADMIN_POLICY } from '../../admin.constants';
 import { AdminAuditService } from '../../audit/admin-audit.service';
@@ -9,6 +10,8 @@ import { challengeExpired, challengeInvalid, challengeLocked, invalidCode } from
 import { asConflict, lockStaff } from '../../core/staff-locks';
 import { sha256Hex } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
+import { ts } from '../../authz/authz-evidence';
 
 type Tx = Prisma.TransactionClient;
 
@@ -45,7 +48,29 @@ export class StaffChallengeService {
     private readonly limiter: AdminRateLimiter,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
+
+  /** A2-FAS: evidence for a LOGIN/ENROLMENT challenge (the record that the password was verified). */
+  private sealChallenge(id: string, c: {
+    staffAccountId: string;
+    purpose: 'LOGIN' | 'ENROLMENT' | StaffChallengePurpose;
+    tokenHash: string;
+    ipClassHash: string;
+    enrolmentFactorId: string | null;
+    passwordVerifiedAt: Date;
+    expiresAt: Date;
+  }): string {
+    return this.evidence.seal('staff_auth_challenges', 'I', id, {
+      staffAccountId: c.staffAccountId,
+      purpose: c.purpose,
+      tokenHash: c.tokenHash,
+      ipClassHash: c.ipClassHash,
+      enrolmentFactorId: c.enrolmentFactorId,
+      passwordVerifiedAt: ts(c.passwordVerifiedAt),
+      expiresAt: ts(c.expiresAt),
+    });
+  }
 
   /** Opens a LOGIN or ENROLMENT challenge after a verified password. Does not touch sessions (D-07b). */
   async open(
@@ -60,16 +85,29 @@ export class StaffChallengeService {
        FOR UPDATE`;
     const inherited = live.reduce((m, c) => Math.max(m, Number(c.attempts)), 0);
     const { token, hash } = this.crypto.newToken();
+    const id = randomUUID();
+    const ipClassHash = this.crypto.ipClass(input.clientIp).hash;
+    const expiresAt = addSeconds(input.now, ADMIN_POLICY.challengeTtlSeconds);
     const challenge = await tx.staffAuthChallenge.create({
       data: {
+        id,
         staffAccountId: input.staffId,
         purpose: input.purpose,
         tokenHash: hash,
-        ipClassHash: this.crypto.ipClass(input.clientIp).hash,
+        ipClassHash,
         attempts: inherited,
-        expiresAt: addSeconds(input.now, ADMIN_POLICY.challengeTtlSeconds),
+        expiresAt,
         passwordVerifiedAt: input.now,
         createdAt: input.now,
+        authzEvidence: this.sealChallenge(id, {
+          staffAccountId: input.staffId,
+          purpose: input.purpose,
+          tokenHash: hash,
+          ipClassHash,
+          enrolmentFactorId: null,
+          passwordVerifiedAt: input.now,
+          expiresAt,
+        }),
       },
     });
     if (live.length > 0) {
@@ -95,8 +133,10 @@ export class StaffChallengeService {
     const attempts = Number(fresh[0].attempts);
     const expiry = new Date(Math.min(addSeconds(now, ADMIN_POLICY.challengeTtlSeconds).getTime(), origin.getTime() + MAX_PENDING_LOGIN_SECONDS * 1000));
     const { token, hash } = this.crypto.newToken();
+    const id = randomUUID();
     const challenge = await tx.staffAuthChallenge.create({
       data: {
+        id,
         staffAccountId: current.staffAccountId,
         purpose: current.purpose,
         tokenHash: hash,
@@ -106,6 +146,15 @@ export class StaffChallengeService {
         expiresAt: expiry,
         passwordVerifiedAt: origin,
         createdAt: now,
+        authzEvidence: this.sealChallenge(id, {
+          staffAccountId: current.staffAccountId,
+          purpose: current.purpose,
+          tokenHash: hash,
+          ipClassHash: current.ipClassHash,
+          enrolmentFactorId: current.enrolmentFactorId,
+          passwordVerifiedAt: origin,
+          expiresAt: expiry,
+        }),
       },
     });
     await tx.staffAuthChallenge.update({

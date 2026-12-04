@@ -1593,6 +1593,14 @@ model StaffAccount {
   passwordResets         StaffPasswordReset[]
   recoveryAuthorizations StaffRecoveryAuthorization[] @relation("RecoveryAuthorizationOwner")
   recoveryReviewAuthorization StaffRecoveryAuthorization? @relation("RecoveryReviewPending", fields: [recoveryReviewAuthorizationId], references: [id], onDelete: Restrict)
+  /// A2: maker-checker requests targeting / made by / decided by this account, and credential tickets.
+  approvalRequestsTargeting AdminApprovalRequest[]   @relation("ApprovalTarget")
+  approvalRequestsMade      AdminApprovalRequest[]   @relation("ApprovalMaker")
+  approvalRequestsDecided   AdminApprovalRequest[]   @relation("ApprovalChecker")
+  provisioningTickets       StaffProvisioningTicket[]
+
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
 
   @@index([status])
   @@map("staff_accounts")
@@ -1616,6 +1624,7 @@ model StaffInvitation {
 
   staffAccount StaffAccount  @relation("InvitationFor", fields: [staffAccountId], references: [id], onDelete: Restrict)
   invitedBy    StaffAccount? @relation("InvitationIssuer", fields: [invitedByStaffId], references: [id], onDelete: Restrict)
+  provisioningTicket StaffProvisioningTicket?
 
   @@index([staffAccountId])
   @@map("staff_invitations")
@@ -1642,6 +1651,9 @@ model StaffMfaFactor {
   staffAccount StaffAccount         @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
   sessions     StaffSession[]
   challenges   StaffAuthChallenge[]
+
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
 
   @@index([staffAccountId, status])
   @@map("staff_mfa_factors")
@@ -1697,6 +1709,9 @@ model StaffAuthChallenge {
   replacedBy      StaffAuthChallenge?  @relation("ChallengeReplacement", fields: [replacedById], references: [id], onDelete: Restrict)
   replaces        StaffAuthChallenge[] @relation("ChallengeReplacement")
 
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
+
   @@index([staffAccountId, createdAt])
   @@map("staff_auth_challenges")
 }
@@ -1723,6 +1738,9 @@ model StaffSession {
   challenges   StaffAuthChallenge[]
   stepUpGrants StaffStepUpGrant[]
 
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
+
   @@index([staffAccountId, createdAt])
   @@map("staff_sessions")
 }
@@ -1745,6 +1763,9 @@ model StaffStepUpGrant {
   staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
   session      StaffSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
 
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
+
   @@index([sessionId])
   @@map("staff_step_up_grants")
 }
@@ -1762,6 +1783,9 @@ model StaffPasswordReset {
 
   staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
 
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
+
   @@index([staffAccountId])
   @@map("staff_password_resets")
 }
@@ -1778,6 +1802,11 @@ model StaffRecoveryAuthorization {
   status         String   @default("RESTRICTED_PENDING_SECURITY_REVIEW") @db.VarChar(48)
   ipClassHash    String   @db.Char(64)
   createdAt      DateTime @db.Timestamptz(3)
+  /// A2 (A2-05): RESTRICTED_PENDING_SECURITY_REVIEW -> RECOVERY_APPROVED_REENROLMENT_PENDING -> RECOVERY_COMPLETED.
+  approvalRequestId String?   @unique @db.Uuid
+  approvedAt        DateTime? @db.Timestamptz(3)
+  completedAt       DateTime? @db.Timestamptz(3)
+  approvalRequest   AdminApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
 
   staffAccount     StaffAccount  @relation("RecoveryAuthorizationOwner", fields: [staffAccountId], references: [id], onDelete: Restrict)
   pendingReviewFor StaffAccount? @relation("RecoveryReviewPending")
@@ -1826,9 +1855,14 @@ model StaffRoleApproval {
   makerStaffId      String?   @db.Uuid
   checkerStaffId    String?   @db.Uuid
   approvedAt        DateTime  @db.Timestamptz(3)
+  /// A2: the executed ROLE_DEFINITION_CHANGE request (trigger-validated; requests are undeletable).
+  approvalRequestId String?   @unique @db.Uuid
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
 
   definition StaffRoleDefinition?
+
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
 
   @@index([roleKey])
   @@map("staff_role_approvals")
@@ -1841,12 +1875,17 @@ model StaffRoleAssignment {
   /// PENDING_APPROVAL | PENDING_ACTIVATION | ACTIVE | REVOKED
   status            String    @db.VarChar(24)
   grantedApprovalId String?   @db.Uuid
+  /// A2: the executed approval that revoked this assignment (trigger-validated).
+  revokedApprovalId String?   @db.Uuid
   bootstrap         Boolean   @default(false)
   activatedAt       DateTime? @db.Timestamptz(3)
   revokedAt         DateTime? @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
 
   staffAccount StaffAccount @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
 
   @@index([staffAccountId, status])
   @@map("staff_role_assignments")
@@ -1874,6 +1913,7 @@ model AdminAuditEvent {
 
   @@index([actorStaffId, occurredAt])
   @@index([targetType, targetId, occurredAt])
+  @@index([action, occurredAt])
   @@map("admin_audit_events")
 }
 
@@ -1906,4 +1946,81 @@ model AdminBootstrapState {
   completedAt       DateTime? @db.Timestamptz(3)
 
   @@map("admin_bootstrap_state")
+}
+
+/// A2 (A2-01): one maker-checker request. Approval and execution happen in a single transaction.
+/// DB guards: forward-only status, immutable core fields, maker <> checker <> affected staff member.
+model AdminApprovalRequest {
+  id                     String    @id @db.Uuid
+  action                 String    @db.VarChar(60)
+  targetType             String    @db.VarChar(60)
+  targetId               String    @db.VarChar(80)
+  targetStaffId          String?   @db.Uuid
+  targetVersion          Int
+  payload                Json
+  payloadHash            String    @db.Char(64)
+  reason                 String    @db.VarChar(2000)
+  makerKind              String    @default("STAFF") @db.VarChar(24)
+  makerStaffId           String?   @db.Uuid
+  makerAuthorityKeyId    String?   @db.VarChar(64)
+  makerSignatureHash     String?   @unique @db.Char(64)
+  makerSessionId         String?   @db.Uuid
+  makerPermission        String    @db.VarChar(128)
+  checkerPermission      String    @db.VarChar(128)
+  idempotencyKey         String    @db.VarChar(64)
+  status                 String    @default("PENDING") @db.VarChar(16)
+  version                Int       @default(1)
+  emergency              Boolean   @default(false)
+  authorityNotBefore     DateTime? @db.Timestamptz(3)
+  checkerKind            String?   @db.VarChar(24)
+  checkerStaffId         String?   @db.Uuid
+  checkerSessionId       String?   @db.Uuid
+  authorityKeyId         String?   @db.VarChar(64)
+  authoritySignatureHash String?   @unique @db.Char(64)
+  decisionReason         String?   @db.VarChar(2000)
+  decisionDetails        Json?
+  decidedAt              DateTime? @db.Timestamptz(3)
+  executedAt             DateTime? @db.Timestamptz(3)
+  executionResult        Json?
+  expiresAt              DateTime  @db.Timestamptz(3)
+  createdAt              DateTime  @db.Timestamptz(3)
+
+  targetStaff           StaffAccount?               @relation("ApprovalTarget", fields: [targetStaffId], references: [id], onDelete: Restrict)
+  maker                 StaffAccount?               @relation("ApprovalMaker", fields: [makerStaffId], references: [id], onDelete: Restrict)
+  checker               StaffAccount?               @relation("ApprovalChecker", fields: [checkerStaffId], references: [id], onDelete: Restrict)
+  recoveryAuthorization StaffRecoveryAuthorization?
+  provisioningTickets   StaffProvisioningTicket[]
+
+  /// A2-FAS: verifier evidence (HMAC claim) checked by the admin_authz guard trigger; see ADMIN_A2_AUTHZ_BOUNDARY.md.
+  authzEvidence String?
+
+  @@unique([makerStaffId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([targetStaffId, createdAt])
+  @@index([makerStaffId, createdAt])
+  @@map("admin_approval_requests")
+}
+
+/// A2 (A2-04): an approved credential issuance; the operator CLI turns it into an invitation link + separately delivered PIN.
+model StaffProvisioningTicket {
+  id                String    @id @db.Uuid
+  staffAccountId    String    @db.Uuid
+  purpose           String    @db.VarChar(16)
+  approvalRequestId String    @db.Uuid
+  status            String    @default("OPEN") @db.VarChar(16)
+  invitationId      String?   @unique @db.Uuid
+  issuedAt          DateTime? @db.Timestamptz(3)
+  issuedByOperator  String?   @db.VarChar(120)
+  issueReference    String?   @db.VarChar(120)
+  cancelledAt       DateTime? @db.Timestamptz(3)
+  cancelReason      String?   @db.VarChar(40)
+  expiresAt         DateTime  @db.Timestamptz(3)
+  createdAt         DateTime  @db.Timestamptz(3)
+
+  staffAccount    StaffAccount         @relation(fields: [staffAccountId], references: [id], onDelete: Restrict)
+  approvalRequest AdminApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Restrict)
+  invitation      StaffInvitation?     @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+
+  @@index([staffAccountId, createdAt])
+  @@map("staff_provisioning_tickets")
 }

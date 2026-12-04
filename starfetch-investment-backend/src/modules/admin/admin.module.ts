@@ -12,6 +12,7 @@ import { StaffMfaService } from './auth/services/staff-mfa.service';
 import { StaffSessionService } from './auth/services/staff-session.service';
 import { StaffStepUpService } from './auth/services/staff-step-up.service';
 import { AdminConfigService } from './config/admin-config.service';
+import { AuthzEvidenceService } from './authz/authz-evidence.service';
 import { AdminAuthorizationGuard, AdminCsrfGuard, StaffCredentialGuard } from './core/admin-access.guards';
 import { ADMIN_CLOCK, systemClock } from './core/admin-clock';
 import { AdminCryptoService } from './core/admin-crypto.service';
@@ -19,9 +20,13 @@ import { AdminNonceStore } from './core/nonce-store.service';
 import { AdminServiceAuthGuard } from './core/service-auth.guard';
 import { ADMIN_REDIS_CLIENT, AdminRateLimiter } from './rate-limit/admin-rate-limiter.service';
 import { PermissionResolver } from './rbac/permission.resolver';
+import { AdminGovernanceController, GovernanceFeatureGuard } from './governance/admin-governance.controller';
+import { ApprovalService } from './governance/approval.service';
+import { SecurityMonitorService } from './governance/security-monitor.service';
+import { StaffGovernanceService } from './governance/staff-governance.service';
 
 /**
- * Admin backend foundation (Phase A1).
+ * Admin backend foundation (Phase A1) and staff governance (Phase A2).
  *
  * Self-contained: it registers NO global guard, pipe, filter or interceptor,
  * and nothing here runs for investor routes. With the default flags
@@ -30,9 +35,10 @@ import { PermissionResolver } from './rbac/permission.resolver';
  * byte-identical unknown-route 404 and no database or Redis call is made.
  */
 @Module({
-  controllers: [AdminAuthController],
+  controllers: [AdminAuthController, AdminGovernanceController],
   providers: [
     AdminConfigService,
+    AuthzEvidenceService,
     { provide: ADMIN_CLOCK, useValue: systemClock },
     {
       provide: ADMIN_REDIS_CLIENT,
@@ -70,6 +76,11 @@ import { PermissionResolver } from './rbac/permission.resolver';
     StaffStepUpService,
     StaffMfaManagementService,
     StaffAccountFlowsService,
+    // Phase A2: staff governance (feature-flagged, ADMIN_STAFF_GOVERNANCE_ENABLED).
+    GovernanceFeatureGuard,
+    ApprovalService,
+    StaffGovernanceService,
+    SecurityMonitorService,
   ],
 })
 export class AdminModule {}
