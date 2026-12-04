@@ -28,9 +28,39 @@ before it is set in production.
 | `ADMIN_RECOVERY_CODE_HMAC_SECRET` | B C | base64/base64url ≥32 bytes | — | Platform |
 | `ADMIN_CSRF_HMAC_SECRET` | B | base64/base64url ≥32 bytes | — | Platform |
 | `ADMIN_RATE_LIMIT_HMAC_SECRET` | B | base64/base64url ≥32 bytes | — | Platform |
-| `ADMIN_RATE_LIMIT_REDIS_REST_URL` | B | `https://…` Upstash REST URL, no credentials/query/fragment; separate DB from the investor limiter | — | Platform |
-| `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` | B | ≥20 chars; not the corporate token | — | Platform |
+| `ADMIN_RATE_LIMIT_REDIS_REST_URL` | B | `https://…` Upstash REST URL, no credentials/query/fragment. May be the **approved shared Upstash database** (same URL as the corporate/market-data limiters); isolation is by key namespace `sf:admin:v1:rl:` and a dedicated ACL token — see §2.1 | — | Platform |
+| `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` | B | ≥20 chars; **must differ** from `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN` (the backend refuses a reused value: `ADMIN_API_MISCONFIGURED`). On the shared database use the REST token of the admin ACL user (§2.1), never the database's Standard token | — | Platform |
 | `ADMIN_STAFF_EMAIL_POLICY` | B C | must be exactly `any-domain-invitation-only` (D-18); missing = misconfigured | — | David |
+
+### 2.1 Redis: shared Upstash database, separate admin namespace (approved topology)
+
+Production uses **one shared Upstash Redis database** for the admin, corporate-onboarding and market-data limiters/caches.
+Separation is by key namespace and credential, not by database:
+
+| Consumer | Key namespace (code constant) | REST token variable |
+|---|---|---|
+| Admin API limiter | `sf:admin:v1:rl:` (`ADMIN_RL_PREFIX`, `admin-rate-limiter.service.ts`) | `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` |
+| Corporate O2 limiter | `sf:corporate:o2:rate:v1:` | `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN` |
+| Market data cache | `sf:market-data:v1:` | `MARKET_DATA_REDIS_REST_TOKEN` |
+
+Admin keys contain only HMAC-derived identifiers (no raw email/IP). The namespaces cannot collide. Because the backend
+refuses an admin token equal to the corporate token, the admin limiter needs **its own token**. On the shared database
+create an Upstash ACL user restricted to the admin namespace and the three commands the limiter's single `EVAL` script
+uses (run once by the platform owner in the Upstash console CLI; never paste tokens into tickets or chat):
+
+```
+ACL GENTOKEN starfetch-admin-rl
+ACL SETUSER starfetch-admin-rl on >"<token returned above>" resetkeys ~sf:admin:v1:rl:* -@all +eval +incr +pttl +pexpire
+ACL GETUSER starfetch-admin-rl
+```
+
+Set `ADMIN_RATE_LIMIT_REDIS_REST_URL` = the shared database REST URL and `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` = that ACL
+user's token (ACL GENTOKEN output; `ACL RESTTOKEN starfetch-admin-rl <password>` re-issues one). Verify in **staging
+first** that an admin login is rate-limited normally and that the token cannot read a key outside `sf:admin:v1:rl:`
+(e.g. `GET sf:market-data:v1:snapshot` must return a NOPERM error). If the ACL user cannot be created, the fallback is a
+separate Upstash database for admin (the earlier A1 recommendation). The admin limiter fails closed (`503`) on any Redis
+error; it has no in-memory fallback. Rotate by creating a new ACL token, deploying it, then revoking the old one with
+`ACL SETUSER starfetch-admin-rl resetpass >"<new token>"`.
 
 ## 3. Staff governance and recovery (Phase A2, new)
 

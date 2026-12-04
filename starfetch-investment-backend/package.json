@@ -25,6 +25,7 @@
     "prisma:migrate:dev": "prisma migrate dev",
     "smoke:kyc-s3-oidc": "node scripts/individual-kyc-s3-oidc-smoke.mjs",
     "security:audit": "node scripts/security/check-prod-audit.mjs",
+    "security:audit:selftest": "node --test scripts/security/audit-gate-lib.test.mjs",
     "security:file-type": "node scripts/security/check-file-type-validator.mjs"
   },
   "dependencies": {

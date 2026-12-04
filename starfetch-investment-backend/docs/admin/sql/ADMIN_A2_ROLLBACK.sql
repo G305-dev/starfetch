@@ -43,7 +43,8 @@
 \endif
 
 SELECT set_config('starfetch.rollback_operator', :'operator', false),
-       set_config('starfetch.rollback_approval_ref', :'approval_ref', false) \g /dev/null
+       -- (\gset into a throwaway psql variable instead of \g /dev/null: works with psql on Windows, Linux and macOS)
+       set_config('starfetch.rollback_approval_ref', :'approval_ref', false) \gset sf_discard_
 
 BEGIN;
 

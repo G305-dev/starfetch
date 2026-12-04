@@ -144,7 +144,14 @@ reissue in §8 immediately.
 - R-07 (`test/admin-a2-credentials-recovery.e2e-spec.ts`): real files, PIN write fails mid-issue → both files removed,
   ticket OPEN, no invitation, failure audited, retry succeeds.
 - R-08: expired ticket closed and audited. R-09 / R-10: reissue voids earlier credentials, revokes sessions, limit 3.
-- `src/modules/admin/cli/credential-delivery.spec.ts`: exclusive create, POSIX modes, Windows `icacls` parsing and
-  refusal when any other principal remains, link format.
+- `src/modules/admin/cli/credential-delivery.spec.ts` (platform-aware since A2-WS):
+  - **every OS, real platform checks:** exclusive create, owner-only result, overwrite refusal, short write / ENOSPC,
+    idempotent cleanup, both-or-neither claim;
+  - **POSIX only** (skipped on Windows): 0700 directory, uid and 0600-mode checks;
+  - **Windows only** (skipped elsewhere): **real `icacls`** — inheritance removed, only you on the ACL (re-read
+    separately), unresolvable principal → `ACL_FAILED` with the file removed, overwrite refusal;
+  - **every OS, mocked `icacls`:** argument shape and refusal when any other principal remains.
+
+  R-07 uses the real platform checks on both OSes. How to run all of it on Windows: `ADMIN_A2_WINDOWS_LOCAL_VERIFICATION.md`.
 - Real-time drill (`evidence/rehearsal/drill-e2/drill.txt`): link file holds the complete URL, files 600 in a 700
   directory, token and PIN absent from every CLI output, second issue refused.

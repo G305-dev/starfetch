@@ -15,7 +15,8 @@
 \set ON_ERROR_STOP on
 SELECT set_config('starfetch.app_role', :'app_role', false),
        set_config('starfetch.cli_role', :'cli_role', false),
-       set_config('starfetch.auditor_role', :'auditor_role', false) \g /dev/null
+       -- (\gset into a throwaway psql variable instead of \g /dev/null: works with psql on Windows, Linux and macOS)
+       set_config('starfetch.auditor_role', :'auditor_role', false) \gset sf_discard_
 
 -- Only temp tables are created; the transaction is always rolled back (nothing persists).
 BEGIN;

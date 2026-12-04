@@ -1,10 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AdminCliError } from './admin-cli.operations';
 import {
+  claimCredentialFiles,
   closeAll,
   createPrivateFile,
+  currentPlatform,
   discard,
   Exec,
   icaclsPrincipals,
@@ -16,7 +19,27 @@ import {
 } from './credential-delivery';
 
 const TOKEN = 'A'.repeat(21) + '_-' + 'b'.repeat(20); // 43 chars
-const posix = (): PlatformInfo => ({ platform: 'linux', exec: () => '', uid: process.getuid!() });
+/**
+ * Platform split (A2-WS). Nothing here pretends one OS is another:
+ *  - "host platform" tests run on every OS with the REAL production platform (currentPlatform(): POSIX uid/mode checks on
+ *    Linux/macOS, real icacls on Windows) — exclusive create, owner-only result, overwrite refusal, failed writes, cleanup;
+ *  - POSIX-only directory/uid checks run only where they exist (describe.skip on win32 — never a stubbed getuid);
+ *  - real-icacls tests run only on win32 (describe.skip elsewhere);
+ *  - the mocked-icacls tests run everywhere and are labelled as mocked.
+ */
+const IS_WIN = process.platform === 'win32';
+const describePosix = IS_WIN ? describe.skip : describe;
+const describeWindows = IS_WIN ? describe : describe.skip;
+const host = (): PlatformInfo => currentPlatform();
+const posix = (): PlatformInfo => ({ platform: process.platform, exec: () => '', uid: currentPlatform().uid });
+/** A fresh private scratch directory: 0700 on POSIX; on Windows the per-file ACL is what counts. */
+const privateDir = (prefix: string): string => {
+  const d = mkdtempSync(join(process.env.SF_SCRATCH_DIR ?? tmpdir(), prefix));
+  if (!IS_WIN) chmodSync(d, 0o700);
+  return d;
+};
+/** Principals on a file per the REAL `icacls <path>` (Windows only). */
+const realAcl = (path: string): string => execFileSync('icacls', [path], { encoding: 'utf8', windowsHide: true });
 const code = (fn: () => unknown): string => {
   try {
     fn();
@@ -76,41 +99,36 @@ describe('icaclsPrincipals / samePrincipal', () => {
   });
 });
 
-describe('createPrivateFile / writeSecret (POSIX)', () => {
+describe(`createPrivateFile / writeSecret (host platform, real checks: ${process.platform})`, () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(process.env.SF_SCRATCH_DIR ?? tmpdir(), 'sf-cred-'));
-    chmodSync(dir, 0o700);
+    dir = privateDir('sf-cred-');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('creates an exclusive 0600 file, writes and fsyncs the secret', () => {
-    const f = createPrivateFile(join(dir, 'link.txt'), posix());
+  it('creates an exclusive owner-only file, writes and fsyncs the secret', () => {
+    const f = createPrivateFile(join(dir, 'link.txt'), host());
     writeSecret(f, `https://a/admin/invitation#invitation=${TOKEN}\n`);
     closeAll([f]);
-    expect(statSync(f.path).mode & 0o777).toBe(0o600);
     expect(readFileSync(f.path, 'utf8')).toContain(TOKEN);
-  });
-
-  it('refuses a directory with group/other access and creates nothing', () => {
-    chmodSync(dir, 0o750);
-    expect(code(() => createPrivateFile(join(dir, 'link.txt'), posix()))).toBe('OUTPUT_DIR_NOT_PRIVATE');
-    expect(existsSync(join(dir, 'link.txt'))).toBe(false);
-  });
-
-  it('refuses a directory owned by another uid', () => {
-    expect(code(() => createPrivateFile(join(dir, 'link.txt'), { ...posix(), uid: posix().uid + 1 }))).toBe('OUTPUT_DIR_NOT_PRIVATE');
+    if (IS_WIN) {
+      const principals = icaclsPrincipals(realAcl(f.path), f.path);
+      expect(principals.length).toBeGreaterThan(0);
+      expect(principals.every((x) => samePrincipal(x, host().windowsPrincipal!))).toBe(true);
+    } else {
+      expect(statSync(f.path).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('never overwrites an existing file', () => {
     writeFileSync(join(dir, 'pin.txt'), 'old', { mode: 0o600 });
-    expect(code(() => createPrivateFile(join(dir, 'pin.txt'), posix()))).toBe('OUTPUT_FILE_EXISTS');
+    expect(code(() => createPrivateFile(join(dir, 'pin.txt'), host()))).toBe('OUTPUT_FILE_EXISTS');
     expect(readFileSync(join(dir, 'pin.txt'), 'utf8')).toBe('old');
   });
 
   it('short write → WRITE_FAILED; ENOSPC propagates; discard removes the partial files', () => {
-    const a = createPrivateFile(join(dir, 'a.txt'), posix());
-    const b = createPrivateFile(join(dir, 'b.txt'), posix());
+    const a = createPrivateFile(join(dir, 'a.txt'), host());
+    const b = createPrivateFile(join(dir, 'b.txt'), host());
     let calls = 0;
     const shortWrite = ((_fd: number, _b: Buffer, _o: number, len: number) => (++calls === 1 ? Math.min(3, len) : 0)) as never;
     expect(code(() => writeSecret(a, 'secret-value', shortWrite))).toBe('WRITE_FAILED');
@@ -122,13 +140,88 @@ describe('createPrivateFile / writeSecret (POSIX)', () => {
     discard([a, b]); // idempotent, never throws
     expect(existsSync(a.path) || existsSync(b.path)).toBe(false);
   });
+
+  it('claims both files or neither: an existing PIN file removes the claimed link file; the same file twice is refused', () => {
+    writeFileSync(join(dir, 'pin.txt'), 'old', { mode: 0o600 });
+    expect(code(() => claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), host()))).toBe('OUTPUT_FILE_EXISTS');
+    expect(existsSync(join(dir, 'link.txt'))).toBe(false);
+    expect(readFileSync(join(dir, 'pin.txt'), 'utf8')).toBe('old');
+    expect(code(() => claimCredentialFiles(join(dir, 'same.txt'), join(dir, 'same.txt'), host()))).toBe('INVALID_ARGUMENT');
+    expect(existsSync(join(dir, 'same.txt'))).toBe(false);
+    const [l, p] = claimCredentialFiles(join(dir, 'l.txt'), join(dir, 'p.txt'), host());
+    closeAll([l, p]);
+    expect(existsSync(l.path) && existsSync(p.path)).toBe(true);
+  });
 });
 
-describe('createPrivateFile (Windows path, mocked icacls)', () => {
+describePosix('createPrivateFile (POSIX-only directory and mode checks; skipped on Windows)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = privateDir('sf-cred-px-');
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('creates 0600 regardless of a permissive umask', () => {
+    const old = process.umask(0o000);
+    try {
+      const f = createPrivateFile(join(dir, 'link.txt'), posix());
+      closeAll([f]);
+      expect(statSync(f.path).mode & 0o777).toBe(0o600);
+    } finally {
+      process.umask(old);
+    }
+  });
+
+  it('refuses a directory with group/other access and creates nothing', () => {
+    chmodSync(dir, 0o750);
+    expect(code(() => createPrivateFile(join(dir, 'link.txt'), posix()))).toBe('OUTPUT_DIR_NOT_PRIVATE');
+    expect(existsSync(join(dir, 'link.txt'))).toBe(false);
+  });
+
+  it('refuses a directory owned by another uid', () => {
+    expect(code(() => createPrivateFile(join(dir, 'link.txt'), { ...posix(), uid: posix().uid + 1 }))).toBe('OUTPUT_DIR_NOT_PRIVATE');
+    expect(existsSync(join(dir, 'link.txt'))).toBe(false);
+  });
+});
+
+describeWindows('createPrivateFile (Windows, REAL icacls; skipped on other platforms)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = privateDir('sf-cred-wr-');
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('removes inheritance and leaves only the operator on the ACL (verified by a separate icacls read)', () => {
+    const p = host();
+    expect(p.windowsPrincipal).toBeTruthy();
+    const f = createPrivateFile(join(dir, 'link.txt'), p);
+    closeAll([f]);
+    const out = realAcl(f.path);
+    expect(out).not.toMatch(/\(I\)/); // no inherited entries remain
+    const principals = icaclsPrincipals(out, f.path);
+    expect(principals.length).toBeGreaterThan(0);
+    for (const x of principals) expect(samePrincipal(x, p.windowsPrincipal!)).toBe(true);
+    expect(principals.some((x) => /^(Everyone|BUILTIN\\Users|NT AUTHORITY\\Authenticated Users)$/i.test(x))).toBe(false);
+  });
+
+  it('a principal icacls cannot resolve → ACL_FAILED and the file is removed (real icacls failure path)', () => {
+    const p = { ...host(), windowsPrincipal: 'NO-SUCH-DOMAIN-SF\\no-such-user-sf' };
+    expect(code(() => createPrivateFile(join(dir, 'pin.txt'), p))).toBe('ACL_FAILED');
+    expect(existsSync(join(dir, 'pin.txt'))).toBe(false);
+  });
+
+  it('never overwrites an existing file, even one the operator owns', () => {
+    writeFileSync(join(dir, 'pin.txt'), 'old');
+    expect(code(() => createPrivateFile(join(dir, 'pin.txt'), host()))).toBe('OUTPUT_FILE_EXISTS');
+    expect(readFileSync(join(dir, 'pin.txt'), 'utf8')).toBe('old');
+  });
+});
+
+describe('createPrivateFile (Windows code path, MOCKED icacls — runs on every platform)', () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(process.env.SF_SCRATCH_DIR ?? tmpdir(), 'sf-cred-win-'));
-    chmodSync(dir, 0o755); // POSIX mode is irrelevant on win32: only the ACL counts
+    if (!IS_WIN) chmodSync(dir, 0o755); // POSIX mode is irrelevant on win32: only the ACL counts
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

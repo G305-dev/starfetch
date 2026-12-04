@@ -83,7 +83,9 @@ receive the same variables (`ADMIN_A2_PRODUCTION_CONFIG.md`).
 | 3 | Operator | `staff-credentials-issue` (Linux: 700 directory; Windows: `ADMIN_A2_CREDENTIAL_DELIVERY_WINDOWS.md`); deliver link and PIN by two channels. A delivery failure leaves the ticket OPEN; re-run | `STAFF_CREDENTIALS_ISSUED` |
 | 4 | SA-2 | Opens the link, sets a **new** password (a previous one is refused), enrols a **new** authenticator | `STAFF_RECOVERY_COMPLETED`; restriction cleared; ACTIVE |
 
-Guarantees (API **and** database triggers; a direct write cannot bypass them): the authorizer is never the person being
+Guarantees (checked by the API; the database triggers re-check the same conditions **on the records the application
+wrote**. They are a consistency barrier, not an independent MFA verifier: a holder of the runtime database credentials
+can forge session and step-up rows. See `ADMIN_A2_DB_TRUST_BOUNDARY.md`): the authorizer is never the person being
 recovered; the authorizer is ACTIVE, unrestricted, has an active authenticator, holds SUPER_ADMIN and both permissions,
 acts from a live session that was not opened with a recovery code, and consumed a fresh single-use step-up bound to the
 target, its version and the exact body; the target is ACTIVE, recovery-restricted, at the stated version and its record

@@ -16,7 +16,8 @@
 \else
   DO $$ BEGIN RAISE EXCEPTION 'pass -v as=app|cli|aud'; END $$;
 \endif
-SELECT set_config('starfetch.as', :'as', false) \g /dev/null
+-- (\gset into a throwaway psql variable instead of \g /dev/null: works with psql on Windows, Linux and macOS)
+SELECT set_config('starfetch.as', :'as', false) \gset sf_discard_
 BEGIN;
 CREATE TEMP TABLE sf_neg (id text, who text, stmt text) ON COMMIT DROP;
 INSERT INTO sf_neg VALUES

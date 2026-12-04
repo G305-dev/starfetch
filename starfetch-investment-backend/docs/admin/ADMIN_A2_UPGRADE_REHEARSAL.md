@@ -22,8 +22,8 @@ migration; the A2 migration file is unchanged):
 - No new table, column or grant; no row rewritten. Replaces CHECK constraints / guard functions on
   `admin_approval_requests` and `staff_provisioning_tickets` and adds one unique partial index
   (`admin_approval_requests_single_authorizer_grant`), so that an APPROVED `STAFF_RECOVERY_COMPLETE` may carry
-  `checkerKind = SINGLE_AUTHORIZER` (no checker) only under the IR conditions, re-verified by the trigger.
-- Installs on a fresh database and on an A2 database (A1 → A2 → A2-IR, or A2 → A2-IR); `ADMIN_A2_DB_PRIVILEGES.sql` is unchanged.
+  `checkerKind = SINGLE_AUTHORIZER` (no checker) only under the IR conditions, re-verified by the trigger against the application-written session and step-up records (consistency check, not independent MFA verification; see `ADMIN_A2_DB_TRUST_BOUNDARY.md`).
+- Installs on a fresh database and on an A2 database (A1 → A2 → A2-IR, or A2 → A2-IR); `ADMIN_A2_DB_PRIVILEGES.sql` grants are unchanged (A2-WS only replaced its `\g /dev/null` psql meta-command with a portable `\gset`).
 
 ## 2. Production upgrade procedure
 

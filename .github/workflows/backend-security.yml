@@ -26,6 +26,8 @@ jobs:
           cache: npm
           cache-dependency-path: starfetch-investment-backend/package-lock.json
       - run: npm ci --ignore-scripts
+      - name: Audit gate self-test (cross-platform npm resolution, allowlist rules; Windows cases are mocked)
+        run: npm run security:audit:selftest
       - name: Production dependency audit (allowlist gate)
         run: npm run security:audit
       - name: Full audit (informational; dev-only findings never ship)

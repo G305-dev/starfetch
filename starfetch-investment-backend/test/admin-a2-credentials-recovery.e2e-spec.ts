@@ -1,12 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 import { generateKeyPairSync, KeyObject, randomBytes, sign } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ADMIN_COOKIES } from '../src/modules/admin/admin.constants';
 import { AdminAuditService } from '../src/modules/admin/audit/admin-audit.service';
 import { StaffMfaService } from '../src/modules/admin/auth/services/staff-mfa.service';
 import { CREDENTIAL_REISSUE_LIMIT, issueProvisionedCredentials, reissueProvisionedCredentials } from '../src/modules/admin/cli/admin-cli.governance';
-import { claimCredentialFiles, closeAll, credentialFileDeliverer, discard, PlatformInfo } from '../src/modules/admin/cli/credential-delivery';
+import { claimCredentialFiles, closeAll, credentialFileDeliverer, currentPlatform, discard } from '../src/modules/admin/cli/credential-delivery';
 import { AdminCryptoService } from '../src/modules/admin/core/admin-crypto.service';
 import { base32Decode } from '../src/modules/admin/crypto/totp';
 import { sha256Hex } from '../src/modules/admin/crypto/tokens';
@@ -46,7 +47,8 @@ const NEW_PASSWORD = 'synthetic recovered passphrase 77';
 const OP = { operatorLabel: 'Synthetic Operator', issueReference: 'CHG-SYNTHETIC-A2-14' };
 const CTX = { operator: 'Synthetic Operator', approvalReference: 'SEC-SYNTHETIC-RA-1' };
 const COOLOFF = 3600;
-const scratch = process.env.SF_SCRATCH_DIR ?? '/home/user/.cache/scratch';
+/** Scratch root for the real-file delivery test: SF_SCRATCH_DIR when set, else the OS temp dir (Windows: %TEMP%). */
+const scratch = process.env.SF_SCRATCH_DIR?.trim() || tmpdir();
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
 
 type Live = Awaited<ReturnType<typeof loginStaff>>;
@@ -447,11 +449,13 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     expect(await issueFailures('FS_ENOSPC')).toBe(1);
 
     // Partial delivery with REAL files: the link file is written, the PIN write fails (short write) → both removed.
+    mkdirSync(scratch, { recursive: true });
     const dir = mkdtempSync(join(scratch, 'r07-'));
-    chmodSync(dir, 0o700);
+    // The REAL production platform checks: POSIX → 0700 directory + uid/mode checks; Windows → icacls per file.
+    if (process.platform !== 'win32') chmodSync(dir, 0o700);
     try {
-      const posix: PlatformInfo = { platform: 'linux', exec: () => '', uid: process.getuid!() };
-      const files = claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), posix);
+      const platform = currentPlatform();
+      const files = claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), platform);
       let writes = 0;
       const failSecond = ((fd: number, buf: Buffer, off: number, len: number) => {
         writes += 1;
@@ -472,16 +476,17 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
 
       // A pre-existing PIN file: nothing is claimed, the first file is removed again, the DB is untouched.
       writeFileSync(join(dir, 'pin.txt'), 'occupied', { mode: 0o600 });
-      expect(() => claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), posix)).toThrow(expect.objectContaining({ code: 'OUTPUT_FILE_EXISTS' }));
+      expect(() => claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), platform)).toThrow(expect.objectContaining({ code: 'OUTPUT_FILE_EXISTS' }));
       expect(existsSync(join(dir, 'link.txt'))).toBe(false);
-      expect(() => claimCredentialFiles(join(dir, 'same.txt'), join(dir, 'same.txt'), posix)).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
+      expect(() => claimCredentialFiles(join(dir, 'same.txt'), join(dir, 'same.txt'), platform)).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
       expect(existsSync(join(dir, 'same.txt'))).toBe(false);
       rmSync(join(dir, 'pin.txt'));
 
       // Retry: complete URL in the link file, PIN in the other; both owner-only.
-      const ok = claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), posix);
+      const ok = claimCredentialFiles(join(dir, 'link.txt'), join(dir, 'pin.txt'), platform);
       const issued = await issueProvisionedCredentials(cli, hasher, { email: mail, ...OP, now: t.clock.now() }, credentialFileDeliverer(ok, 'https://admin.starfetch.test/admin/invitation'));
       closeAll(ok);
+      if (process.platform !== 'win32') for (const f of ok) expect(statSync(f.path).mode & 0o777).toBe(0o600);
       const link = readFileSync(join(dir, 'link.txt'), 'utf8').trim();
       expect(link).toBe(`https://admin.starfetch.test/admin/invitation#invitation=${issued.invitation.invitationToken}`);
       expect(new URL(link).hash).toMatch(/^#invitation=[A-Za-z0-9_-]{43}$/);

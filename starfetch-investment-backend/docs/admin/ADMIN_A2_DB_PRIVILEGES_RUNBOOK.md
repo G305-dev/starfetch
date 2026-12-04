@@ -113,7 +113,11 @@ Found by running the full suite as the restricted role:
 ## 5. What the runtime role cannot do (governance)
 
 Enforced by column grants plus CHECKs and triggers; proven by the NEGATIVE script, G-15 and R-04:
-- **No fabricated approvals.** The app cannot write `authorityKeyId`, `authoritySignatureHash`, `makerAuthorityKeyId`,
+- **Limit (A2-WS, `ADMIN_A2_DB_TRUST_BOUNDARY.md`, test `admin-a2-db-trust-boundary.e2e-spec.ts`):** these controls check the
+  records the application writes. They do **not** independently verify MFA or that a second person acted. A holder of
+  the `starfetch_app` credentials can forge session and step-up rows, and with them a STAFF (maker-checker) or
+  SINGLE_AUTHORIZER decision that the triggers accept. Treat those credentials as equivalent to Super Admin approval power.
+- **No fabricated authority approvals.** The app cannot write `authorityKeyId`, `authoritySignatureHash`, `makerAuthorityKeyId`,
   `makerSignatureHash`; the decision CHECK requires them for `checkerKind = RECOVERY_AUTHORITY`. The CLI cannot write the
   maker/checker staff/session columns, so it cannot record a staff approval.
 - **No role assignment without an executed approval** (`staff_role_assignments_origin_guard`).
