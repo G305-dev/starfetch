@@ -25,6 +25,7 @@ import { addSeconds, utc } from '../core/admin-clock';
 import { advisoryXactLock, lockStaff, lockStaffSet } from '../core/staff-locks';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { GovernanceExecutor, PreconditionFailed } from './governance-executor';
+import { countIndependentRecoveryAuthorizers } from './independent-recovery';
 import { APPROVAL_ACTIONS, GOVERNANCE_ADVISORY_LOCK, GOVERNANCE_POLICY, IDENTITY_VERIFICATION_METHODS } from './governance.constants';
 import {
   AUTHORITY_STATEMENT_MAX_VALIDITY_SECONDS,
@@ -292,6 +293,14 @@ export async function approveWithAuthority(
       if (checkers > 0) {
         return { fail: err('INDEPENDENT_CHECKER_AVAILABLE', 'An independent staff checker is now available; cancel this request and use the standard recovery approval.', { eligibleCheckers: checkers }), commit: false };
       }
+      // A2-IR: nor while any Super Admin (the staff maker included) can authorize the recovery independently.
+      const authorizers = await countIndependentRecoveryAuthorizers(tx, deps.resolver, [target.id]);
+      if (authorizers > 0) {
+        return {
+          fail: err('INDEPENDENT_AUTHORIZATION_AVAILABLE', 'A Super Admin can now authorize this recovery independently; cancel this request and use the independent recovery authorization.', { independentAuthorizers: authorizers }),
+          commit: false,
+        };
+      }
 
       const approvedAt = now;
       await tx.adminApprovalRequest.update({
@@ -385,6 +394,9 @@ async function lockoutTarget(deps: EmergencyDeps, tx: Tx, input: RequestInput) {
   }
   const auth = await tx.staffRecoveryAuthorization.findUnique({ where: { id: input.recoveryRecordId } });
   if (!auth || auth.staffAccountId !== target.id || auth.status !== 'RESTRICTED_PENDING_SECURITY_REVIEW') throw err('INVALID_STATE', 'The recovery record is not awaiting review.');
+  // A2-IR: every eligible independent authorizer (countIndependentRecoveryAuthorizers) is also an eligible staff maker
+  // (same ACTIVE / unrestricted / active-factor filter, and staff.mfa.reset.request is required), so this refusal also
+  // covers "a Super Admin can authorize this recovery independently"; the approval step re-checks it explicitly.
   const makers = await eligibleStaff(deps, tx, RECOVERY_SPEC.maker, [target.id]);
   if (makers > 0) {
     throw err('STAFF_MAKER_AVAILABLE', 'A staff member can still request this recovery through the Approval Center; authority-made requests are only for a total lockout.', { eligibleMakers: makers });

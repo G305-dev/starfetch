@@ -385,7 +385,7 @@ describe('Admin A2 staff governance (G-01 … G-19)', () => {
     expect(await t.prisma.adminAuditEvent.count({ where: { action: 'STAFF_RECOVERY_COMPLETED' } })).toBe(1);
   });
 
-  it('G-12 recovery with no independent checker: 409 NO_ELIGIBLE_CHECKER (emergency path disabled by default)', async () => {
+  it('G-12 recovery with no independent checker: 409 NO_ELIGIBLE_CHECKER (emergency disabled; independent authorization reported AVAILABLE)', async () => {
     await approveRoleDefinitionForTest(t.prisma, 'SUPER_ADMIN', { now: t.clock.now() });
     const sa1 = await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
     const sa2 = await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
@@ -399,7 +399,8 @@ describe('Admin A2 staff governance (G-01 … G-19)', () => {
     const v = await version(sa2.staffId);
     const body = { recoveryAuthorizationId: authId, identityVerification: { method: 'IN_PERSON', reference: 'SEC-CASE-778' }, reason: 'Only two super admins exist.' };
     const r = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-review`, { ...l1, body, idempotencyKey: key(), ifMatch: `"${v}"` });
-    expect([r.status, r.body.error.code, r.body.error.context]).toEqual([409, 'NO_ELIGIBLE_CHECKER', { emergencyRecovery: 'DISABLED' }]);
+    // A2-IR (additive context): SA-1 itself qualifies as an independent recovery authorizer.
+    expect([r.status, r.body.error.code, r.body.error.context]).toEqual([409, 'NO_ELIGIBLE_CHECKER', { emergencyRecovery: 'DISABLED', independentAuthorization: 'AVAILABLE', independentAuthorizers: 1 }]);
   });
 
   // ── Reads ────────────────────────────────────────────────────────────────

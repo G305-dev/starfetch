@@ -32,7 +32,8 @@ import { AdminServiceAuthGuard } from '../core/service-auth.guard';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { ApprovalService, GovernanceCall } from './approval.service';
 import { GovernanceExecutor, isRoleKey } from './governance-executor';
-import { APPROVAL_ACTION_NAMES, APPROVAL_ACTIONS, APPROVAL_STATUSES, ApprovalAction, GOVERNANCE_STEP_UP } from './governance.constants';
+import { APPROVAL_ACTION_NAMES, APPROVAL_ACTIONS, APPROVAL_STATUSES, ApprovalAction, DECISION_MODES, GOVERNANCE_STEP_UP, INDEPENDENT_RECOVERY } from './governance.constants';
+import { independentAuthorizerGap } from './independent-recovery';
 import { SecurityMonitorService } from './security-monitor.service';
 import { page, StaffGovernanceService } from './staff-governance.service';
 
@@ -127,6 +128,18 @@ export class AdminGovernanceController {
       governance: this.config.governanceEnabled ? 'ENABLED' : 'UNAVAILABLE',
       emergencyRecovery: this.config.recoveryAuthority.state === 'enabled' ? 'ENABLED' : 'DISABLED',
       credentialDelivery: 'OPERATOR_CLI',
+      // A2-IR: whether THIS viewer may independently authorize the recovery of another restricted account.
+      independentRecoveryAuthorization: (() => {
+        const gap = independentAuthorizerGap(resolved);
+        return {
+          allowed: gap === null,
+          reason: gap,
+          decisionMode: INDEPENDENT_RECOVERY.decisionMode,
+          requiredRole: INDEPENDENT_RECOVERY.role,
+          requiredPermissions: [...INDEPENDENT_RECOVERY.permissions],
+          stepUpOperation: GOVERNANCE_STEP_UP.recoveryAuthorize,
+        };
+      })(),
       permissions: resolved.permissions.filter((p) => p.startsWith('staff.') || p.startsWith('approvals.') || p === 'security.monitor.read' || p === 'audit.read'),
       actions: Object.fromEntries(
         APPROVAL_ACTION_NAMES.map((a) => [a, { request: can(APPROVAL_ACTIONS[a].maker), decide: can(APPROVAL_ACTIONS[a].checker), makerPermission: APPROVAL_ACTIONS[a].maker, checkerPermission: APPROVAL_ACTIONS[a].checker }]),
@@ -163,6 +176,11 @@ export class AdminGovernanceController {
       if (!r) throw notFound('The approval request');
       if (r.makerStaffId === s.staffId || r.targetStaffId === s.staffId || !perms.includes(r.checkerPermission)) throw forbidden('You cannot decide this request.');
       resolveVersion = async (tx) => (await tx.adminApprovalRequest.findUnique({ where: { id: targetId }, select: { version: true } }))?.version ?? null;
+    } else if (operation === GOVERNANCE_STEP_UP.recoveryAuthorize) {
+      // A2-IR: bound to the restricted staff account (never your own); only an eligible independent authorizer.
+      if (targetType !== 'staff_account' || !/^[0-9a-f-]{36}$/i.test(targetId) || targetId === s.staffId) throw validationFailed('Step-up target is not valid for this operation.');
+      if (independentAuthorizerGap(await this.resolver.resolve(s.staffId)) !== null) throw forbidden('You cannot authorize a recovery.');
+      resolveVersion = async (tx) => (await tx.staffAccount.findUnique({ where: { id: targetId }, select: { version: true } }))?.version ?? null;
     } else {
       const action = operation.startsWith('governance.request.') ? (operation.slice('governance.request.'.length) as ApprovalAction) : null;
       if (!action || !APPROVAL_ACTIONS[action]) throw validationFailed('Unknown governance operation.');
@@ -288,6 +306,20 @@ export class AdminGovernanceController {
     return this.approvals.create(call(req), await this.staff.recoveryDraft(req.adminSession!.staffId, id, body(b)));
   }
 
+  /**
+   * A2-IR: independent recovery authorization by ONE eligible Super Admin (no checker). Executes immediately (200, not
+   * 202): the account's credentials are invalidated and a RECOVERY credential ticket is opened for the operator CLI.
+   * Needs Idempotency-Key, If-Match = the staff member's version and a step-up for governance.recovery.authorize.
+   */
+  @Post('staff/:staffId/recovery-authorization')
+  @HttpCode(HttpStatus.OK)
+  @AdminCsrf()
+  @RequirePermission('staff.mfa.reset.approve')
+  recoveryAuthorization(@Req() req: AdminRequest, @Param('staffId', new ParseUUIDPipe()) id: string, @Body() b: unknown) {
+    this.notSelf(req, id);
+    return this.approvals.authorizeRecovery(call(req), id, this.staff.recoveryAuthorizationInput(body(b)));
+  }
+
   @Post('staff/:staffId/roles/grant')
   @HttpCode(HttpStatus.ACCEPTED)
   @AdminCsrf()
@@ -351,11 +383,13 @@ export class AdminGovernanceController {
     const action = q1(q, 'action');
     const targetStaffId = q1(q, 'targetStaffId');
     const mine = q1(q, 'mine');
+    const decisionMode = q1(q, 'decisionMode');
     if (status && !(APPROVAL_STATUSES as readonly string[]).includes(status)) throw validationFailed('Unknown status filter.');
     if (action && !(APPROVAL_ACTION_NAMES as readonly string[]).includes(action)) throw validationFailed('Unknown action filter.');
     if (targetStaffId && !/^[0-9a-f-]{36}$/i.test(targetStaffId)) throw validationFailed('targetStaffId must be a UUID.');
     if (mine && mine !== 'made' && mine !== 'decided') throw validationFailed('mine must be made or decided.');
-    return this.approvals.list(req.adminSession!.staffId, { status, action, targetStaffId, mine, ...page({ page: q1(q, 'page'), pageSize: q1(q, 'pageSize') }) });
+    if (decisionMode && !(DECISION_MODES as readonly string[]).includes(decisionMode)) throw validationFailed('decisionMode must be MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.');
+    return this.approvals.list(req.adminSession!.staffId, { status, action, targetStaffId, mine, decisionMode, ...page({ page: q1(q, 'page'), pageSize: q1(q, 'pageSize') }) });
   }
 
   @Get('approvals/:id')

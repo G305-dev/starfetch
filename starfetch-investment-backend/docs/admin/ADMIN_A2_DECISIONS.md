@@ -34,6 +34,14 @@ is a **different** list (threats, not tasks), cross-referenced in the last colum
 | ER-3 | Key custody and rotation | David + holders |
 | ER-4 | Enable per event vs permanently | David |
 
+### 2a. Independent recovery authorization (A2-IR correction)
+
+| ID | Decision | Status / recommendation |
+|---|---|---|
+| IR-1 | One ACTIVE, unrestricted, MFA-enrolled Super Admin holding `staff.mfa.reset.request` **and** `staff.mfa.reset.approve` may authorize the recovery of **another** recovery-restricted, ACTIVE staff member alone (step-up, identity attestation, reason), recorded as `decisionMode: INDEPENDENT_AUTHORIZATION` with no checker. The person stays restricted until a new password and a new authenticator are set | Implemented as the correction; production flag `ADMIN_STAFF_GOVERNANCE_ENABLED` still gates it |
+| IR-2 | Scope: recovery completion only. Every other governance action (incl. MFA reset, role changes, suspension) keeps maker + independent checker; enforced in the database | Keep |
+| IR-3 | Emergency recovery (ER-1…ER-4) is no longer needed for the production case (SA-1 recovers SA-2). It stays implemented and DISABLED for E1-without-IR and E2 total lockout | Decide whether to keep ER-1…ER-4 on the roadmap or defer them |
+
 ## 3. Staff provisioning (executive + assistant): proposal, not yet approved
 
 Constraints applied: separate accounts; least privilege; approved role definitions only; no assumption that management

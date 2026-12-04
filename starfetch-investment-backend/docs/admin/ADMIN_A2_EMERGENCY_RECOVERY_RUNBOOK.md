@@ -8,11 +8,12 @@ recovery-code login**: a recovery code never creates a session on any path.
 
 | Situation | Path |
 |---|---|
-| Another unrestricted, MFA-enrolled staff member holds `staff.mfa.reset.approve` | **Standard recovery** in the Approval Center (maker + independent staff checker). The emergency path is refused (`422 INVALID_STATE` / `INDEPENDENT_CHECKER_AVAILABLE`) |
-| **E1** – exactly one accessible Super Admin remains (the production case: SA-1 unrestricted, SA-2 recovery-restricted) | SA-1 makes the request in the Admin portal (`emergency: true`); after the cool-off **one** recovery authority approves with an offline signature |
+| Another unrestricted, MFA-enrolled staff member holds `staff.mfa.reset.approve` (besides the maker) | **Standard recovery** in the Approval Center (maker + independent staff checker). The emergency path is refused (`422 INVALID_STATE` / `INDEPENDENT_CHECKER_AVAILABLE`) |
+| **IR – independent recovery authorization (A2-IR correction; the production case: SA-1 unrestricted, SA-2 recovery-restricted)**. An ACTIVE, unrestricted Super Admin with an authenticator holds **both** `staff.mfa.reset.request` and `staff.mfa.reset.approve` | SA-1 authorizes SA-2's recovery directly (§4.0). **No second approver, no recovery authority, no cool-off, no emergency flag**; works with emergency recovery DISABLED. The emergency path is refused (`422 INVALID_STATE {independentAuthorizers}` / `INDEPENDENT_AUTHORIZATION_AVAILABLE`) |
+| **E1** – one accessible staff member can still make the request, but nobody can check it **and** nobody qualifies for IR (e.g. the last unrestricted Super Admin's approved role definition lacks `staff.mfa.reset.approve`) | That staff member makes the request in the Admin portal (`emergency: true`); after the cool-off **one** recovery authority approves with an offline signature |
 | **E2** – total lockout: no staff member can make or check the request | Recovery authority **A** signs a REQUEST statement; after the cool-off a **different** authority **B** signs the APPROVE statement. Refused while any staff maker exists (`STAFF_MAKER_AVAILABLE`) |
 
-In every path, approval revokes **all** sessions, step-ups, authenticators, recovery codes, password resets and
+In every path, approval (or independent authorization) revokes **all** sessions, step-ups, authenticators, recovery codes, password resets and
 invitations of the target, removes the password (status INVITED), and opens a RECOVERY credential ticket. The person must
 set a **new password** and enrol a **new authenticator**; only then does the restriction clear
 (`STAFF_RECOVERY_COMPLETED`).
@@ -73,7 +74,25 @@ receive the same variables (`ADMIN_A2_PRODUCTION_CONFIG.md`).
 
 ## 4. Procedures
 
-### 4.1 E1 – last accessible Super Admin (production case)
+### 4.0 IR – independent recovery authorization (standard when one Super Admin remains; no emergency configuration)
+
+| # | Who | Action | Expected |
+|---|---|---|---|
+| 1 | Security lead + SA-1 | Verify SA-2's identity out of band (video call / in person / call-back to the registered number / line-manager attestation); open case `SEC-…`. SA-1 must personally confirm the result | case reference |
+| 2 | SA-1 | Admin portal → Staff → SA-2 → **Authorize recovery** (shown only when `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION` is AVAILABLE): identity method + case reference, reason (8–2000), tick "I independently verified this person's identity"; step-up with TOTP | `200`, `decisionMode: INDEPENDENT_AUTHORIZATION`, `checker: null`; audits `STAFF_RECOVERY_INDEPENDENTLY_AUTHORIZED`, `STAFF_RECOVERY_APPROVED`; SA-2 INVITED, no password, 0 factors/sessions/codes/step-up grants, RECOVERY ticket OPEN, restriction still set |
+| 3 | Operator | `staff-credentials-issue` (Linux: 700 directory; Windows: `ADMIN_A2_CREDENTIAL_DELIVERY_WINDOWS.md`); deliver link and PIN by two channels. A delivery failure leaves the ticket OPEN; re-run | `STAFF_CREDENTIALS_ISSUED` |
+| 4 | SA-2 | Opens the link, sets a **new** password (a previous one is refused), enrols a **new** authenticator | `STAFF_RECOVERY_COMPLETED`; restriction cleared; ACTIVE |
+
+Guarantees (API **and** database triggers; a direct write cannot bypass them): the authorizer is never the person being
+recovered; the authorizer is ACTIVE, unrestricted, has an active authenticator, holds SUPER_ADMIN and both permissions,
+acts from a live session that was not opened with a recovery code, and consumed a fresh single-use step-up bound to the
+target, its version and the exact body; the target is ACTIVE, recovery-restricted, at the stated version and its record
+is `RESTRICTED_PENDING_SECURITY_REVIEW`; one authorization per record (a replay is `409 RECOVERY_ALREADY_AUTHORIZED`); the
+single-authorizer shape is accepted only for `STAFF_RECOVERY_COMPLETE` and backs only a RECOVERY credential ticket. Every
+other governance action still needs maker + independent checker. A **suspended** restricted account cannot use IR
+(`422 INVALID_STATE {alternative: MAKER_CHECKER}`): reinstate it or use the two-person request.
+
+### 4.1 E1 – one staff maker, no checker, no independent authorizer
 
 | # | Who | Action | Expected |
 |---|---|---|---|
@@ -154,12 +173,14 @@ Do not edit the statement (even a line ending): any change gives `SIGNATURE_INVA
 | `STATEMENT_INVALID` / `STATEMENT_MISMATCH` / `STATEMENT_EXPIRED` | Malformed / does not match the request, target, versions or flags / prepare a new one |
 | `IDENTITY_NOT_CONFIRMED` | `--identity-verified-by-authority` missing |
 | `INDEPENDENT_CHECKER_AVAILABLE` | A staff checker now exists; cancel and use the standard path |
-| `STAFF_MAKER_AVAILABLE` | E2 refused: a staff member can still make the request (use E1) |
+| `INDEPENDENT_AUTHORIZATION_AVAILABLE` | A2-IR: a Super Admin (the E1 maker included) can now authorize the recovery independently; cancel the emergency request and use §4.0 |
+| `STAFF_MAKER_AVAILABLE` | E2 refused: a staff member can still make the request (use E1, or §4.0 if that staff member qualifies as an independent authorizer) |
 | `APPROVAL_ALREADY_PENDING` / `APPROVAL_NOT_PENDING` | A request exists / it is no longer pending |
 | `NOT_FOUND` | No emergency request with that id |
 
-API refusals: `422 INVALID_STATE` (emergency while a checker exists), `409 NO_ELIGIBLE_CHECKER` with
-`context.emergencyRecovery` (standard request without a checker), `503 FEATURE_UNAVAILABLE` (disabled).
+API refusals: `422 INVALID_STATE` (emergency while a checker or an independent authorizer exists), `409 NO_ELIGIBLE_CHECKER` with
+`context.emergencyRecovery`, `context.independentAuthorization`, `context.independentAuthorizers` (standard request without
+a checker), `503 FEATURE_UNAVAILABLE` (disabled). IR errors: see `EMMANUEL_ADMIN_A2_FRONTEND_HANDOFF.md` §6.2.
 
 ## 7. After a recovery
 

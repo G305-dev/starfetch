@@ -1,16 +1,12 @@
 import { PrismaClient } from '@prisma/client';
-import { generateKeyPairSync, KeyObject, randomBytes, sign } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ADMIN_COOKIES } from '../src/modules/admin/admin.constants';
-import { AdminAuditService } from '../src/modules/admin/audit/admin-audit.service';
 import { issueProvisionedCredentials } from '../src/modules/admin/cli/admin-cli.governance';
 import { verifyAuditChain } from '../src/modules/admin/cli/admin-cli.operations';
 import { AdminCryptoService } from '../src/modules/admin/core/admin-crypto.service';
 import { base32Decode } from '../src/modules/admin/crypto/totp';
 import { sha256Hex } from '../src/modules/admin/crypto/tokens';
-import { approveWithAuthority, EmergencyDeps, prepareApprovalStatement } from '../src/modules/admin/governance/emergency-recovery';
-import { parseRecoveryAuthorityConfig } from '../src/modules/admin/governance/recovery-authority';
-import { PermissionResolver } from '../src/modules/admin/rbac/permission.resolver';
 import { AdminTestApp, createAdminTestApp, loginStaff, makeAdminEnv, SeededStaff, setCookies, SignedAdminClient, totpNow } from './utils/admin-test-kit';
 
 /**
@@ -22,9 +18,10 @@ import { AdminTestApp, createAdminTestApp, loginStaff, makeAdminEnv, SeededStaff
  * Proves, on migrated A1 data (two bootstrap Super Admins, SA-2 recovery-restricted by a recovery-code login):
  *   U-01 A1 credentials and the A1 session of the unrestricted Super Admin keep working after the upgrade;
  *   U-02 the restriction survives the upgrade (SA-2 cannot sign in; no staff path can lift it);
- *   U-03 the restricted Super Admin is recovered through the EMERGENCY flow (E1): staff request → mandatory cool-off →
- *        one offline recovery authority signs the exact request → old credentials revoked → audited credential
- *        issuance → NEW password + NEW authenticator; old password, A1 recovery codes and TOTP are dead;
+ *   U-03 (A2-IR correction) the restricted Super Admin is recovered by the unrestricted one through the INDEPENDENT
+ *        RECOVERY AUTHORIZATION — with emergency recovery DISABLED (the production plan): step-up bound to SA-2 →
+ *        executed at once (no checker, decisionMode INDEPENDENT_AUTHORIZATION) → old credentials revoked → audited
+ *        credential issuance → NEW password + NEW authenticator; old password, A1 recovery codes and TOTP are dead;
  *   U-04 the audit chain, including every A1 event, is intact afterwards.
  * With ADMIN_TEST_APP_DATABASE_URL / ADMIN_TEST_CLI_DATABASE_URL set, the app and the CLI steps run as the restricted
  * runtime roles.
@@ -35,19 +32,12 @@ const describeRehearsal = STATE_FILE ? describe : describe.skip;
 const API = '/api/v1/admin';
 const A = `${API}/auth`;
 const NEW_PASSWORD = 'synthetic recovered passphrase after upgrade 91';
-const COOLOFF = 3600;
-type Authority = { keyId: string; holder: string; spki: string; privateKey: KeyObject };
-function authority(keyId: string, holder: string): Authority {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  return { keyId, holder, spki: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), privateKey };
-}
-const RA_A = authority('ra-rehearsal-a', 'Synthetic Board Chair');
-const RA_B = authority('ra-rehearsal-b', 'Synthetic External Counsel');
-const AUTHORITY_ENV = {
+const OP_AUTHORIZE = 'governance.recovery.authorize';
+// The production plan: governance enabled, emergency recovery NOT configured (A2-IR makes it unnecessary here).
+const GOVERNANCE_ENV = {
   ADMIN_STAFF_GOVERNANCE_ENABLED: 'approved-v1',
-  ADMIN_EMERGENCY_RECOVERY_ENABLED: 'approved-v1',
-  ADMIN_RECOVERY_AUTHORITY_KEYS_JSON: JSON.stringify([RA_A, RA_B].map((k) => ({ keyId: k.keyId, holder: k.holder, publicKeySpki: k.spki }))),
-  ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS: String(COOLOFF),
+  ADMIN_EMERGENCY_RECOVERY_ENABLED: undefined,
+  ADMIN_RECOVERY_AUTHORITY_KEYS_JSON: undefined,
 };
 
 interface RehearsalState {
@@ -75,7 +65,7 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
       mfaKey: Buffer.from(st.adminEnv.mfaKey, 'base64'),
       env: { ...fresh.env, ...st.adminEnv.env, ADMIN_BFF_HMAC_KEYS_JSON: fresh.env.ADMIN_BFF_HMAC_KEYS_JSON },
     };
-    t = await createAdminTestApp(adminEnv, AUTHORITY_ENV);
+    t = await createAdminTestApp(adminEnv, GOVERNANCE_ENV);
     c = new SignedAdminClient(t);
     // Continue the A1 timeline (kept behind real time, so DB now() is past every cool-off boundary).
     t.clock.set(st.clockAtEndMs + 5_000);
@@ -89,13 +79,6 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
     await t?.app.close();
   });
 
-  const deps = (): EmergencyDeps => ({
-    db: cli,
-    authority: parseRecoveryAuthorityConfig(AUTHORITY_ENV as unknown as NodeJS.ProcessEnv),
-    audit: new AdminAuditService(cli as never),
-    resolver: new PermissionResolver(cli as never, t.clock),
-    now: () => t.clock.now(),
-  });
 
   let l1: Awaited<ReturnType<typeof loginStaff>>;
   let a1EventCount = 0;
@@ -109,7 +92,7 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
     l1 = await loginStaff(t, c, sa1);
     expect(l1.body.data.roles).toEqual(['SUPER_ADMIN']);
     const caps = await c.send('GET', `${API}/governance/capabilities`, { session: l1.session });
-    expect(caps.body.data).toMatchObject({ governance: 'ENABLED', emergencyRecovery: 'ENABLED' });
+    expect(caps.body.data).toMatchObject({ governance: 'ENABLED', emergencyRecovery: 'DISABLED', independentRecoveryAuthorization: { allowed: true, reason: null } });
   });
 
   it('U-02 the recovery restriction survives the upgrade and no staff path lifts it', async () => {
@@ -132,13 +115,23 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
     const v = (await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } })).version;
     const token = await stepUp(body, v);
     const r = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-review`, { ...l1, body, stepUp: token, idempotencyKey: key(), ifMatch: `"${v}"` });
-    expect([r.status, r.body.error?.code, r.body.error?.context?.emergencyRecovery]).toEqual([409, 'NO_ELIGIBLE_CHECKER', 'AVAILABLE']);
+    expect([r.status, r.body.error?.code]).toEqual([409, 'NO_ELIGIBLE_CHECKER']);
+    // …but SA-1 qualifies as an independent authorizer (the migrated APPROVED SUPER_ADMIN definition), so the emergency
+    // path is neither configured nor needed.
+    expect(r.body.error?.context).toMatchObject({ emergencyRecovery: 'DISABLED', independentAuthorization: 'AVAILABLE', independentAuthorizers: 1 });
+    const em = { ...body, emergency: true };
+    const r2 = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-review`, { ...l1, body: em, stepUp: await stepUp(em, v), idempotencyKey: key(), ifMatch: `"${v}"` });
+    expect([r2.status, r2.body.error?.code]).toEqual([503, 'FEATURE_UNAVAILABLE']);
+    const rec2 = await c.send('GET', `${API}/staff/${sa2.staffId}`, { session: l1.session }).expect(200);
+    expect(rec2.body.data.availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION).toMatchObject({ state: 'AVAILABLE', decisionMode: 'INDEPENDENT_AUTHORIZATION' });
+    // SA-2 cannot be its own authorizer (it cannot even sign in), and nothing changed.
+    expect((await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } })).version).toBe(v);
   });
 
-  async function stepUp(body: unknown, targetVersion: number) {
+  async function stepUp(body: unknown, targetVersion: number, operation = 'governance.request.STAFF_RECOVERY_COMPLETE') {
     const s = await c.send('POST', `${API}/governance/step-up`, {
       ...l1,
-      body: { operation: 'governance.request.STAFF_RECOVERY_COMPLETE', targetType: 'staff_account', targetId: sa2.staffId, targetVersion, payloadHash: sha256Hex(JSON.stringify(body)) },
+      body: { operation, targetType: 'staff_account', targetId: sa2.staffId, targetVersion, payloadHash: sha256Hex(JSON.stringify(body)) },
     });
     expect([s.status, s.body.error?.code]).toEqual([200, undefined]);
     t.clock.nextTotpStep();
@@ -146,27 +139,20 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
     return v.body.data.stepUpToken as string;
   }
 
-  it('U-03 the restricted Super Admin recovers through the emergency flow with a NEW password and a NEW authenticator', async () => {
-    const body = { recoveryAuthorizationId: st.sa2.authorizationId, identityVerification: { method: 'VIDEO_CALL', reference: 'SEC-CASE-UPGRADE-1' }, reason: 'Restricted Super Admin recovery after the A2 upgrade.', emergency: true };
+  it('U-03 the unrestricted Super Admin independently authorizes the recovery (emergency disabled); NEW password and NEW authenticator', async () => {
+    const body = {
+      recoveryAuthorizationId: st.sa2.authorizationId,
+      identityVerification: { method: 'VIDEO_CALL', reference: 'SEC-CASE-UPGRADE-1' },
+      identityVerified: true,
+      reason: 'Restricted Super Admin recovery after the A2 upgrade (independent authorization).',
+    };
     const v = (await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } })).version;
-    const token = await stepUp(body, v);
-    const r = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-review`, { ...l1, body, stepUp: token, idempotencyKey: key(), ifMatch: `"${v}"` });
-    expect([r.status, r.body.error?.code]).toEqual([202, undefined]);
-    expect(r.body.data).toMatchObject({ emergency: true, status: 'PENDING', viewer: { canApprove: false } });
-    const id = r.body.data.id as string;
-
-    await expect(prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId })).rejects.toMatchObject({ code: 'COOLOFF_ACTIVE' });
-    t.clock.advance(COOLOFF + 1);
-    const { statement } = await prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId, validHours: 2 });
-    const signature = sign(null, Buffer.from(statement, 'utf8'), RA_A.privateKey).toString('base64');
-    await approveWithAuthority(deps(), {
-      operator: 'Synthetic Operator',
-      approvalReference: 'SEC-SYNTHETIC-UPGRADE-RA-1',
-      statement,
-      signature,
-      reason: 'Identity verified by the board chair on a video call (rehearsal).',
-      identityVerifiedByAuthority: true,
-    });
+    const token = await stepUp(body, v, OP_AUTHORIZE);
+    const r = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-authorization`, { ...l1, body, stepUp: token, idempotencyKey: key(), ifMatch: `"${v}"` });
+    expect([r.status, r.body.error?.code]).toEqual([200, undefined]);
+    expect(r.body.data).toMatchObject({ status: 'APPROVED', emergency: false, decisionMode: 'INDEPENDENT_AUTHORIZATION', authorization: 'INDEPENDENT', checker: null, authorizer: { staffId: sa1.staffId } });
+    const row = await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id: r.body.data.id as string } });
+    expect([row.checkerKind, row.checkerStaffId, row.makerStaffId]).toEqual(['SINGLE_AUTHORIZER', null, sa1.staffId]);
     const mid = await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } });
     expect([mid.status, mid.passwordHash]).toEqual(['INVITED', null]);
     expect(await t.prisma.staffMfaFactor.count({ where: { staffAccountId: sa2.staffId, status: 'ACTIVE' } })).toBe(0);
@@ -219,6 +205,8 @@ describeRehearsal('A1→A2 upgrade rehearsal on migrated A1 data (U-01 … U-04)
     expect(await verifyAuditChain(cli as never)).toBeNull();
     const trail = await t.prisma.adminAuditEvent.findMany({ where: { sequence: { gt: BigInt(a1EventCount) } }, orderBy: { sequence: 'asc' }, select: { action: true } });
     const actions = trail.map((x) => x.action);
-    for (const a of ['STAFF_RECOVERY_EMERGENCY_REQUESTED', 'STAFF_RECOVERY_AUTHORITY_APPROVED', 'STAFF_CREDENTIALS_ISSUED', 'STAFF_RECOVERY_COMPLETED']) expect(actions).toContain(a);
+    for (const a of ['STAFF_RECOVERY_INDEPENDENTLY_AUTHORIZED', 'STAFF_RECOVERY_APPROVED', 'STAFF_CREDENTIALS_ISSUED', 'STAFF_RECOVERY_COMPLETED']) expect(actions).toContain(a);
+    expect(actions).not.toContain('STAFF_RECOVERY_EMERGENCY_REQUESTED');
+    expect(actions).not.toContain('STAFF_RECOVERY_AUTHORITY_APPROVED');
   });
 });

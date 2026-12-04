@@ -198,4 +198,15 @@ export class StaffStepUpService {
     });
     if (r.count !== 1) throw stepUpInvalid();
   }
+
+  /**
+   * A2-IR: `consume` plus the id of the grant that was consumed, for operations whose database guard re-verifies the
+   * grant (independent recovery authorization). Same exact-binding and single-use rules.
+   */
+  async consumeGrant(tx: Tx, ctx: AdminSessionContext, presented: string | undefined, binding: StepUpBinding): Promise<string> {
+    await this.consume(tx, ctx, presented, binding);
+    const g = await tx.staffStepUpGrant.findUnique({ where: { tokenHash: sha256Hex(presented!) }, select: { id: true } });
+    if (!g) throw stepUpInvalid();
+    return g.id;
+  }
 }

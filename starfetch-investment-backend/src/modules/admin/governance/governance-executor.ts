@@ -38,6 +38,8 @@ export interface ApprovalRow {
   payload: Prisma.JsonValue;
   makerStaffId: string | null;
   emergency: boolean;
+  /** A2-IR: 'SINGLE_AUTHORIZER' for an independent recovery authorization (optional for older callers). */
+  checkerKind?: string | null;
 }
 
 /** A precondition failure: an HTTP error at request time, a STALE request at decision time. */
@@ -434,13 +436,20 @@ export class GovernanceExecutor {
     await this.effect(tx, actor, 'STAFF_RECOVERY_APPROVED', staffId, req.id, {
       recoveryRecord: authId,
       emergency: req.emergency,
+      decisionMode: req.checkerKind === 'SINGLE_AUTHORIZER' ? 'INDEPENDENT_AUTHORIZATION' : 'MAKER_CHECKER',
       sessionsRevoked: sessions,
       factorsRevoked: factors,
       backupCredentialsInvalidated: codes,
       ticketId,
       identityMethod: obj(payload.identityVerification as Prisma.JsonValue).method ?? null,
     });
-    return { status: 'INVITED', recoveryStatus: 'RECOVERY_APPROVED_REENROLMENT_PENDING', ticketId, credentialDelivery: 'OPERATOR_CLI' };
+    return {
+      status: 'INVITED',
+      recoveryStatus: 'RECOVERY_APPROVED_REENROLMENT_PENDING',
+      ticketId,
+      credentialDelivery: 'OPERATOR_CLI',
+      decisionMode: req.checkerKind === 'SINGLE_AUTHORIZER' ? 'INDEPENDENT_AUTHORIZATION' : 'MAKER_CHECKER',
+    };
   }
 
   // ── Building blocks ──────────────────────────────────────────────────────

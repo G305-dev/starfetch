@@ -180,10 +180,29 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     return { sa1, sa2, l1, l2old, authId };
   }
 
+  /**
+   * A2-IR: since the independent recovery authorization, the production state above is resolved by sa1 alone (see
+   * admin-a2-independent-recovery.e2e-spec.ts). The staff-made emergency request (E1) remains only for a configuration
+   * in which NO ONE can authorize or check a recovery — here: the approved Super Admin definition lacks
+   * staff.mfa.reset.approve, so sa1 can request but neither approve nor authorize independently.
+   */
+  async function lockoutState() {
+    const baseline = await t.prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey: 'SUPER_ADMIN', status: 'UNAPPROVED_BASELINE' }, orderBy: { version: 'asc' } });
+    await approveRoleDefinitionForTest(t.prisma, 'SUPER_ADMIN', { now: t.clock.now(), permissions: baseline.permissions.filter((p) => p !== 'staff.mfa.reset.approve') });
+    const sa1 = await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
+    const sa2 = await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
+    const l2old = await loginStaff(t, c, sa2);
+    const authId = await restrictViaRecoveryCode(sa2);
+    const l1 = await loginStaff(t, c, sa1);
+    return { sa1, sa2, l1, l2old, authId };
+  }
+  /** Restores the full approved Super Admin definition (sa1 becomes an eligible independent authorizer). */
+  const restoreFullSuperAdmin = () => approveRoleDefinitionForTest(t.prisma, 'SUPER_ADMIN', { now: t.clock.now() });
+
   // ── E1 ──────────────────────────────────────────────────────────────────────
 
-  it('R-01 E1: the last unrestricted Super Admin requests; staff cannot approve; cool-off; one authority signs; old credentials die; NEW password + NEW MFA restore the account', async () => {
-    const { sa1, sa2, l1, l2old, authId } = await productionState();
+  it('R-01 E1 (nobody can authorize or check): the only unrestricted Super Admin requests; staff cannot approve; cool-off; one authority signs; old credentials die; NEW password + NEW MFA restore the account', async () => {
+    const { sa1, sa2, l1, l2old, authId } = await lockoutState();
     const r = await emergencyRequest(l1, sa1, sa2, authId);
     expect([r.status, r.body.error?.code]).toEqual([202, undefined]);
     expect(r.body.data).toMatchObject({ emergency: true, status: 'PENDING', viewer: { canApprove: false, blockedReason: 'SELF_APPROVAL' } });
@@ -243,7 +262,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
   });
 
   it('R-02 E1 negatives: invalid/forged/tampered signatures, unknown key, identity not confirmed, expired statement, stale target — all refused, audited, nothing changed', async () => {
-    const { sa1, sa2, l1, authId } = await productionState();
+    const { sa1, sa2, l1, authId } = await lockoutState();
     const id = (await emergencyRequest(l1, sa1, sa2, authId)).body.data.id as string;
     t.clock.advance(COOLOFF + 1);
     const { statement } = await prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId, validHours: 1 });
@@ -286,13 +305,20 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     expect([target.status, target.recoveryReviewAuthorizationId]).toEqual(['ACTIVE', authId]);
   });
 
-  it('R-03 emergency path refused while an independent staff checker exists (API and CLI) and when disabled/misconfigured', async () => {
-    const { sa1, sa2, l1, authId } = await productionState();
+  it('R-03 emergency path refused while an independent authorizer or staff checker exists (API and CLI) and when disabled/misconfigured', async () => {
+    const { sa1, sa2, l1, authId } = await lockoutState();
     const id = (await emergencyRequest(l1, sa1, sa2, authId)).body.data.id as string;
-    // A third, unrestricted Super Admin appears after the request: the emergency path is no longer legitimate.
-    await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
     t.clock.advance(COOLOFF + 1);
     const { statement } = await prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId });
+    // A2-IR: the full Super Admin definition is approved after the request: sa1 can now authorize independently.
+    await restoreFullSuperAdmin();
+    await expect(
+      approveWithAuthority(deps(), { ...CTX, statement, signature: signWith(RA_A, statement), reason: 'Identity verified by the board chair.', identityVerifiedByAuthority: true }),
+    ).rejects.toMatchObject({ code: 'INDEPENDENT_AUTHORIZATION_AVAILABLE' });
+    expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
+    expect(await denied('INDEPENDENT_AUTHORIZATION_AVAILABLE')).toBe(1);
+    // A third, unrestricted Super Admin appears: an independent staff checker exists as well.
+    await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
     await expect(
       approveWithAuthority(deps(), { ...CTX, statement, signature: signWith(RA_A, statement), reason: 'Identity verified by the board chair.', identityVerifiedByAuthority: true }),
     ).rejects.toMatchObject({ code: 'INDEPENDENT_CHECKER_AVAILABLE' });
@@ -309,7 +335,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
   });
 
   it('R-04 database guard: the cool-off, the decision shape and the signature uniqueness hold even for a direct UPDATE', async () => {
-    const { sa1, sa2, l1, authId } = await productionState();
+    const { sa1, sa2, l1, authId } = await lockoutState();
     const id = (await emergencyRequest(l1, sa1, sa2, authId)).body.data.id as string;
     const req = await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } });
     // Approved "before" the cool-off ended (decidedAt < authorityNotBefore): refused by the trigger.
@@ -518,7 +544,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
   });
 
   it('R-10 reissue revokes any session the person already opened with the earlier credentials (recovery purpose, password set, PIN lost)', async () => {
-    const { sa1, sa2, l1, authId } = await productionState();
+    const { sa1, sa2, l1, authId } = await lockoutState();
     const id = (await emergencyRequest(l1, sa1, sa2, authId)).body.data.id as string;
     t.clock.advance(COOLOFF + 1);
     const { statement } = await prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId });
@@ -536,15 +562,20 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     expect((await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } })).recoveryReviewRequiredAt).toBeNull();
   });
 
-  it('R-12 API: emergency request refused (422 INVALID_STATE) while an independent staff checker exists; standard request without a checker gets 409 NO_ELIGIBLE_CHECKER pointing to the emergency path', async () => {
+  it('R-12 API: emergency request refused (422 INVALID_STATE) while an independent authorizer or staff checker exists; standard request without a checker gets 409 NO_ELIGIBLE_CHECKER pointing to the independent authorization', async () => {
     const { sa1, sa2, l1, authId } = await productionState();
-    // No independent checker: the STANDARD path is refused and the response says the emergency path is available.
+    // No independent checker: the STANDARD path is refused; the response points to the independent authorization
+    // (sa1 is eligible) and still reports whether the emergency path is configured.
     const std = await emergencyRequest(l1, sa1, sa2, authId, false);
     expect([std.status, std.body.error?.code]).toEqual([409, 'NO_ELIGIBLE_CHECKER']);
-    expect(std.body.error?.context).toMatchObject({ emergencyRecovery: 'AVAILABLE' });
-    // A third unrestricted Super Admin with an active authenticator exists: the EMERGENCY path is refused up front.
-    await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
+    expect(std.body.error?.context).toMatchObject({ emergencyRecovery: 'AVAILABLE', independentAuthorization: 'AVAILABLE', independentAuthorizers: 1 });
+    // A2-IR: sa1 can authorize independently, so the EMERGENCY path is refused up front.
     const before = await t.prisma.adminApprovalRequest.count();
+    const ia = await emergencyRequest(l1, sa1, sa2, authId, true);
+    expect([ia.status, ia.body.error?.code]).toEqual([422, 'INVALID_STATE']);
+    expect(ia.body.error?.context).toMatchObject({ independentAuthorizers: 1 });
+    // A third unrestricted Super Admin with an active authenticator exists: refused (independent checker) as before.
+    await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
     const em = await emergencyRequest(l1, sa1, sa2, authId, true);
     expect([em.status, em.body.error?.code]).toEqual([422, 'INVALID_STATE']);
     expect(em.body.error?.context).toMatchObject({ eligibleCheckers: 1 });

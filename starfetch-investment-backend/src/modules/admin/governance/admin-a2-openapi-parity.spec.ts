@@ -6,7 +6,7 @@ import { ADMIN_CREDENTIAL, ADMIN_CSRF, ADMIN_PERMISSION, ADMIN_PRE_SESSION, ADMI
 import { AdminGovernanceController } from './admin-governance.controller';
 
 /**
- * docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml must describe exactly the implemented governance routes: same 29
+ * docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml must describe exactly the implemented governance routes: same 30
  * operations, same methods, and the same required permission per operation (x-starfetch-permission). Nothing invented.
  */
 type Op = { key: string; permission: string };
@@ -50,9 +50,9 @@ function documentedOperations(): Op[] {
 }
 
 describe('Admin A2 governance OpenAPI ↔ controller parity', () => {
-  it('documents exactly the 29 implemented operations with their required permission', () => {
+  it('documents exactly the 30 implemented operations with their required permission', () => {
     const impl = implementedOperations();
-    expect(impl).toHaveLength(29);
+    expect(impl).toHaveLength(30);
     expect(documentedOperations()).toEqual(impl);
   });
 });
@@ -63,7 +63,7 @@ describe('R1 — every governance route is explicitly classified', () => {
     .map((name) => [name, proto[name]] as const)
     .filter(([n, h]) => n !== 'constructor' && typeof h === 'function' && Reflect.getMetadata(PATH_METADATA, h as object) !== undefined);
 
-  it('finds all 29 route handlers', () => expect(handlers).toHaveLength(29));
+  it('finds all 30 route handlers', () => expect(handlers).toHaveLength(30));
 
   it.each(handlers.map(([n, h]) => [n, h] as const))('%s', (_name, h) => {
     const fn = h as object;

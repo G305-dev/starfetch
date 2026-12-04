@@ -2,7 +2,8 @@
 
 This runbook covers `staff-credentials-issue` and `staff-credentials-reissue` (decisions A2-04 and A2-14). The operator
 runs it on a Windows workstation after an independent approval has opened a credential ticket (invitation, MFA reset or
-recovery). Linux/macOS operators: same steps; the CLI requires a `chmod 700` directory you own and creates `0600` files.
+recovery) — or, for a recovery only, after an eligible Super Admin's **independent recovery authorization** (A2-IR,
+`ADMIN_A2_EMERGENCY_RECOVERY_RUNBOOK.md` §4.0). The commands are identical for both: the ticket purpose is RECOVERY. Linux/macOS operators: same steps; the CLI requires a `chmod 700` directory you own and creates `0600` files.
 
 **Why Windows needs its own procedure:**
 - On Windows, Node's file `mode` (`0600`) only toggles the read-only attribute. It is **not** an access-control list.
@@ -61,8 +62,9 @@ shared screen. Close the PowerShell window when finished (the variables die with
 
 ## 4. Issue credentials
 
-Precondition: the request was approved in the Approval Center by a second person (or by a recovery authority) and the
-ticket shows "awaiting credential issuance".
+Precondition: the request was approved in the Approval Center by a second person (or by a recovery authority), or a
+recovery was independently authorized by an eligible Super Admin (approval view `decisionMode: INDEPENDENT_AUTHORIZATION`),
+and the ticket shows "awaiting credential issuance".
 
 ```powershell
 Set-Location C:\src\starfetch\starfetch-investment-backend   # npm ci + npm run build done beforehand

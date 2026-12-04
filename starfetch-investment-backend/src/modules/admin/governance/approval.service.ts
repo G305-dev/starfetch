@@ -17,9 +17,12 @@ import {
   ApprovalAction,
   ApprovalStatus,
   GOVERNANCE_ADVISORY_LOCK,
+  DecisionMode,
   GOVERNANCE_POLICY,
   GOVERNANCE_STEP_UP,
+  INDEPENDENT_RECOVERY,
 } from './governance.constants';
+import { independentAuthorizerGap } from './independent-recovery';
 
 type Tx = Prisma.TransactionClient;
 type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
@@ -229,6 +232,204 @@ export class ApprovalService {
     return this.view(result!, call.session.staffId);
   }
 
+  // ── Independent recovery authorization (A2-IR) ──────────────────────────────
+
+  /**
+   * One eligible Super Admin authorizes the recovery of ANOTHER recovery-restricted account and the existing recovery
+   * effects run immediately, in the same transaction: every credential, session, challenge, grant, reset token and
+   * backup credential is invalidated, the account returns to INVITED, and a RECOVERY credential ticket is opened for
+   * the operator CLI. The restriction stays until the person has set a NEW password and enrolled a NEW authenticator.
+   *
+   * Recorded as an APPROVED STAFF_RECOVERY_COMPLETE request with checkerKind SINGLE_AUTHORIZER and NO checker
+   * (decisionMode INDEPENDENT_AUTHORIZATION) — never as a two-person approval. Requires: Idempotency-Key, If-Match =
+   * the target's version, and a fresh step-up (governance.recovery.authorize, staff_account, target id, target version,
+   * body digest) consumed here. The database re-verifies authorizer, session, grant and target when the row is
+   * approved (admin_approval_requests_guard).
+   */
+  async authorizeRecovery(
+    call: GovernanceCall,
+    targetStaffId: string,
+    input: { recoveryAuthorizationId: string; identityVerification: { method: string; reference: string }; reason: string },
+  ): Promise<Record<string, unknown>> {
+    const key = call.idempotencyKey;
+    if (!key || !IDEMPOTENCY_RE.test(key)) {
+      throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.IDEMPOTENCY_KEY_REQUIRED, 'An Idempotency-Key header (16–64 characters, A–Z a–z 0–9 _ -) is required.');
+    }
+    const replay = await this.findAuthorizationReplay(call.session.staffId, key, call.contentSha256);
+    if (replay) return replay;
+    const ifMatch = parseIfMatch(call.ifMatch);
+    if (ifMatch === null) throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the staff member\'s current version is required.');
+
+    const spec = APPROVAL_ACTIONS[INDEPENDENT_RECOVERY.action];
+    const now = this.clock.now();
+    let denial: string | null = null;
+    let result: RequestRow;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+        const locked = await lockStaffSet(tx, [call.session.staffId, targetStaffId]);
+        const actor = locked.find((s) => s.id === call.session.staffId);
+        const target = locked.find((s) => s.id === targetStaffId) ?? null;
+
+        // The authorizer: ACTIVE, unrestricted, Super Admin with both recovery permissions, an active authenticator.
+        if (!actor || actor.status !== 'ACTIVE' || actor.recoveryReviewRequiredAt !== null) {
+          denial = 'AUTHORIZER_NOT_ACTIVE';
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.RECOVERY_AUTHORIZER_INELIGIBLE, 'Your account cannot authorize a recovery.', { reason: denial });
+        }
+        const gap = independentAuthorizerGap(await this.resolver.resolve(actor.id, tx));
+        if (gap) {
+          denial = gap;
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.RECOVERY_AUTHORIZER_INELIGIBLE, 'Only a Super Admin holding both recovery permissions can authorize a recovery.', {
+            reason: gap,
+            requiredRole: INDEPENDENT_RECOVERY.role,
+            requiredPermissions: [...INDEPENDENT_RECOVERY.permissions],
+          });
+        }
+        if (!(await tx.staffMfaFactor.findFirst({ where: { staffAccountId: actor.id, status: 'ACTIVE' }, select: { id: true } }))) {
+          denial = 'AUTHORIZER_NO_AUTHENTICATOR';
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.RECOVERY_AUTHORIZER_INELIGIBLE, 'Your account cannot authorize a recovery.', { reason: denial });
+        }
+
+        // The target: another staff member, at the presented version, ACTIVE and restricted with this pending record.
+        if (!target) throw notFound('The staff member');
+        if (ifMatch !== target.version) throw resourceVersionStale(target.version);
+        const auth = await tx.staffRecoveryAuthorization.findUnique({ where: { id: input.recoveryAuthorizationId } });
+        if (auth && auth.staffAccountId === target.id && auth.status !== 'RESTRICTED_PENDING_SECURITY_REVIEW') {
+          throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.RECOVERY_ALREADY_AUTHORIZED, 'This recovery has already been authorized; the person is re-enrolling.', {
+            recoveryStatus: auth.status,
+            approvalRequestId: auth.approvalRequestId,
+          });
+        }
+        try {
+          await this.executor.precheck(tx, INDEPENDENT_RECOVERY.action, target, { recoveryAuthorizationId: input.recoveryAuthorizationId }, now);
+        } catch (e) {
+          if (e instanceof PreconditionFailed) throw adminError(e.status, e.code, e.message, e.context);
+          throw e;
+        }
+        if (target.status !== 'ACTIVE') {
+          // A suspended (restricted) account keeps the two-person route: one person must not also lift a suspension.
+          throw adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.INVALID_STATE, 'Only an active account under recovery review can be recovered by independent authorization; use the standard recovery request.', {
+            status: target.status,
+            alternative: 'MAKER_CHECKER',
+          });
+        }
+        const pending = await tx.adminApprovalRequest.findFirst({
+          where: { status: 'PENDING', action: INDEPENDENT_RECOVERY.action, targetType: 'staff_account', targetId: target.id },
+          select: { id: true },
+        });
+        if (pending) throw this.alreadyPending(pending.id);
+
+        const grantId = await this.stepUp.consumeGrant(tx, call.session, call.stepUp, {
+          operation: GOVERNANCE_STEP_UP.recoveryAuthorize,
+          targetType: 'staff_account',
+          targetId: target.id,
+          targetVersion: target.version,
+          payloadHash: call.contentSha256,
+        });
+
+        const payload = { recoveryAuthorizationId: input.recoveryAuthorizationId, identityVerification: input.identityVerification };
+        const id = randomUUID();
+        // Inserted with the ordinary PENDING rules, then recorded final in one step by its own maker (no checker).
+        await tx.adminApprovalRequest.create({
+          data: {
+            id,
+            action: INDEPENDENT_RECOVERY.action,
+            targetType: 'staff_account',
+            targetId: target.id,
+            targetStaffId: target.id,
+            targetVersion: target.version,
+            payload: payload as Prisma.InputJsonValue,
+            payloadHash: call.contentSha256,
+            reason: input.reason,
+            makerKind: 'STAFF',
+            makerStaffId: actor.id,
+            makerSessionId: call.session.sessionId,
+            makerPermission: spec.maker,
+            checkerPermission: spec.checker,
+            idempotencyKey: key,
+            emergency: false,
+            authorityNotBefore: null,
+            expiresAt: addSeconds(now, GOVERNANCE_POLICY.requestTtlSeconds),
+            createdAt: now,
+          },
+        });
+        const approved = await tx.adminApprovalRequest.update({
+          where: { id },
+          data: {
+            status: 'APPROVED',
+            version: { increment: 1 },
+            checkerKind: INDEPENDENT_RECOVERY.checkerKind,
+            decisionReason: input.reason,
+            decisionDetails: {
+              decisionMode: INDEPENDENT_RECOVERY.decisionMode,
+              requestDigest: sha256(key),
+              bodyDigest: call.contentSha256,
+              identityVerified: true,
+              authorizerStepUpGrantId: grantId,
+            },
+            decidedAt: now,
+            executedAt: now,
+          },
+        });
+        await this.audit.record(tx, {
+          actorKind: 'STAFF',
+          actorStaffId: actor.id,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_RECOVERY_INDEPENDENTLY_AUTHORIZED',
+          targetType: 'staff_account',
+          targetId: target.id,
+          outcome: 'SUCCESS',
+          requestId: call.meta.requestId,
+          details: {
+            approvalRequestId: id,
+            decisionMode: INDEPENDENT_RECOVERY.decisionMode,
+            checkerKind: INDEPENDENT_RECOVERY.checkerKind,
+            recoveryRecord: input.recoveryAuthorizationId,
+            targetVersion: target.version,
+            identityMethod: input.identityVerification.method,
+            identityReference: input.identityVerification.reference,
+            reason: input.reason,
+          },
+        });
+        const effects = await this.executor.execute(tx, approved, target, { kind: 'STAFF', staffId: actor.id, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
+        return tx.adminApprovalRequest.update({ where: { id }, data: { executionResult: effects as Prisma.InputJsonValue } });
+      });
+    } catch (e) {
+      if (denial) {
+        await this.audit.recordDenial({
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_RECOVERY_AUTHORIZATION_DENIED',
+          targetType: 'staff_account',
+          targetId: targetStaffId,
+          outcome: 'DENIED',
+          reasonCode: denial,
+          requestId: call.meta.requestId,
+          details: { decisionMode: INDEPENDENT_RECOVERY.decisionMode },
+        });
+      }
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        // Lost a race: the same Idempotency-Key (replay), or another request/authorization for this target.
+        const again = await this.findAuthorizationReplay(call.session.staffId, key, call.contentSha256);
+        if (again) return again;
+        throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A recovery for this account is already being processed.');
+      }
+      asConflict(e);
+    }
+    return { ...(await this.view(result!, call.session.staffId)), authorization: 'INDEPENDENT' };
+  }
+
+  /** Same authorizer + same Idempotency-Key: the same body returns the original authorization; anything else is 422. */
+  private async findAuthorizationReplay(makerId: string, key: string, contentSha256: string): Promise<Record<string, unknown> | null> {
+    const prior = await this.prisma.adminApprovalRequest.findUnique({ where: { makerStaffId_idempotencyKey: { makerStaffId: makerId, idempotencyKey: key } } });
+    if (!prior) return null;
+    if (prior.checkerKind !== INDEPENDENT_RECOVERY.checkerKind || prior.payloadHash !== contentSha256) {
+      throw adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.IDEMPOTENCY_KEY_REUSED, 'This Idempotency-Key was already used for a different request.');
+    }
+    return { ...(await this.view(prior, makerId)), authorization: 'INDEPENDENT', idempotentReplay: true };
+  }
+
   private alreadyPending(id: string) {
     return adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A request for this change is already pending.', { approvalRequestId: id });
   }
@@ -237,7 +438,7 @@ export class ApprovalService {
   private async findReplay(makerId: string, key: string, action: string, contentSha256: string): Promise<Record<string, unknown> | null> {
     const prior = await this.prisma.adminApprovalRequest.findUnique({ where: { makerStaffId_idempotencyKey: { makerStaffId: makerId, idempotencyKey: key } } });
     if (!prior) return null;
-    if (prior.action !== action || prior.payloadHash !== contentSha256) {
+    if (prior.action !== action || prior.payloadHash !== contentSha256 || prior.checkerKind === INDEPENDENT_RECOVERY.checkerKind) {
       throw adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.IDEMPOTENCY_KEY_REUSED, 'This Idempotency-Key was already used for a different request.');
     }
     return { ...(await this.view(prior, makerId)), idempotentReplay: true };
@@ -502,7 +703,7 @@ export class ApprovalService {
 
   // ── Read ──────────────────────────────────────────────────────────────────
 
-  async list(viewerId: string, q: { status?: string; action?: string; targetStaffId?: string; mine?: string; page: number; pageSize: number }) {
+  async list(viewerId: string, q: { status?: string; action?: string; targetStaffId?: string; mine?: string; decisionMode?: string; page: number; pageSize: number }) {
     await this.expireDue();
     const where: Prisma.AdminApprovalRequestWhereInput = {
       ...(q.status ? { status: q.status } : {}),
@@ -510,6 +711,9 @@ export class ApprovalService {
       ...(q.targetStaffId ? { targetStaffId: q.targetStaffId } : {}),
       ...(q.mine === 'made' ? { makerStaffId: viewerId } : {}),
       ...(q.mine === 'decided' ? { checkerStaffId: viewerId } : {}),
+      // A2-IR: independent authorizations have no checker; they appear under mine=made for their authorizer.
+      ...(q.decisionMode === 'INDEPENDENT_AUTHORIZATION' ? { checkerKind: INDEPENDENT_RECOVERY.checkerKind } : {}),
+      ...(q.decisionMode === 'MAKER_CHECKER' ? { OR: [{ checkerKind: null }, { checkerKind: { not: INDEPENDENT_RECOVERY.checkerKind } }] } : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.adminApprovalRequest.count({ where }),
@@ -550,6 +754,8 @@ export class ApprovalService {
     const name = (id: string | null) => (id ? (names.find((n) => n.id === id)?.displayName ?? null) : null);
     const payload = (r.payload ?? {}) as Record<string, unknown>;
     const status = r.status as ApprovalStatus;
+    const independent = r.checkerKind === INDEPENDENT_RECOVERY.checkerKind;
+    const decisionMode: DecisionMode = independent ? 'INDEPENDENT_AUTHORIZATION' : 'MAKER_CHECKER';
     let blockedReason: string | null = null;
     if (status !== 'PENDING') blockedReason = 'NOT_PENDING';
     else if (r.makerStaffId === viewerId) blockedReason = 'SELF_APPROVAL';
@@ -565,6 +771,10 @@ export class ApprovalService {
       version: r.version,
       etag: `"${r.version}"`,
       emergency: r.emergency,
+      // A2-IR: INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed it (no checker, never
+      // pending); MAKER_CHECKER = a request that needs (or had) an independent checker or recovery authority.
+      decisionMode,
+      authorizer: independent ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : null,
       target: { type: r.targetType, id: r.targetId, staffId: r.targetStaffId, displayName: name(r.targetStaffId), version: r.targetVersion },
       maker: r.makerKind === 'STAFF' ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : { kind: 'RECOVERY_AUTHORITY', authorityId: r.makerAuthorityKeyId },
       checker:

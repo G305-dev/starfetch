@@ -4,7 +4,8 @@
 enrolled Super Admins, one of them recovery-restricted (`STAFF_RECOVERY_CODE_LOGIN_RESTRICTED` /
 `SECURITY_REVIEW_REQUIRED`, `RECOVERY_REVIEW_PENDING` on login, recovery authorization `RESTRICTED_PENDING_SECURITY_REVIEW`).
 The A2 upgrade is a pure additive migration on top of that state. The restricted Super Admin is recovered **after** the
-upgrade through the emergency flow (`ADMIN_A2_EMERGENCY_RECOVERY_RUNBOOK.md`); there is no SQL unlock.
+upgrade by the unrestricted Super Admin through the independent recovery authorization (A2-IR correction;
+`ADMIN_A2_EMERGENCY_RECOVERY_RUNBOOK.md` §4.0); the emergency flow is not needed. There is no SQL unlock.
 
 ## 1. What the A2 migration changes
 
@@ -15,6 +16,14 @@ upgrade through the emergency flow (`ADMIN_A2_EMERGENCY_RECOVERY_RUNBOOK.md`); t
 - Replaced A1 guard functions so that the recovery restriction can be cleared **only** by a COMPLETED recovery
   authorization, and role assignments need an executed approval.
 - No investor table is touched; no existing row is rewritten.
+
+`prisma/migrations/20261204120000_admin_a2_independent_recovery/migration.sql` (A2-IR correction, applied after the A2
+migration; the A2 migration file is unchanged):
+- No new table, column or grant; no row rewritten. Replaces CHECK constraints / guard functions on
+  `admin_approval_requests` and `staff_provisioning_tickets` and adds one unique partial index
+  (`admin_approval_requests_single_authorizer_grant`), so that an APPROVED `STAFF_RECOVERY_COMPLETE` may carry
+  `checkerKind = SINGLE_AUTHORIZER` (no checker) only under the IR conditions, re-verified by the trigger.
+- Installs on a fresh database and on an A2 database (A1 → A2 → A2-IR, or A2 → A2-IR); `ADMIN_A2_DB_PRIVILEGES.sql` is unchanged.
 
 ## 2. Production upgrade procedure
 
@@ -28,7 +37,7 @@ upgrade through the emergency flow (`ADMIN_A2_EMERGENCY_RECOVERY_RUNBOOK.md`); t
 | 5 | Production: grants + VERIFY + NEGATIVE ×3 | DBA | as step 2 |
 | 6 | Deploy the A2 backend with `DATABASE_URL` = `starfetch_app`; `ADMIN_STAFF_GOVERNANCE_ENABLED` and `ADMIN_EMERGENCY_RECOVERY_ENABLED` unset | Platform | `/health` OK; A2 routes 503 `FEATURE_UNAVAILABLE` |
 | 7 | Smoke: the unrestricted SA logs in (A1 credentials + MFA); the restricted SA still gets `RECOVERY_REVIEW_PENDING`; `node dist/admin-cli/main.js verify-audit-chain` as the CLI role → intact | Operator | as stated |
-| 8 | After approval: set `ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1`; later, after ER-1…ER-4, enable emergency recovery and recover SA-2 | David + operator | runbooks |
+| 8 | After approval: set `ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1`; SA-1 recovers SA-2 by independent recovery authorization (runbook §4.0; emergency recovery stays off) | David + operator | runbooks |
 
 ## 3. Rehearsal (sandbox, synthetic data only)
 

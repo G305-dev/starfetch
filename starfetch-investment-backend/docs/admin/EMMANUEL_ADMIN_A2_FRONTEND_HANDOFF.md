@@ -1,7 +1,13 @@
 # Admin A2 → Frontend Handoff (Emmanuel): Staff Governance, Approval Center, Recovery
 
 **Backend status:** implemented and tested; production flags are **off** until David approves.
-**Machine-readable contract:** `docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml` (29 operations, regenerate with
+> **A2-IR correction (independent recovery authorization).** One eligible Super Admin can now authorize the recovery of
+> **another** recovery-restricted staff member directly, without a second approver and without the emergency path:
+> `POST staff/{id}/recovery-authorization` (§6.2). Additive changes only: one new route, a new `availableActions` key
+> `STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION`, `decisionMode` + `authorizer` on approval views, a `decisionMode` list
+> filter, a `independentRecoveryAuthorization` capabilities block and two error codes. Every other flow is unchanged.
+
+**Machine-readable contract:** `docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml` (30 operations, regenerate with
 `python3 docs/admin/tools/gen-a2-openapi.py <out>`). A1 contract (auth, MFA, sessions) is unchanged.
 
 **Do not redesign.** Keep the existing admin design system and the **18 sidebar sections** in
@@ -31,12 +37,16 @@ Headers the UI/BFF must forward on governance mutations:
 `GET /api/v1/admin/governance/capabilities` (always available to a signed-in staff member):
 ```json
 { "data": { "governance": "ENABLED|UNAVAILABLE", "emergencyRecovery": "ENABLED|DISABLED", "credentialDelivery": "OPERATOR_CLI",
+  "independentRecoveryAuthorization": { "allowed": true, "reason": null, "decisionMode": "INDEPENDENT_AUTHORIZATION", "requiredRole": "SUPER_ADMIN",
+    "requiredPermissions": ["staff.mfa.reset.request", "staff.mfa.reset.approve"], "stepUpOperation": "governance.recovery.authorize" },
   "permissions": ["staff.read", "approvals.read", …],
   "actions": { "STAFF_INVITE": { "request": true, "decide": false, "makerPermission": "staff.invite", "checkerPermission": "staff.permissions.approve" }, … } } }
 ```
 - `governance: UNAVAILABLE` → show the section shell with an "Available after approval" empty state; every other A2 route
   returns `503 FEATURE_UNAVAILABLE {feature: "STAFF_GOVERNANCE"}`.
 - Show/hide buttons from `actions[*].request` / `decide`; the backend re-checks everything (never trust the UI).
+- `independentRecoveryAuthorization.allowed` = the viewer could authorize a recovery of someone else (`reason`
+  `NOT_SUPER_ADMIN` / `MISSING_PERMISSION` otherwise). Per staff member, use `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION` (§6.1).
 
 ## 3. Step-up flow (every governance mutation)
 
@@ -47,6 +57,9 @@ Headers the UI/BFF must forward on governance mutations:
    - Requests: `operation = "governance.request.<ACTION>"`; `targetType` `staff_account` (id = staffId, version = staff
      version), `staff_directory`/`invite`/0 for invitations, `staff_role`/roleKey/latest version for definition changes.
    - Decisions: use `viewer.stepUp.approve|reject` from the approval view (`admin_approval_request`, id, version).
+   - Independent recovery authorization (§6.2): `operation = "governance.recovery.authorize"`, `staff_account`, staffId,
+     staff version — exactly `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.stepUp`. Only an eligible authorizer
+     can start it (`403 FORBIDDEN` otherwise; own account → `400`).
 3. Ask for the TOTP code → `POST /api/v1/admin/auth/step-up/verify` `{ challengeId, code }` → `{ stepUpToken, expiresAt }`.
 4. Send the mutation with `X-SF-Step-Up: <stepUpToken>` + `Idempotency-Key` + `If-Match`.
 
@@ -69,11 +82,12 @@ body must not change between steps).
 | POST `staff/{id}/sessions/revoke` | `staff.sessions.revoke.request` | `{reason}` | `202` |
 | POST `staff/{id}/mfa-reset` | `staff.mfa.reset.request` | `{identityVerification:{method, reference}, reason}` | `202` |
 | POST `staff/{id}/recovery-review` | `staff.mfa.reset.request` | `{recoveryAuthorizationId, identityVerification:{method, reference}, reason, emergency?}` | `202` (see §6) |
+| POST `staff/{id}/recovery-authorization` | `staff.mfa.reset.approve` **and** `staff.mfa.reset.request`, role SUPER_ADMIN, ACTIVE, unrestricted, authenticator enrolled | `{recoveryAuthorizationId, identityVerification:{method, reference}, identityVerified: true, reason}` + `If-Match` staff etag | **`200`** approval view, executed, `decisionMode: "INDEPENDENT_AUTHORIZATION"`, `authorization: "INDEPENDENT"` (see §6.2) |
 | POST `staff/{id}/roles/grant` · `/roles/revoke` | `staff.role.assign.request` | `{roleKey, reason}` | `202` |
 | GET `roles` · `roles/{roleKey}` | `staff.read` | — | definitions + versions + status |
 | POST `roles/{roleKey}/definition-changes` | `staff.role.assign.request` | `{permissions[], reason}` | `202` |
 | GET `permissions` | `staff.read` | — | catalogue (grantable flag) |
-| GET `approvals` `?status&action&targetStaffId&mine=made|decided&page&pageSize` | `approvals.read` | — | paged approval views |
+| GET `approvals` `?status&action&targetStaffId&mine=made|decided&decisionMode=MAKER_CHECKER|INDEPENDENT_AUTHORIZATION&page&pageSize` | `approvals.read` | — | paged approval views (independent authorizations have no checker: they appear under `mine=made` for the authorizer) |
 | GET `approvals/{id}` | `approvals.read` | — | approval view |
 | POST `approvals/{id}/approve` | route: `approvals.read`; then the checker permission of the request (`staff.permissions.approve`, or `staff.mfa.reset.approve` for MFA reset/recovery) | `{reason, identityVerified?}` (`identityVerified:true` required for MFA reset / recovery) | `200` view (executed) |
 | POST `approvals/{id}/reject` | route: `approvals.read`; then the checker permission | `{reason}` | `200` |
@@ -87,11 +101,14 @@ personal data. Role keys: `SUPER_ADMIN`, `OPERATIONS`, `COMPLIANCE`, `FINANCE`, 
 
 ## 5. Approval view (render exactly from these fields)
 
-`id, action, status, version, etag, emergency, target{type,id,staffId,displayName,version}, maker{kind,staffId|authorityId,displayName},
-checker, requiredMakerPermission, requiredCheckerPermission, reason, decisionReason, staleReason, details (safe payload),
+`id, action, status, version, etag, emergency, decisionMode, target{type,id,staffId,displayName,version}, maker{kind,staffId|authorityId,displayName},
+checker, authorizer, requiredMakerPermission, requiredCheckerPermission, reason, decisionReason, staleReason, details (safe payload),
 authorityNotBefore, createdAt, expiresAt, decidedAt, executedAt, executionResult,
 viewer{canApprove, canReject, canCancel, blockedReason, stepUp{approve, reject}}`.
 
+- `decisionMode`: `MAKER_CHECKER` (two people: maker + `checker`) or `INDEPENDENT_AUTHORIZATION` (one Super Admin:
+  `authorizer{kind:"STAFF", staffId, displayName}`, `checker: null`, status `APPROVED`, `decidedAt = executedAt = createdAt`,
+  never pending). Label it **"Independently authorized by <authorizer>"** — never "Approved by" and never as a second approver.
 - Statuses: `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`, `STALE` (target changed before execution:
   show `staleReason`, offer "create a new request").
 - `blockedReason` → UI copy: `SELF_APPROVAL` "You made this request", `AFFECTED_PARTY` "This request concerns you",
@@ -108,7 +125,7 @@ viewer{canApprove, canReject, canCancel, blockedReason, stepUp{approve, reject}}
 | `ACTIVE` | normal | suspend, sessions revoke, MFA reset, role grant/revoke, offboard |
 | `INVITED` / `PENDING_MFA` (statuses: INVITED, PENDING_MFA, ACTIVE, SUSPENDED, OFFBOARDED); `invitation.state` OPEN / ACCEPTED_PENDING_MFA / COMPLETED / EXPIRED / REVOKED | "Invitation approved – credentials are issued by the operator" (`credentialDelivery: OPERATOR_CLI`) | reissue, revoke |
 | `SUSPENDED` / `OFFBOARDED` | badge | reinstate (if suspended) |
-| `recovery.restricted: true` (list: `recoveryRestricted`) | red banner "Recovery review required – sign-in blocked" | **Request recovery** |
+| `recovery.restricted: true` (list: `recoveryRestricted`) | red banner "Recovery review required – sign-in blocked"; after authorization (`recovery.status` APPROVED, `recovery.decisionMode`) "Recovery authorized – waiting for new password and authenticator" | **Authorize recovery** (§6.2) when that action is AVAILABLE, else **Request recovery** |
 | pending request exists | "Pending approval" link to the request | cancel (maker) |
 
 ### 6.1 `availableActions` (drive every action button from this, never from the role name)
@@ -123,15 +140,47 @@ viewer{canApprove, canReject, canCancel, blockedReason, stepUp{approve, reject}}
 | `UNAVAILABLE` | precondition fails; `reason` is the backend error code (e.g. `INVALID_STATE`, `LAST_SUPER_ADMIN_PROTECTED`) | disabled with reason |
 | `RECOVERY_RESTRICTED` | blocked while the account awaits recovery review | disabled; show the recovery banner |
 
-Request recovery (`recovery-review`):
+Extra key `STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION` (A2-IR) — same shape plus `requiredPermissions[]` and
+`decisionMode: "INDEPENDENT_AUTHORIZATION"`. `DENIED` reasons: `OWN_ACCOUNT`, `NOT_SUPER_ADMIN`, `MISSING_PERMISSION`;
+`UNAVAILABLE` reasons: `NOT_UNDER_RECOVERY_REVIEW`, `RECOVERY_ALREADY_AUTHORIZED`, `TARGET_NOT_ACTIVE` (e.g. suspended:
+use the two-person **Request recovery**); `PENDING_APPROVAL` = a two-person recovery request is pending (decide or cancel it first).
+
+Request recovery (`recovery-review`, two-person):
 - Standard: `emergency` omitted/false. If no other staff can approve → `409 NO_ELIGIBLE_CHECKER` with
-  `context.emergencyRecovery: "AVAILABLE" | "DISABLED"`. If AVAILABLE, offer "Request emergency recovery"; if DISABLED,
-  show "Contact the security lead (emergency recovery is not enabled)".
+  `context.emergencyRecovery: "AVAILABLE" | "DISABLED"` and `context.independentAuthorization: "AVAILABLE" | "UNAVAILABLE"`
+  (+ `independentAuthorizers`). If `independentAuthorization` is AVAILABLE, offer **Authorize recovery** (§6.2) — that is the
+  normal path when one Super Admin remains. Otherwise, if `emergencyRecovery` is AVAILABLE offer "Request emergency recovery";
+  if DISABLED show "Contact the security lead (emergency recovery is not enabled)".
 - Emergency: `emergency: true` → `202` with `viewer.canApprove: false`, `blockedReason: EMERGENCY_AUTHORITY_REQUIRED`,
-  `authorityNotBefore`. If a staff checker exists → `422 INVALID_STATE` ("use the standard request"). Disabled →
+  `authorityNotBefore`. If a staff checker exists → `422 INVALID_STATE` ("use the standard request"); if an independent
+  authorizer exists → `422 INVALID_STATE {independentAuthorizers}` ("use Authorize recovery"). Disabled →
   `503 FEATURE_UNAVAILABLE {feature: "EMERGENCY_RECOVERY"}`.
 - After approval the person returns to the invitation flow (new password + new authenticator); the banner clears only
   when that is complete.
+
+### 6.2 Authorize recovery (independent, single Super Admin) — A2-IR
+
+Use when `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state === "AVAILABLE"` (e.g. SA-1 recovering SA-2).
+1. Dialog: identity method + case reference (not personal data), reason (8–2000), a required checkbox **"I independently
+   verified this person's identity"** (→ `identityVerified: true`), and a warning: "All of <name>'s passwords, authenticators,
+   sessions and backup codes stop working now. Credentials are issued by the operator; <name> stays restricted until they
+   set a new password and enrol a new authenticator."
+2. Body `{"recoveryAuthorizationId": recovery.recoveryAuthorizationId, "identityVerification": {...}, "identityVerified": true, "reason": "…"}`;
+   step-up with the action's `stepUp` + `payloadHash` of these exact bytes; send with `If-Match: <staff etag>`, `Idempotency-Key`, `X-SF-Step-Up`.
+3. `200` → approval view with `decisionMode: "INDEPENDENT_AUTHORIZATION"`, `authorizer` = you, `checker: null`,
+   `authorization: "INDEPENDENT"` (`idempotentReplay: true` on a retried key). Refetch the staff record; show "Recovery
+   authorized – credentials are issued by the operator (`staff-credentials-issue`)". **No approver step follows.**
+
+| Error | UI |
+|---|---|
+| `403 FORBIDDEN {reason: OWN_ACCOUNT}` | never offered on your own record (you cannot recover yourself) |
+| `403 RECOVERY_AUTHORIZER_INELIGIBLE {reason}` (`NOT_SUPER_ADMIN`, `MISSING_PERMISSION`, `AUTHORIZER_NOT_ACTIVE`, `AUTHORIZER_NO_AUTHENTICATOR`) | "Your account cannot authorize recoveries" |
+| `403 STEP_UP_REQUIRED` / `STEP_UP_INVALID` | restart the step-up (body must not change) |
+| `409 RESOURCE_VERSION_STALE` / `412` | refetch the staff record |
+| `409 RECOVERY_ALREADY_AUTHORIZED {approvalRequestId}` | "Already authorized" + link to the request |
+| `409 APPROVAL_ALREADY_PENDING {approvalRequestId}` | a two-person request is pending: link to it (cancel or decide) |
+| `422 INVALID_STATE` (`{alternative: "MAKER_CHECKER"}` when the person is suspended) | use **Request recovery** |
+| `422 IDEMPOTENCY_KEY_REUSED` / `428 PRECONDITION_REQUIRED` | new key per intent / send If-Match |
 
 Business-rule errors to map: `422 ROLE_CONFLICT {conflicts}` (SA+FINANCE, SA+COMPLIANCE, AUDITOR+any),
 `409 LAST_SUPER_ADMIN_PROTECTED`, `409 APPROVAL_ALREADY_PENDING`, `409 APPROVAL_NOT_PENDING`, `409 APPROVAL_EXPIRED`,
@@ -169,5 +218,8 @@ only from `governance/capabilities`; do not add frontend env flags for these.
 Self-approval hidden; affected party hidden; stale version refetch; double-click (same Idempotency-Key) → one request;
 step-up cancelled → nothing sent; emergency banner and cool-off countdown; capabilities UNAVAILABLE empty state;
 invitation fragment stripped; no secrets in console/network logs beyond the BFF.
+A2-IR: **Authorize recovery** shown only when `STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state = AVAILABLE` (never on your own
+record, never for a non-Super-Admin); the identity checkbox is required; success shows no "awaiting approval" step; approval
+history labels it "Independently authorized by …" (`decisionMode`), never as a second approver; `decisionMode` filter in the Approval Center.
 
 _Verified against the controller/service source at checkpoint (paths, query parameters, permissions, detail fields, `availableActions`, statuses, security-event categories) on 2026-12-03._

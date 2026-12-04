@@ -16,7 +16,9 @@
 --
 -- Precondition (if it fails, the script refuses and nothing changes):
 --   * -v operator (>= 2 characters) and -v approval_ref (>= 3 characters) are given;
---   * the A2 migration is applied and is the latest applied migration;
+--   * the A2 migration is applied and is the latest applied migration, or the latest is the A2-IR correction
+--     20261204120000_admin_a2_independent_recovery applied on top of it (rolled back together: it only alters
+--     constraints, guard functions and one index of the two A2 tables dropped below);
 --   * admin_approval_requests and staff_provisioning_tickets are empty, and every A2 column on A1 tables is NULL.
 --
 -- What it does:
@@ -24,7 +26,7 @@
 --   2. restores the A1 objects the migration replaced: the staff_recovery_authorizations_restricted_a1 CHECK, the
 --      staff_recovery_authorizations_immutable trigger, and the A1 body of staff_accounts_recovery_review_guard
 --      (a recovery restriction can never be cleared);
---   3. deletes the _prisma_migrations row, so that `prisma migrate deploy` can re-apply A2 later;
+--   3. deletes the _prisma_migrations row(s) (A2 and, if applied, A2-IR), so that `prisma migrate deploy` can re-apply them later;
 --   4. appends ADMIN_SCHEMA_A2_ROLLED_BACK to the audit chain (actor CLI, operator and approval reference).
 -- Audit events written by A2 code stay in the chain unchanged; the A1 code reads them as opaque history.
 -- =============================================================================
@@ -47,12 +49,15 @@ BEGIN;
 
 -- Checked before anything else (and before the LOCK, which needs the A2 tables to exist).
 DO $$
-DECLARE latest text;
+DECLARE latest text; has_a2 boolean;
 BEGIN
   SELECT "migration_name" INTO latest FROM "_prisma_migrations"
    WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL ORDER BY "migration_name" DESC LIMIT 1;
-  IF latest IS DISTINCT FROM '20261202120000_admin_a2_staff_governance' THEN
-    RAISE EXCEPTION 'refusing rollback: the A2 migration is not the latest applied migration (latest: %)', coalesce(latest, 'none');
+  SELECT EXISTS (SELECT 1 FROM "_prisma_migrations" WHERE "migration_name" = '20261202120000_admin_a2_staff_governance'
+                  AND "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL) INTO has_a2;
+  IF NOT has_a2 OR latest IS NULL
+     OR latest NOT IN ('20261202120000_admin_a2_staff_governance', '20261204120000_admin_a2_independent_recovery') THEN
+    RAISE EXCEPTION 'refusing rollback: the A2 migration (optionally followed by the A2-IR correction) is not the latest applied migration (latest: %)', coalesce(latest, 'none');
   END IF;
 END $$;
 
@@ -143,7 +148,7 @@ DROP TABLE "admin_approval_requests";
 DROP FUNCTION "admin_approval_requests_guard"();
 
 -- 4. Migration history and audit ----------------------------------------------
-DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261202120000_admin_a2_staff_governance';
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN ('20261202120000_admin_a2_staff_governance', '20261204120000_admin_a2_independent_recovery');
 
 INSERT INTO "admin_audit_events" ("id", "actorKind", "action", "targetType", "targetId", "outcome", "reasonCode", "details")
 SELECT gen_random_uuid(), 'CLI', 'ADMIN_SCHEMA_A2_ROLLED_BACK', 'schema_migration',

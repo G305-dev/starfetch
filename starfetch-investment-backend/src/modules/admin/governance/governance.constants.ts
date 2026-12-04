@@ -33,7 +33,27 @@ export const GOVERNANCE_STEP_UP = {
   request: (action: ApprovalAction) => `governance.request.${action}`,
   approve: 'governance.approve',
   reject: 'governance.reject',
+  /** A2-IR: independent recovery authorization, bound to the restricted staff account (target version, body digest). */
+  recoveryAuthorize: 'governance.recovery.authorize',
 } as const;
+
+/**
+ * A2-IR (owner policy change, 2026-12): an ACTIVE, unrestricted Super Admin who holds BOTH recovery permissions may
+ * independently authorize the recovery of ANOTHER recovery-restricted staff account. This is the only governance
+ * action without a second person; it is recorded as decisionMode INDEPENDENT_AUTHORIZATION (checkerKind
+ * SINGLE_AUTHORIZER, no checker) and never as a two-person approval. The database re-verifies every condition.
+ * No new permission key: the existing keys are required together, so no role gains anything.
+ */
+export const INDEPENDENT_RECOVERY = {
+  action: 'STAFF_RECOVERY_COMPLETE',
+  role: 'SUPER_ADMIN',
+  permissions: ['staff.mfa.reset.request', 'staff.mfa.reset.approve'],
+  checkerKind: 'SINGLE_AUTHORIZER',
+  decisionMode: 'INDEPENDENT_AUTHORIZATION',
+} as const;
+
+export type DecisionMode = 'MAKER_CHECKER' | 'INDEPENDENT_AUTHORIZATION';
+export const DECISION_MODES: readonly DecisionMode[] = ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION'];
 
 export const GOVERNANCE_POLICY = {
   /** A pending request expires after 72 h (DB cap: 7 days). */
@@ -84,6 +104,8 @@ export const SECURITY_EVENT_CATEGORIES: Record<string, readonly string[]> = {
     'STAFF_RECOVERY_EMERGENCY_REQUESTED',
     'STAFF_RECOVERY_AUTHORITY_APPROVED',
     'STAFF_RECOVERY_AUTHORITY_DENIED',
+    'STAFF_RECOVERY_INDEPENDENTLY_AUTHORIZED',
+    'STAFF_RECOVERY_AUTHORIZATION_DENIED',
   ],
   SESSION_REVOCATIONS: ['STAFF_SESSIONS_REVOKED_BY_APPROVAL', 'STAFF_SESSION_REVOKED', 'STAFF_LOGOUT'],
   PERMISSION_CHANGES: ['STAFF_ROLE_GRANTED', 'STAFF_ROLE_REVOKED', 'STAFF_ROLE_DEFINITION_APPROVED', 'STAFF_ROLE_DEFINITION_BOOTSTRAP_APPROVED'],
@@ -154,4 +176,5 @@ export const SAFE_AUDIT_DETAIL_FIELDS = new Set([
   'authorityFingerprint',
   'reissueCount',
   'deliveryMode',
+  'decisionMode',
 ]);

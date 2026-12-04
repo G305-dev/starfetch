@@ -16,14 +16,19 @@ import {
   GOVERNANCE_POLICY,
   GOVERNANCE_STEP_UP,
   IDENTITY_VERIFICATION_METHODS,
+  INDEPENDENT_RECOVERY,
   SAFE_AUDIT_DETAIL_FIELDS,
 } from './governance.constants';
+import { countIndependentRecoveryAuthorizers, independentAuthorizerGap } from './independent-recovery';
 
 const STAFF_STATUSES = ['INVITED', 'PENDING_MFA', 'ACTIVE', 'SUSPENDED', 'OFFBOARDED'] as const;
 const NON_GRANTABLE = new Set<string>(NON_GRANTABLE_PERMISSION_KEYS);
 const SA_FORBIDDEN = new Set<string>(SUPER_ADMIN_FORBIDDEN_PERMISSIONS);
 
 /** Actions offered on a staff record and the route that creates each request. */
+/** A2-IR: availableActions key of the independent recovery authorization (POST staff/:id/recovery-authorization). */
+export const INDEPENDENT_RECOVERY_ACTION_KEY = 'STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION';
+
 const STAFF_ACTIONS: ApprovalAction[] = [
   'STAFF_INVITATION_REISSUE',
   'STAFF_INVITATION_REVOKE',
@@ -139,7 +144,7 @@ export class StaffGovernanceService {
         mfaFactors: { where: { status: { in: ['ACTIVE', 'PENDING'] } }, select: { id: true, type: true, status: true, confirmedAt: true, createdAt: true } },
         invitations: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, expiresAt: true, acceptedAt: true, revokedAt: true, revokeReason: true, pinConsumedAt: true, createdAt: true } },
         provisioningTickets: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, purpose: true, status: true, expiresAt: true, issuedAt: true, createdAt: true } },
-        recoveryReviewAuthorization: { select: { id: true, status: true, createdAt: true, approvedAt: true } },
+        recoveryReviewAuthorization: { select: { id: true, status: true, createdAt: true, approvedAt: true, approvalRequestId: true } },
       },
     });
     if (!s) throw notFound('The staff member');
@@ -162,7 +167,10 @@ export class StaffGovernanceService {
       recoveryReviewRequiredAt: s.recoveryReviewRequiredAt,
       recoveryReviewAuthorizationId: s.recoveryReviewAuthorizationId,
     };
-    const availableActions: Record<string, { state: ActionAvailability; reason?: string; approvalRequestId?: string; requiredPermission: string; stepUp?: Record<string, unknown> }> = {};
+    const availableActions: Record<
+      string,
+      { state: ActionAvailability; reason?: string; approvalRequestId?: string; requiredPermission: string; requiredPermissions?: string[]; decisionMode?: string; stepUp?: Record<string, unknown> }
+    > = {};
     for (const action of STAFF_ACTIONS) {
       const spec = APPROVAL_ACTIONS[action];
       const base = { requiredPermission: spec.maker };
@@ -186,6 +194,10 @@ export class StaffGovernanceService {
         }
       }
     }
+    availableActions[INDEPENDENT_RECOVERY_ACTION_KEY] = this.independentRecoveryAvailability(viewerId, viewer, s, pending);
+    const authorizedBy = s.recoveryReviewAuthorization?.approvalRequestId
+      ? await this.prisma.adminApprovalRequest.findUnique({ where: { id: s.recoveryReviewAuthorization.approvalRequestId }, select: { id: true, checkerKind: true, emergency: true } })
+      : null;
     return {
       id: s.id,
       displayName: s.displayName,
@@ -233,6 +245,9 @@ export class StaffGovernanceService {
             status: s.recoveryReviewAuthorization.status,
             restrictedAt: utc(s.recoveryReviewAuthorization.createdAt),
             approvedAt: s.recoveryReviewAuthorization.approvedAt ? utc(s.recoveryReviewAuthorization.approvedAt) : null,
+            // A2-IR: how the recovery was authorized (null while awaiting review).
+            approvalRequestId: authorizedBy?.id ?? null,
+            decisionMode: authorizedBy ? (authorizedBy.checkerKind === INDEPENDENT_RECOVERY.checkerKind ? 'INDEPENDENT_AUTHORIZATION' : 'MAKER_CHECKER') : null,
           }
         : { restricted: false },
       liveSessions,
@@ -396,6 +411,33 @@ export class StaffGovernanceService {
     };
   }
 
+  /** A2-IR: whether the viewer can independently authorize this staff member's recovery right now. */
+  private independentRecoveryAvailability(
+    viewerId: string,
+    viewer: { roles: string[]; permissions: string[] },
+    s: { id: string; status: string; version: number; recoveryReviewRequiredAt: Date | null; recoveryReviewAuthorizationId: string | null; recoveryReviewAuthorization: { status: string } | null },
+    pending: Array<{ id: string; action: string }>,
+  ) {
+    const base = {
+      requiredPermission: INDEPENDENT_RECOVERY.permissions[1] as string,
+      requiredPermissions: [...INDEPENDENT_RECOVERY.permissions] as string[],
+      decisionMode: INDEPENDENT_RECOVERY.decisionMode as string,
+    };
+    if (s.id === viewerId) return { ...base, state: 'DENIED' as ActionAvailability, reason: 'OWN_ACCOUNT' };
+    const gap = independentAuthorizerGap(viewer);
+    if (gap) return { ...base, state: 'DENIED' as ActionAvailability, reason: gap };
+    if (s.recoveryReviewRequiredAt === null || !s.recoveryReviewAuthorization) return { ...base, state: 'UNAVAILABLE' as ActionAvailability, reason: 'NOT_UNDER_RECOVERY_REVIEW' };
+    if (s.recoveryReviewAuthorization.status !== 'RESTRICTED_PENDING_SECURITY_REVIEW') return { ...base, state: 'UNAVAILABLE' as ActionAvailability, reason: ADMIN_ERROR.RECOVERY_ALREADY_AUTHORIZED };
+    if (s.status !== 'ACTIVE') return { ...base, state: 'UNAVAILABLE' as ActionAvailability, reason: 'TARGET_NOT_ACTIVE' };
+    const p = pending.find((r) => r.action === INDEPENDENT_RECOVERY.action);
+    if (p) return { ...base, state: 'PENDING_APPROVAL' as ActionAvailability, approvalRequestId: p.id };
+    return {
+      ...base,
+      state: 'AVAILABLE' as ActionAvailability,
+      stepUp: { operation: GOVERNANCE_STEP_UP.recoveryAuthorize, targetType: 'staff_account', targetId: s.id, targetVersion: s.version },
+    };
+  }
+
   private async requireStaff(staffId: string) {
     if (!(await this.prisma.staffAccount.findUnique({ where: { id: staffId }, select: { id: true } }))) throw notFound('The staff member');
   }
@@ -444,16 +486,33 @@ export class StaffGovernanceService {
     const verification = identity(body.identityVerification);
     const emergency = body.emergency === true;
     const eligible = await this.eligibleCheckers('staff.mfa.reset.approve', [makerId, staffId]);
+    // A2-IR: eligible independent authorizers (the maker included) make the emergency path unnecessary.
+    const independent = await countIndependentRecoveryAuthorizers(this.prisma as unknown as Prisma.TransactionClient, this.resolver, [staffId]);
     const authority = this.config.recoveryAuthority;
     if (emergency) {
       if (authority.state !== 'enabled') throw governanceUnavailable('EMERGENCY_RECOVERY');
       if (eligible > 0) throw invalidState('An independent staff checker is available; use the standard recovery request.', { eligibleCheckers: eligible });
+      if (independent > 0) {
+        throw invalidState('A Super Admin can authorize this recovery independently; use the independent recovery authorization.', { independentAuthorizers: independent });
+      }
     } else if (eligible === 0) {
       throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.NO_ELIGIBLE_CHECKER, 'No other staff member can independently approve this recovery.', {
         emergencyRecovery: authority.state === 'enabled' ? 'AVAILABLE' : 'DISABLED',
+        independentAuthorization: independent > 0 ? 'AVAILABLE' : 'UNAVAILABLE',
+        independentAuthorizers: independent,
       });
     }
     return { action: 'STAFF_RECOVERY_COMPLETE', targetStaffId: staffId, payload: { recoveryAuthorizationId: authId, identityVerification: verification }, reason, emergency };
+  }
+
+  /** A2-IR: body of POST staff/:id/recovery-authorization. The caller must confirm the identity check explicitly. */
+  recoveryAuthorizationInput(body: Record<string, unknown>) {
+    const reason = requireReason(body.reason);
+    const authId = body.recoveryAuthorizationId;
+    if (typeof authId !== 'string' || !/^[0-9a-f-]{36}$/i.test(authId)) throw validationFailed('recoveryAuthorizationId is required.');
+    const identityVerification = identity(body.identityVerification);
+    if (body.identityVerified !== true) throw validationFailed('Confirm that you independently verified the person\'s identity (identityVerified: true).');
+    return { recoveryAuthorizationId: authId.toLowerCase(), identityVerification, reason };
   }
 
   /** Staff who could act as checker: ACTIVE, unrestricted, with an active factor and the permission. */

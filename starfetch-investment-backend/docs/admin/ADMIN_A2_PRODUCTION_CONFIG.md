@@ -36,7 +36,7 @@ before it is set in production.
 
 | Variable | Where | Format / rule | Default | Approval |
 |---|---|---|---|---|
-| `ADMIN_STAFF_GOVERNANCE_ENABLED` | B | `approved-v1` enables the Approval Center / governance API (29 operations). Otherwise every A2 route → `503 FEATURE_UNAVAILABLE {feature: STAFF_GOVERNANCE}` after authentication | off | **David** |
+| `ADMIN_STAFF_GOVERNANCE_ENABLED` | B | `approved-v1` enables the Approval Center / governance API (30 operations, incl. the A2-IR independent recovery authorization, which needs no other flag). Otherwise every A2 route → `503 FEATURE_UNAVAILABLE {feature: STAFF_GOVERNANCE}` after authentication | off | **David** |
 | `ADMIN_INVITATION_URL_BASE` | C | `https://<admin host>/admin/invitation` exactly (no query/fragment/credentials). `http://localhost` only when `NODE_ENV≠production`. Needed for `--link-file`; `--token-file` works without it | — | Platform |
 | `ADMIN_EMERGENCY_RECOVERY_ENABLED` | B C | `approved-v1` enables emergency recovery; anything else = disabled | off | **David (ER-4)** |
 | `ADMIN_RECOVERY_AUTHORITY_KEYS_JSON` | B C | `[{"keyId":"ra-2026-chair","holder":"Board Chair","publicKeySpki":"<base64 DER SPKI Ed25519>"}]`, 1–5 keys, unique key ids (3–64 `[A-Za-z0-9._-]`) and holders. **Public keys only** | — | **David (ER-1)** |

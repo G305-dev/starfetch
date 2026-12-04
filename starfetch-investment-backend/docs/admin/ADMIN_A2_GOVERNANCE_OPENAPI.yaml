@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)
-  version: 1.0.0-a2
+  version: 1.1.0-a2-ir
   summary: Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.
   description: 'Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, X-Request-ID, CSRF cookie
     echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).
@@ -10,7 +10,9 @@ info:
 
     * Every route except GET /governance/capabilities returns 503 FEATURE_UNAVAILABLE unless ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1.
 
-    * Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves.
+    * Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves — with ONE exception (A2-IR): POST
+    /staff/{staffId}/recovery-authorization, where one eligible Super Admin independently authorizes the recovery of ANOTHER recovery-restricted
+    account (200, executed, decisionMode INDEPENDENT_AUTHORIZATION, no checker).
 
     * Makers and checkers need: X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body.
 
@@ -853,11 +855,13 @@ paths:
       description: 'Maker request for `STAFF_RECOVERY_COMPLETE` (requires `staff.mfa.reset.request`; an independent checker needs the action''s
         checker permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
         Step-up operation `governance.request.STAFF_RECOVERY_COMPLETE`, bound to the target, its version and the SHA-256 of these exact body bytes.
-        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. 409 NO_ELIGIBLE_CHECKER
-        (context.emergencyRecovery = AVAILABLE|DISABLED) when no independent staff checker exists. `emergency: true` is accepted only when emergency
-        recovery is ENABLED and no independent checker exists (otherwise 503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE
-        with context.eligibleCheckers); the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature
-        applied by the operator CLI.'
+        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Two-person route
+        (unchanged). 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery` = AVAILABLE|DISABLED (is the
+        emergency path configured), and (A2-IR, additive) `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers` (count
+        of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true` is
+        accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise
+        503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers or context.independentAuthorizers);
+        the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -903,6 +907,76 @@ paths:
           $ref: '#/components/responses/E409'
         '412':
           $ref: '#/components/responses/E412'
+        '422':
+          $ref: '#/components/responses/E422'
+        '428':
+          $ref: '#/components/responses/E428'
+        '503':
+          $ref: '#/components/responses/E503'
+  /staff/{staffId}/recovery-authorization:
+    post:
+      tags:
+      - Recovery
+      summary: Independently authorize the recovery of another recovery-restricted staff member (A2-IR, single authorizer)
+      operationId: a2PostStaffStaffidRecoveryAuthorization
+      description: '**Not a maker-checker request.** One ACTIVE, unrestricted Super Admin holding BOTH `staff.mfa.reset.request` and `staff.mfa.reset.approve`
+        authorizes the recovery of ANOTHER staff member whose account is ACTIVE and recovery-restricted (availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state
+        = AVAILABLE). Executes immediately and returns **200** (never 202, never PENDING): every password/authenticator/session/backup credential/reset
+        token/challenge/step-up grant of the person is invalidated, the account returns to INVITED, and a RECOVERY credential ticket is opened
+        for the operator CLI (`staff-credentials-issue`). The restriction remains until the person sets a NEW password and enrols a NEW authenticator.
+        Recorded as an APPROVED STAFF_RECOVERY_COMPLETE with `decisionMode: INDEPENDENT_AUTHORIZATION`, `checker: null`, `authorizer` = the caller
+        — never as a two-person approval. Step-up operation `governance.recovery.authorize`, targetType `staff_account`, targetId = staffId, targetVersion
+        = the staff version, payloadHash = SHA-256 of these exact body bytes. If-Match = the staff `etag`. Same caller + same Idempotency-Key
+        + same body → the original result (200, `idempotentReplay: true`); different body → 422 IDEMPOTENCY_KEY_REUSED. Errors: 403 FORBIDDEN
+        {reason: OWN_ACCOUNT} (self), 403 RECOVERY_AUTHORIZER_INELIGIBLE {reason: NOT_SUPER_ADMIN | MISSING_PERMISSION | AUTHORIZER_NOT_ACTIVE
+        | AUTHORIZER_NO_AUTHENTICATOR} (audited), 403 STEP_UP_REQUIRED / STEP_UP_INVALID, 409 RESOURCE_VERSION_STALE, 409 RECOVERY_ALREADY_AUTHORIZED
+        {recoveryStatus, approvalRequestId}, 409 APPROVAL_ALREADY_PENDING {approvalRequestId} (a two-person recovery request is pending — decide
+        or cancel it), 422 INVALID_STATE (not under recovery review; or {alternative: MAKER_CHECKER} when the account is not ACTIVE, e.g. suspended).
+        Works whether or not emergency recovery is enabled.'
+      security:
+      - bffSignature: []
+        bffKeyId: []
+        staffSession: []
+      x-starfetch-permission: staff.mfa.reset.approve
+      x-starfetch-approval-action: STAFF_RECOVERY_COMPLETE
+      x-starfetch-decision-mode: INDEPENDENT_AUTHORIZATION
+      parameters:
+      - $ref: '#/components/parameters/StaffId'
+      - $ref: '#/components/parameters/CsrfToken'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/StepUp'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryAuthorizationBody'
+      responses:
+        '200':
+          description: 'Authorized and executed (or idempotent replay); `authorization: INDEPENDENT`'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ApprovalRequest'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1239,11 +1313,18 @@ paths:
           format: uuid
       - name: mine
         in: query
+        description: '`decided` = requests the caller decided as checker; independent authorizations have no checker and appear under `made` for
+          their authorizer.'
         schema:
           type: string
           enum:
           - made
           - decided
+      - name: decisionMode
+        in: query
+        description: 'A2-IR: MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.'
+        schema:
+          $ref: '#/components/schemas/DecisionMode'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1702,6 +1783,7 @@ components:
             $ref: '#/components/schemas/Error'
     E403:
       description: FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED
+        / RECOVERY_AUTHORIZER_INELIGIBLE
       content:
         application/json:
           schema:
@@ -1714,7 +1796,7 @@ components:
             $ref: '#/components/schemas/Error'
     E409:
       description: CONFLICT / RESOURCE_VERSION_STALE / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / INVALID_STATE / LAST_SUPER_ADMIN_PROTECTED
-        / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER
+        / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED
       content:
         application/json:
           schema:
@@ -1816,6 +1898,15 @@ components:
       - ROLE_CONFLICT
       - NOT_FOUND
       - NO_ELIGIBLE_CHECKER
+      - RECOVERY_AUTHORIZER_INELIGIBLE
+      - RECOVERY_ALREADY_AUTHORIZED
+    DecisionMode:
+      type: string
+      enum:
+      - MAKER_CHECKER
+      - INDEPENDENT_AUTHORIZATION
+      description: A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending).
+        MAKER_CHECKER = everything else.
     RoleKey:
       type: string
       enum:
@@ -1873,6 +1964,36 @@ components:
           type: string
           enum:
           - OPERATOR_CLI
+        independentRecoveryAuthorization:
+          type: object
+          description: 'A2-IR (additive): may the caller independently authorize another staff member''s recovery.'
+          properties:
+            allowed:
+              type: boolean
+            reason:
+              type:
+              - string
+              - 'null'
+              enum:
+              - null
+              - NOT_SUPER_ADMIN
+              - MISSING_PERMISSION
+            decisionMode:
+              type: string
+              enum:
+              - INDEPENDENT_AUTHORIZATION
+            requiredRole:
+              type: string
+              enum:
+              - SUPER_ADMIN
+            requiredPermissions:
+              type: array
+              items:
+                type: string
+            stepUpOperation:
+              type: string
+              enum:
+              - governance.recovery.authorize
         permissions:
           type: array
           items:
@@ -1901,7 +2022,8 @@ components:
       properties:
         operation:
           type: string
-          description: '`governance.request.<ACTION>`, `governance.approve` or `governance.reject`'
+          description: '`governance.request.<ACTION>`, `governance.approve`, `governance.reject` or (A2-IR) `governance.recovery.authorize` (targetType
+            staff_account, never your own id; only for an eligible independent authorizer, else 403)'
         targetType:
           type: string
           enum:
@@ -2055,6 +2177,47 @@ components:
         emergency:
           type: boolean
           default: false
+    RecoveryAuthorizationBody:
+      type: object
+      required:
+      - recoveryAuthorizationId
+      - identityVerification
+      - reason
+      - identityVerified
+      properties:
+        recoveryAuthorizationId:
+          type: string
+          format: uuid
+          description: StaffRecord.recovery.recoveryAuthorizationId
+        identityVerification:
+          type: object
+          required:
+          - method
+          - reference
+          additionalProperties: false
+          properties:
+            method:
+              type: string
+              enum:
+              - VIDEO_CALL
+              - IN_PERSON
+              - CALLBACK_REGISTERED_PHONE
+              - LINE_MANAGER_ATTESTATION
+            reference:
+              type: string
+              minLength: 3
+              maxLength: 120
+              description: Ticket/case reference — not personal data.
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 2000
+          description: Business reason (trimmed 8–2000 chars). Stored and shown to the checker; do not include personal data or secrets.
+        identityVerified:
+          type: boolean
+          enum:
+          - true
+          description: The caller confirms they independently verified the person's identity out of band.
     RoleDefinitionBody:
       type: object
       required:
@@ -2074,19 +2237,30 @@ components:
           description: Business reason (trimmed 8–2000 chars). Stored and shown to the checker; do not include personal data or secrets.
     AvailableAction:
       type: object
+      description: 'Keys: the staff ApprovalAction names, plus (A2-IR) STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION (decisionMode INDEPENDENT_AUTHORIZATION;
+        reasons OWN_ACCOUNT, NOT_SUPER_ADMIN, MISSING_PERMISSION, NOT_UNDER_RECOVERY_REVIEW, RECOVERY_ALREADY_AUTHORIZED, TARGET_NOT_ACTIVE).'
       properties:
         state:
           type: string
           enum:
           - AVAILABLE
+          - DENIED
+          - PENDING_APPROVAL
           - UNAVAILABLE
           - RECOVERY_RESTRICTED
         reason:
           type: string
-        makerPermission:
+        approvalRequestId:
           type: string
-        checkerPermission:
+          format: uuid
+        requiredPermission:
           type: string
+        requiredPermissions:
+          type: array
+          items:
+            type: string
+        decisionMode:
+          $ref: '#/components/schemas/DecisionMode'
         stepUp:
           type: object
           additionalProperties: true
@@ -2363,6 +2537,32 @@ components:
           type: string
         emergency:
           type: boolean
+        decisionMode:
+          $ref: '#/components/schemas/DecisionMode'
+        authorization:
+          type: string
+          enum:
+          - INDEPENDENT
+          description: Only on the POST /staff/{staffId}/recovery-authorization response.
+        idempotentReplay:
+          type: boolean
+        authorizer:
+          type:
+          - object
+          - 'null'
+          description: 'A2-IR: the single authorizer of an INDEPENDENT_AUTHORIZATION (null otherwise). Never a checker.'
+          properties:
+            kind:
+              type: string
+              enum:
+              - STAFF
+            staffId:
+              type: string
+              format: uuid
+            displayName:
+              type:
+              - string
+              - 'null'
         target:
           type: object
           properties:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml from one table of the 30 implemented governance operations.
+"""Generates docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml from one table of the 30 implemented governance operations
+(A2 + correction A2-IR: POST /staff/{staffId}/recovery-authorization).
 Kept in sync with the controller by src/modules/admin/governance/admin-a2-openapi-parity.spec.ts (unit test)."""
 import sys, yaml
 
@@ -93,7 +94,31 @@ paths = {
     '/staff/{staffId}/mfa-reset': {'post': maker('Staff requests', 'Request an MFA reset (full re-enrolment)', 'staff.mfa.reset.request', 'STAFF_MFA_RESET', 'MfaResetBody', [H['staffId']],
         extra='On approval: factors, recovery codes and sessions are revoked, the account returns to INVITED and a RECOVERY credential ticket is opened; the staff member must set a NEW password and enrol a NEW factor.')},
     '/staff/{staffId}/recovery-review': {'post': maker('Recovery', 'Request completion of a recovery review (recovery-restricted staff)', 'staff.mfa.reset.request', 'STAFF_RECOVERY_COMPLETE', 'RecoveryReviewBody', [H['staffId']],
-        extra='409 NO_ELIGIBLE_CHECKER (context.emergencyRecovery = AVAILABLE|DISABLED) when no independent staff checker exists. `emergency: true` is accepted only when emergency recovery is ENABLED and no independent checker exists (otherwise 503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers); the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.')},
+        extra='Two-person route (unchanged). 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery` = AVAILABLE|DISABLED (is the emergency path configured), and (A2-IR, additive) `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers` (count of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true` is accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise 503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers or context.independentAuthorizers); the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.')},
+    '/staff/{staffId}/recovery-authorization': {'post': {
+        'tags': ['Recovery'], 'summary': 'Independently authorize the recovery of another recovery-restricted staff member (A2-IR, single authorizer)',
+        'operationId': None,
+        'description': ('**Not a maker-checker request.** One ACTIVE, unrestricted Super Admin holding BOTH `staff.mfa.reset.request` and '
+            '`staff.mfa.reset.approve` authorizes the recovery of ANOTHER staff member whose account is ACTIVE and recovery-restricted '
+            '(availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state = AVAILABLE). Executes immediately and returns **200** (never 202, never '
+            'PENDING): every password/authenticator/session/backup credential/reset token/challenge/step-up grant of the person is invalidated, the '
+            'account returns to INVITED, and a RECOVERY credential ticket is opened for the operator CLI (`staff-credentials-issue`). The restriction '
+            'remains until the person sets a NEW password and enrols a NEW authenticator. Recorded as an APPROVED STAFF_RECOVERY_COMPLETE with '
+            '`decisionMode: INDEPENDENT_AUTHORIZATION`, `checker: null`, `authorizer` = the caller — never as a two-person approval. '
+            'Step-up operation `governance.recovery.authorize`, targetType `staff_account`, targetId = staffId, targetVersion = the staff version, '
+            'payloadHash = SHA-256 of these exact body bytes. If-Match = the staff `etag`. Same caller + same Idempotency-Key + same body → the '
+            'original result (200, `idempotentReplay: true`); different body → 422 IDEMPOTENCY_KEY_REUSED. Errors: 403 FORBIDDEN '
+            '{reason: OWN_ACCOUNT} (self), 403 RECOVERY_AUTHORIZER_INELIGIBLE {reason: NOT_SUPER_ADMIN | MISSING_PERMISSION | AUTHORIZER_NOT_ACTIVE | '
+            'AUTHORIZER_NO_AUTHENTICATOR} (audited), 403 STEP_UP_REQUIRED / STEP_UP_INVALID, 409 RESOURCE_VERSION_STALE, 409 RECOVERY_ALREADY_AUTHORIZED '
+            '{recoveryStatus, approvalRequestId}, 409 APPROVAL_ALREADY_PENDING {approvalRequestId} (a two-person recovery request is pending — decide or '
+            'cancel it), 422 INVALID_STATE (not under recovery review; or {alternative: MAKER_CHECKER} when the account is not ACTIVE, e.g. suspended). '
+            'Works whether or not emergency recovery is enabled.'),
+        'security': [{'bffSignature': [], 'bffKeyId': [], 'staffSession': []}],
+        'x-starfetch-permission': 'staff.mfa.reset.approve', 'x-starfetch-approval-action': 'STAFF_RECOVERY_COMPLETE',
+        'x-starfetch-decision-mode': 'INDEPENDENT_AUTHORIZATION',
+        'parameters': [H['staffId'], H['csrf'], H['idem'], H['ifm'], H['stepup']], 'requestBody': body('RecoveryAuthorizationBody'),
+        'responses': {**ok('ApprovalRequest', 'Authorized and executed (or idempotent replay); `authorization: INDEPENDENT`'),
+                      **E(400, 401, 403, 404, 409, 422, 428, 503)}}},
     '/staff/{staffId}/roles/grant': {'post': maker('Staff requests', 'Request a role grant', 'staff.role.assign.request', 'STAFF_ROLE_GRANT', 'RoleBody', [H['staffId']],
         extra='Incompatible combinations (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 409 ROLE_CONFLICT.')},
     '/staff/{staffId}/roles/revoke': {'post': maker('Staff requests', 'Request a role revocation', 'staff.role.assign.request', 'STAFF_ROLE_REVOKE', 'RoleBody', [H['staffId']],
@@ -107,7 +132,8 @@ paths = {
         {'name': 'status', 'in': 'query', 'schema': {'$ref': '#/components/schemas/ApprovalStatus'}},
         {'name': 'action', 'in': 'query', 'schema': {'$ref': '#/components/schemas/ApprovalAction'}},
         {'name': 'targetStaffId', 'in': 'query', 'schema': {'type': 'string', 'format': 'uuid'}},
-        {'name': 'mine', 'in': 'query', 'schema': {'type': 'string', 'enum': ['made', 'decided']}}, H['page'], H['pageSize']])},
+        {'name': 'mine', 'in': 'query', 'description': '`decided` = requests the caller decided as checker; independent authorizations have no checker and appear under `made` for their authorizer.', 'schema': {'type': 'string', 'enum': ['made', 'decided']}},
+        {'name': 'decisionMode', 'in': 'query', 'description': 'A2-IR: MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.', 'schema': {'$ref': '#/components/schemas/DecisionMode'}}, H['page'], H['pageSize']])},
     '/approvals/{id}': {'get': get('Approval Center', 'Approval request with viewer state and history', 'approvals.read', 'ApprovalRequestDetail', params=[H['approvalId']])},
     '/approvals/{id}/approve': {'post': decide('Approve a request (independent checker)', 'approve')},
     '/approvals/{id}/reject': {'post': decide('Reject a request (independent checker)', 'reject')},
@@ -148,7 +174,9 @@ schemas = {
     'ErrorCode': {'type': 'string', 'enum': ['UNAUTHENTICATED', 'CSRF_REJECTED', 'FORBIDDEN', 'STEP_UP_REQUIRED', 'STEP_UP_INVALID', 'RATE_LIMITED',
         'FEATURE_UNAVAILABLE', 'VALIDATION_FAILED', 'CONFLICT', 'RECOVERY_SECURITY_REVIEW_REQUIRED', 'RESOURCE_VERSION_STALE', 'SELF_APPROVAL_FORBIDDEN',
         'AFFECTED_PARTY_FORBIDDEN', 'APPROVAL_NOT_PENDING', 'APPROVAL_EXPIRED', 'APPROVAL_ALREADY_PENDING', 'IDEMPOTENCY_KEY_REUSED',
-        'IDEMPOTENCY_KEY_REQUIRED', 'PRECONDITION_REQUIRED', 'INVALID_STATE', 'LAST_SUPER_ADMIN_PROTECTED', 'ROLE_CONFLICT', 'NOT_FOUND', 'NO_ELIGIBLE_CHECKER']},
+        'IDEMPOTENCY_KEY_REQUIRED', 'PRECONDITION_REQUIRED', 'INVALID_STATE', 'LAST_SUPER_ADMIN_PROTECTED', 'ROLE_CONFLICT', 'NOT_FOUND', 'NO_ELIGIBLE_CHECKER',
+        'RECOVERY_AUTHORIZER_INELIGIBLE', 'RECOVERY_ALREADY_AUTHORIZED']},
+    'DecisionMode': {'type': 'string', 'enum': ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION'], 'description': 'A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else.'},
     'RoleKey': {'type': 'string', 'enum': roles},
     'ApprovalAction': {'type': 'string', 'enum': actions},
     'ApprovalStatus': {'type': 'string', 'enum': ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'STALE']},
@@ -156,11 +184,15 @@ schemas = {
         'governance': {'type': 'string', 'enum': ['ENABLED', 'UNAVAILABLE']},
         'emergencyRecovery': {'type': 'string', 'enum': ['ENABLED', 'DISABLED']},
         'credentialDelivery': {'type': 'string', 'enum': ['OPERATOR_CLI']},
+        'independentRecoveryAuthorization': {'type': 'object', 'description': 'A2-IR (additive): may the caller independently authorize another staff member\'s recovery.', 'properties': {
+            'allowed': {'type': 'boolean'}, 'reason': {'type': ['string', 'null'], 'enum': [None, 'NOT_SUPER_ADMIN', 'MISSING_PERMISSION']},
+            'decisionMode': {'type': 'string', 'enum': ['INDEPENDENT_AUTHORIZATION']}, 'requiredRole': {'type': 'string', 'enum': ['SUPER_ADMIN']},
+            'requiredPermissions': {'type': 'array', 'items': str_}, 'stepUpOperation': {'type': 'string', 'enum': ['governance.recovery.authorize']}}},
         'permissions': {'type': 'array', 'items': str_},
         'actions': {'type': 'object', 'additionalProperties': {'type': 'object', 'properties': {
             'request': {'type': 'boolean'}, 'decide': {'type': 'boolean'}, 'makerPermission': str_, 'checkerPermission': str_}}}}},
     'GovernanceStepUpStart': {'type': 'object', 'required': ['operation', 'targetType', 'targetId', 'targetVersion', 'payloadHash'], 'properties': {
-        'operation': {'type': 'string', 'description': '`governance.request.<ACTION>`, `governance.approve` or `governance.reject`'},
+        'operation': {'type': 'string', 'description': '`governance.request.<ACTION>`, `governance.approve`, `governance.reject` or (A2-IR) `governance.recovery.authorize` (targetType staff_account, never your own id; only for an eligible independent authorizer, else 403)'},
         'targetType': {'type': 'string', 'enum': ['staff_account', 'staff_role', 'staff_directory', 'admin_approval_request']},
         'targetId': {'type': 'string', 'minLength': 1, 'maxLength': 80}, 'targetVersion': {'type': 'integer', 'minimum': 0},
         'payloadHash': {'type': 'string', 'pattern': '^[0-9a-f]{64}$', 'description': 'SHA-256 (hex) of the exact JSON body bytes the protected request will send.'}}},
@@ -175,10 +207,15 @@ schemas = {
     'MfaResetBody': {'type': 'object', 'required': ['identityVerification', 'reason'], 'properties': {'identityVerification': ident, 'reason': reason}},
     'RecoveryReviewBody': {'type': 'object', 'required': ['recoveryAuthorizationId', 'identityVerification', 'reason'], 'properties': {
         'recoveryAuthorizationId': uuid, 'identityVerification': ident, 'reason': reason, 'emergency': {'type': 'boolean', 'default': False}}},
+    'RecoveryAuthorizationBody': {'type': 'object', 'required': ['recoveryAuthorizationId', 'identityVerification', 'reason', 'identityVerified'], 'properties': {
+        'recoveryAuthorizationId': {**uuid, 'description': 'StaffRecord.recovery.recoveryAuthorizationId'}, 'identityVerification': ident, 'reason': reason,
+        'identityVerified': {'type': 'boolean', 'enum': [True], 'description': 'The caller confirms they independently verified the person\'s identity out of band.'}}},
     'RoleDefinitionBody': {'type': 'object', 'required': ['permissions', 'reason'], 'properties': {
         'permissions': {'type': 'array', 'maxItems': 102, 'items': str_, 'description': 'The complete new permission list.'}, 'reason': reason}},
-    'AvailableAction': {'type': 'object', 'properties': {'state': {'type': 'string', 'enum': ['AVAILABLE', 'UNAVAILABLE', 'RECOVERY_RESTRICTED']},
-        'reason': str_, 'makerPermission': str_, 'checkerPermission': str_, 'stepUp': open_obj}},
+    'AvailableAction': {'type': 'object', 'description': 'Keys: the staff ApprovalAction names, plus (A2-IR) STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION (decisionMode INDEPENDENT_AUTHORIZATION; reasons OWN_ACCOUNT, NOT_SUPER_ADMIN, MISSING_PERMISSION, NOT_UNDER_RECOVERY_REVIEW, RECOVERY_ALREADY_AUTHORIZED, TARGET_NOT_ACTIVE).',
+        'properties': {'state': {'type': 'string', 'enum': ['AVAILABLE', 'DENIED', 'PENDING_APPROVAL', 'UNAVAILABLE', 'RECOVERY_RESTRICTED']},
+        'reason': str_, 'approvalRequestId': uuid, 'requiredPermission': str_, 'requiredPermissions': {'type': 'array', 'items': str_},
+        'decisionMode': {'$ref': '#/components/schemas/DecisionMode'}, 'stepUp': open_obj}},
     'StaffSummary': {'type': 'object', 'additionalProperties': True, 'properties': {'id': uuid, 'displayName': str_, 'email': str_,
         'status': str_, 'roles': {'type': 'array', 'items': str_}, 'recoveryRestricted': {'type': 'boolean'}}},
     'StaffPage': page_of('StaffSummary'),
@@ -205,6 +242,11 @@ schemas = {
     'ApprovalRequest': {'type': 'object', 'required': ['id', 'action', 'status', 'version', 'etag', 'viewer'], 'properties': {
         'id': uuid, 'action': {'$ref': '#/components/schemas/ApprovalAction'}, 'status': {'$ref': '#/components/schemas/ApprovalStatus'},
         'version': {'type': 'integer'}, 'etag': str_, 'emergency': {'type': 'boolean'},
+        'decisionMode': {'$ref': '#/components/schemas/DecisionMode'},
+        'authorization': {'type': 'string', 'enum': ['INDEPENDENT'], 'description': 'Only on the POST /staff/{staffId}/recovery-authorization response.'},
+        'idempotentReplay': {'type': 'boolean'},
+        'authorizer': {'type': ['object', 'null'], 'description': 'A2-IR: the single authorizer of an INDEPENDENT_AUTHORIZATION (null otherwise). Never a checker.',
+            'properties': {'kind': {'type': 'string', 'enum': ['STAFF']}, 'staffId': uuid, 'displayName': {'type': ['string', 'null']}}},
         'target': {'type': 'object', 'properties': {'type': str_, 'id': str_, 'staffId': nuuid, 'displayName': {'type': ['string', 'null']}, 'version': {'type': 'integer'}}},
         'maker': {'type': 'object', 'properties': {'kind': {'type': 'string', 'enum': ['STAFF', 'RECOVERY_AUTHORITY']}, 'staffId': nuuid, 'displayName': {'type': ['string', 'null']}, 'authorityId': str_}},
         'checker': {'type': ['object', 'null'], 'properties': {'kind': {'type': 'string', 'enum': ['STAFF', 'RECOVERY_AUTHORITY']}, 'staffId': nuuid, 'displayName': {'type': ['string', 'null']}, 'authorityId': str_}},
@@ -218,9 +260,9 @@ schemas = {
     'ApprovalPage': page_of('ApprovalRequest'),
 }
 err_desc = {400: 'VALIDATION_FAILED / IDEMPOTENCY_KEY_REQUIRED', 401: 'UNAUTHENTICATED (no/expired session)',
-            403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED',
+            403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE',
             404: 'NOT_FOUND (also the generic unknown-route 404 for unsigned/invalid BFF calls or disabled admin API)',
-            409: 'CONFLICT / RESOURCE_VERSION_STALE / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / INVALID_STATE / LAST_SUPER_ADMIN_PROTECTED / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER',
+            409: 'CONFLICT / RESOURCE_VERSION_STALE / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / INVALID_STATE / LAST_SUPER_ADMIN_PROTECTED / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED',
             410: 'APPROVAL_EXPIRED (the request is committed as EXPIRED)', 412: 'RESOURCE_VERSION_STALE (If-Match does not match the current version)',
             422: 'IDEMPOTENCY_KEY_REUSED / VALIDATION_FAILED', 428: 'PRECONDITION_REQUIRED (If-Match missing)', 429: 'RATE_LIMITED',
             503: 'FEATURE_UNAVAILABLE (governance disabled: ADMIN_STAFF_GOVERNANCE_ENABLED ≠ approved-v1; or emergency recovery disabled)'}
@@ -239,12 +281,14 @@ params = {
 }
 doc = {
     'openapi': '3.1.0',
-    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.0.0-a2',
+    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.1.0-a2-ir',
         'summary': 'Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.',
         'description': ('Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, '
             'X-Request-ID, CSRF cookie echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).\n\n'
             '* Every route except GET /governance/capabilities returns 503 FEATURE_UNAVAILABLE unless ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1.\n'
-            '* Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves.\n'
+            '* Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves — with ONE exception (A2-IR): '
+            'POST /staff/{staffId}/recovery-authorization, where one eligible Super Admin independently authorizes the recovery of ANOTHER recovery-restricted '
+            'account (200, executed, decisionMode INDEPENDENT_AUTHORIZATION, no checker).\n'
             '* Makers and checkers need: X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body.\n'
             '* Self-requests (target = caller) → 403 FORBIDDEN with error.context.reason = "OWN_ACCOUNT" (and availableActions[*].reason = "OWN_ACCOUNT" on the staff record); makers cannot decide their own request; the affected staff member cannot decide.\n'
             '* Credentials (invitation link + enrolment PIN) are NEVER returned by this API; they are issued by the operator CLI.\n'

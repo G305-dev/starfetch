@@ -53,6 +53,10 @@ export const ADMIN_ERROR = {
   NOT_FOUND: 'NOT_FOUND',
   /** No eligible independent checker exists (context.emergencyRecovery: AVAILABLE | DISABLED). */
   NO_ELIGIBLE_CHECKER: 'NO_ELIGIBLE_CHECKER',
+  /** A2-IR: the caller is not an eligible independent recovery authorizer (role, permissions, status). */
+  RECOVERY_AUTHORIZER_INELIGIBLE: 'RECOVERY_AUTHORIZER_INELIGIBLE',
+  /** A2-IR: the recovery record was already authorized (re-enrolment pending); nothing was changed. */
+  RECOVERY_ALREADY_AUTHORIZED: 'RECOVERY_ALREADY_AUTHORIZED',
 } as const;
 
 /** 423 Locked is not in this Nest version's HttpStatus enum. */
