@@ -2,7 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
+import { investorBodyParsers } from './common/http/body-parsers';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -29,8 +29,8 @@ export function configureApp(app: INestApplication): void {
   app.use(`/${apiPrefix}/admin`, adminRawBodyMiddleware);
 
   // Request body limits (JSON + urlencoded).
-  app.use(json({ limit: '1mb' }));
-  app.use(urlencoded({ extended: true, limit: '1mb' }));
+  // Parser errors become fixed 400/413/415 envelopes without echoing body content (F-DEP-01).
+  for (const parser of investorBodyParsers()) app.use(parser);
 
   // Cookie parsing (refresh/CSRF cookies are set by the auth transport layer).
   app.use(cookieParser());

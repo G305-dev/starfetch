@@ -40,6 +40,10 @@ export class MutableClock implements AdminClock {
   now(): Date {
     return new Date(this.t);
   }
+  /** Back to a fixed instant (suites that run DB-clock guards reset it per test so the clock never passes real time). */
+  set(ms: number): void {
+    this.t = ms;
+  }
   advance(seconds: number): void {
     this.t += seconds * 1000;
   }
@@ -117,7 +121,14 @@ export function makeAdminEnv(extraHmacKeys: Record<string, Buffer> = {}, opts: {
   };
 }
 
-const ADMIN_ENV_NAMES = Object.keys(makeAdminEnv().env);
+const ADMIN_ENV_NAMES = [
+  ...Object.keys(makeAdminEnv().env),
+  // Phase A2 flags: always cleared before boot and restored afterwards (pass them via envOverrides).
+  'ADMIN_STAFF_GOVERNANCE_ENABLED',
+  'ADMIN_EMERGENCY_RECOVERY_ENABLED',
+  'ADMIN_RECOVERY_AUTHORITY_KEYS_JSON',
+  'ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS',
+];
 
 export interface AdminTestApp extends TestApp {
   clock: MutableClock;
@@ -154,6 +165,22 @@ export async function createAdminTestApp(adminEnv: AdminEnv | null, envOverrides
   }
 }
 
+/**
+ * Synthetic fixtures only (isolated test DB): run `fn` with ONE named A2 guard trigger disabled, in a single
+ * transaction (ALTER TABLE takes an ACCESS EXCLUSIVE lock, so no concurrent writer can slip past the guard).
+ * Production code paths never do this; the A2 e2e suites create these rows through real approvals.
+ */
+export async function withTestGuardDisabled<T>(prisma: PrismaService, table: string, trigger: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+  if (!/^[a-z_]+$/.test(table) || !/^[a-z0-9_]+$/.test(trigger)) throw new Error('Invalid guard identifier.');
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
+    const out = await fn(tx);
+    await tx.$executeRawUnsafe(`ALTER TABLE "${table}" ENABLE TRIGGER "${trigger}"`);
+    return out;
+  });
+}
+
 /** Identity-verified reset of the admin tables (seeded permissions/roles are kept). */
 export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
   assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
@@ -164,12 +191,17 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
     }
     const guarded: Array<[string, string]> = [
       ['admin_audit_events', 'admin_audit_events_append_only'],
-      ['staff_recovery_authorizations', 'staff_recovery_authorizations_immutable'],
+      ['staff_recovery_authorizations', 'staff_recovery_authorizations_guard'],
       ['admin_bootstrap_state', 'admin_bootstrap_state_guard'],
       // Hardening: recovery restriction guard, approved role definitions and their approvals.
       ['staff_accounts', 'staff_accounts_recovery_review_guard'],
       ['staff_role_definitions', 'staff_role_definitions_immutable'],
       ['staff_role_approvals', 'staff_role_approvals_immutable'],
+      // Phase A2: approval requests, credential tickets, assignment origin and final offboarding.
+      ['admin_approval_requests', 'admin_approval_requests_guard'],
+      ['staff_provisioning_tickets', 'staff_provisioning_tickets_guard'],
+      ['staff_role_assignments', 'staff_role_assignments_origin_guard'],
+      ['staff_accounts', 'staff_accounts_offboarded_final'],
     ];
     for (const [table, trigger] of guarded) await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
     await tx.staffAccount.updateMany({
@@ -186,9 +218,11 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
     await tx.staffSession.deleteMany();
     await tx.staffRecoveryCode.deleteMany();
     await tx.staffPasswordReset.deleteMany();
+    await tx.staffProvisioningTicket.deleteMany();
     await tx.staffInvitation.deleteMany();
     await tx.staffRoleAssignment.deleteMany();
     await tx.staffMfaFactor.deleteMany();
+    await tx.adminApprovalRequest.deleteMany();
     await tx.staffAccount.deleteMany();
     await tx.adminServiceNonce.deleteMany();
     await tx.adminBootstrapState.deleteMany();
@@ -350,17 +384,19 @@ export async function seedActiveStaff(t: AdminTestApp, email: string, roles: str
       confirmedAt: now,
     },
   });
-  for (const roleKey of roles) {
-    await t.prisma.staffRoleAssignment.create({
-      data: {
-        staffAccountId: staff.id,
-        roleKey,
-        status: 'ACTIVE',
-        activatedAt: now,
-        ...(roleKey === 'SUPER_ADMIN' ? { bootstrap: true } : { grantedApprovalId: randomUUID() }),
-      },
-    });
-  }
+  await withTestGuardDisabled(t.prisma, 'staff_role_assignments', 'staff_role_assignments_origin_guard', async (tx) => {
+    for (const roleKey of roles) {
+      await tx.staffRoleAssignment.create({
+        data: {
+          staffAccountId: staff.id,
+          roleKey,
+          status: 'ACTIVE',
+          activatedAt: now,
+          ...(roleKey === 'SUPER_ADMIN' ? { bootstrap: true } : { grantedApprovalId: randomUUID() }),
+        },
+      });
+    }
+  });
   return { staffId: staff.id, email, password, totpSecret, factorId };
 }
 
@@ -379,9 +415,19 @@ export async function approveRoleDefinitionForTest(
 ): Promise<{ definitionId: string; approvalId: string; version: number }> {
   const baseline = await prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey, status: 'UNAPPROVED_BASELINE' }, orderBy: { version: 'asc' } });
   const latest = await prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey }, orderBy: { version: 'desc' } });
-  const approval = await prisma.staffRoleApproval.create({
-    data: { kind: 'A2_MAKER_CHECKER', roleKey, approvalReference: 'CHG-SYNTHETIC-RBAC', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: opts.now },
-  });
+  const approval = await withTestGuardDisabled(prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+    tx.staffRoleApproval.create({
+      data: {
+        kind: 'A2_MAKER_CHECKER',
+        roleKey,
+        approvalReference: 'CHG-SYNTHETIC-RBAC',
+        makerStaffId: randomUUID(),
+        checkerStaffId: randomUUID(),
+        approvalRequestId: randomUUID(),
+        approvedAt: opts.now,
+      },
+    }),
+  );
   const def = await prisma.staffRoleDefinition.create({
     data: {
       roleKey,

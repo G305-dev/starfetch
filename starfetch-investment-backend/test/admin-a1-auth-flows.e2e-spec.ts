@@ -431,7 +431,7 @@ describe('Admin A1 — staff authentication flows', () => {
     expect((await c.send('POST', `${A}/password/reset/request`, { body: { email: s.email } })).status).toBe(202);
     expect(await t.prisma.staffPasswordReset.count()).toBe(resetsBefore);
 
-    // The database refuses to clear or replace the restriction in A1 (only A2 may replace the trigger).
+    // The database refuses to clear or replace the restriction (A2: only by completing an approved recovery).
     await expect(
       t.prisma.$executeRawUnsafe(`UPDATE "staff_accounts" SET "recoveryReviewRequiredAt" = NULL, "recoveryReviewAuthorizationId" = NULL WHERE "id" = '${s.staffId}'`),
     ).rejects.toThrow(/cannot be cleared/);

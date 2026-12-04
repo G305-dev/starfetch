@@ -1,0 +1,39 @@
+# Backend security gates (Phase A2-13). Adds checks; changes no existing build or deploy step.
+# Runs on Node 24 (the Vercel production runtime). The production dependency audit fails on any advisory that is not
+# explicitly allowlisted in starfetch-investment-backend/scripts/security/check-prod-audit.mjs.
+name: backend-security
+on:
+  pull_request:
+    paths: ['starfetch-investment-backend/**', '.github/workflows/backend-security.yml']
+  push:
+    branches: [main]
+    paths: ['starfetch-investment-backend/**']
+  schedule:
+    - cron: '17 5 * * 1' # weekly: new advisories appear without code changes
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: starfetch-investment-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: starfetch-investment-backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Production dependency audit (allowlist gate)
+        run: npm run security:audit
+      - name: Full audit (informational; dev-only findings never ship)
+        run: npm audit || true
+      - run: npx prisma generate
+      - name: Typecheck
+        run: npm run typecheck
+      - name: FileTypeValidator works with the overridden file-type
+        run: npm run security:file-type
+      - name: Dependency, upload and body-parser security contracts
+        run: npx jest src/common/security src/common/filters --runInBand

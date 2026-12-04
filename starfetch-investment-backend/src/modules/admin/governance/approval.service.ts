@@ -1,0 +1,609 @@
+import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash, randomUUID } from 'node:crypto';
+import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import { AdminAuditService } from '../audit/admin-audit.service';
+import { RequestMeta } from '../auth/services/staff-auth.service';
+import { StaffStepUpService } from '../auth/services/staff-step-up.service';
+import { AdminConfigService } from '../config/admin-config.service';
+import { ADMIN_CLOCK, AdminClock, addSeconds, utc } from '../core/admin-clock';
+import { ADMIN_ERROR, adminError, forbidden, notFound, resourceVersionStale, validationFailed } from '../core/admin-errors';
+import { AdminSessionContext } from '../core/admin-request';
+import { advisoryXactLock, asConflict, lockStaffSet } from '../core/staff-locks';
+import { PermissionResolver } from '../rbac/permission.resolver';
+import { GovernanceExecutor, PreconditionFailed } from './governance-executor';
+import {
+  APPROVAL_ACTIONS,
+  ApprovalAction,
+  ApprovalStatus,
+  GOVERNANCE_ADVISORY_LOCK,
+  GOVERNANCE_POLICY,
+  GOVERNANCE_STEP_UP,
+} from './governance.constants';
+
+type Tx = Prisma.TransactionClient;
+type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
+
+/** Inputs every governance mutation carries (from the signed BFF request). */
+export interface GovernanceCall {
+  session: AdminSessionContext;
+  meta: RequestMeta;
+  /** X-SF-Admin-Content-SHA256: digest of the exact body bytes (step-up payload binding, idempotency). */
+  contentSha256: string;
+  stepUp?: string;
+  ifMatch?: string;
+  idempotencyKey?: string;
+}
+
+/** What an action-specific builder produces for a new request. */
+export interface DraftRequest {
+  action: ApprovalAction;
+  /** The locked target staff member (null for STAFF_INVITE / ROLE_DEFINITION_CHANGE). */
+  targetStaffId: string | null;
+  /** Role key for ROLE_DEFINITION_CHANGE. */
+  roleKey?: string;
+  payload: Record<string, unknown>;
+  reason: string;
+  emergency?: boolean;
+}
+
+const IDEMPOTENCY_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+export function parseIfMatch(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const m = /^(?:W\/)?"?([0-9]{1,9})"?$/.exec(raw.trim());
+  return m ? Number(m[1]) : null;
+}
+
+function sha256(s: string): string {
+  return createHash('sha256').update(s, 'utf8').digest('hex');
+}
+
+/** Validates a free-text reason (8–2000 characters, not whitespace). */
+export function requireReason(v: unknown, field = 'reason'): string {
+  if (typeof v !== 'string') throw validationFailed(`${field} is required.`);
+  const t = v.trim();
+  if (t.length < GOVERNANCE_POLICY.reasonMin || t.length > GOVERNANCE_POLICY.reasonMax) {
+    throw validationFailed(`${field} must be ${GOVERNANCE_POLICY.reasonMin}–${GOVERNANCE_POLICY.reasonMax} characters.`);
+  }
+  return t;
+}
+
+/** Result of a transaction that must COMMIT a terminal state (expired / stale) and then report an error. */
+class CommitThenThrow {
+  constructor(readonly error: HttpException) {}
+}
+
+/**
+ * Maker-checker Approval Center (A2 §5, decision A2-01).
+ *
+ * - A request is created PENDING by a maker who holds the action's maker permission, with a fresh step-up bound to
+ *   (operation, target, target version, body digest), an Idempotency-Key and If-Match = the target version.
+ * - Only PENDING requests can be decided. The checker must hold the action's checker permission at decision time,
+ *   must not be the maker, must not be the affected staff member, presents If-Match = request version and a fresh
+ *   step-up bound to (approve|reject, request id, request version, body digest).
+ * - Approval re-checks the maker's authority, the target version and the action preconditions, then moves the row
+ *   to APPROVED and runs the effects IN THE SAME TRANSACTION (no approved-but-unexecuted state; a failure rolls
+ *   everything back). A stale or expired request is closed (STALE / EXPIRED) and the caller gets 409.
+ * - Every transition is audited in the same transaction; denials are audited separately.
+ * - The DB enforces maker ≠ checker ≠ affected party, forward-only status and immutable core fields as well.
+ */
+@Injectable()
+export class ApprovalService {
+  readonly executor: GovernanceExecutor;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resolver: PermissionResolver,
+    private readonly stepUp: StaffStepUpService,
+    private readonly audit: AdminAuditService,
+    private readonly config: AdminConfigService,
+    @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+  ) {
+    this.executor = new GovernanceExecutor(audit);
+  }
+
+  // ── Create ────────────────────────────────────────────────────────────────
+
+  async create(call: GovernanceCall, draft: DraftRequest): Promise<Record<string, unknown>> {
+    const spec = APPROVAL_ACTIONS[draft.action];
+    const key = call.idempotencyKey;
+    if (!key || !IDEMPOTENCY_RE.test(key)) {
+      throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.IDEMPOTENCY_KEY_REQUIRED, 'An Idempotency-Key header (16–64 characters, A–Z a–z 0–9 _ -) is required.');
+    }
+    const replay = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
+    if (replay) return replay;
+
+    const now = this.clock.now();
+    const ifMatch = parseIfMatch(call.ifMatch);
+    if (draft.action !== 'STAFF_INVITE' && ifMatch === null) {
+      throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the current version is required.');
+    }
+    let result: RequestRow;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+        // Maker row + target row, id order (H-03).
+        const locked = await lockStaffSet(tx, [call.session.staffId, ...(draft.targetStaffId ? [draft.targetStaffId] : [])]);
+        const maker = locked.find((s) => s.id === call.session.staffId);
+        const target = draft.targetStaffId ? (locked.find((s) => s.id === draft.targetStaffId) ?? null) : null;
+        if (!maker || maker.status !== 'ACTIVE' || maker.recoveryReviewRequiredAt !== null) throw forbidden();
+        const perms = await this.resolver.resolve(call.session.staffId, tx);
+        if (!perms.permissions.includes(spec.maker)) throw forbidden();
+        if (draft.targetStaffId && !target) throw notFound('The staff member');
+
+        // Binding: target identity + version.
+        let targetType: 'staff_account' | 'staff_role';
+        let targetId: string;
+        let targetVersion: number;
+        let stepUpTargetType: string;
+        if (draft.action === 'STAFF_INVITE') {
+          targetType = 'staff_account';
+          targetId = randomUUID(); // the future staff id; created on execution
+          targetVersion = 0;
+          stepUpTargetType = 'staff_directory';
+        } else if (draft.action === 'ROLE_DEFINITION_CHANGE') {
+          targetType = 'staff_role';
+          targetId = draft.roleKey!;
+          targetVersion = await this.executor.latestRoleVersion(tx, targetId);
+          stepUpTargetType = 'staff_role';
+        } else {
+          targetType = 'staff_account';
+          targetId = target!.id;
+          targetVersion = target!.version;
+          stepUpTargetType = 'staff_account';
+        }
+        if (draft.action !== 'STAFF_INVITE' && ifMatch !== targetVersion) throw resourceVersionStale(targetVersion);
+
+        try {
+          await this.executor.precheck(tx, draft.action, target, draft.payload, now);
+        } catch (e) {
+          if (e instanceof PreconditionFailed) throw adminError(e.status, e.code, e.message, e.context);
+          throw e;
+        }
+
+        const pending = await tx.adminApprovalRequest.findFirst({
+          where:
+            draft.action === 'STAFF_INVITE'
+              ? { status: 'PENDING', action: 'STAFF_INVITE', payload: { path: ['normalizedEmail'], equals: String(draft.payload.normalizedEmail) } }
+              : { status: 'PENDING', action: draft.action, targetType, targetId },
+          select: { id: true },
+        });
+        if (pending) throw this.alreadyPending(pending.id);
+
+        await this.stepUp.consume(tx, call.session, call.stepUp, {
+          operation: GOVERNANCE_STEP_UP.request(draft.action),
+          targetType: stepUpTargetType,
+          targetId: draft.action === 'STAFF_INVITE' ? 'invite' : targetId,
+          targetVersion,
+          payloadHash: call.contentSha256,
+        });
+
+        const emergency = draft.emergency === true;
+        const coolOff = this.config.recoveryAuthority.state === 'enabled' ? this.config.recoveryAuthority.coolOffSeconds : 0;
+        const row = await tx.adminApprovalRequest.create({
+          data: {
+            id: randomUUID(),
+            action: draft.action,
+            targetType,
+            targetId,
+            targetStaffId: draft.targetStaffId,
+            targetVersion,
+            payload: draft.payload as Prisma.InputJsonValue,
+            payloadHash: call.contentSha256,
+            reason: draft.reason,
+            makerKind: 'STAFF',
+            makerStaffId: call.session.staffId,
+            makerSessionId: call.session.sessionId,
+            makerPermission: spec.maker,
+            checkerPermission: spec.checker,
+            idempotencyKey: key,
+            emergency,
+            authorityNotBefore: emergency ? addSeconds(now, coolOff) : null,
+            expiresAt: addSeconds(now, emergency ? GOVERNANCE_POLICY.emergencyRequestTtlSeconds : GOVERNANCE_POLICY.requestTtlSeconds),
+            createdAt: now,
+          },
+        });
+        await this.audit.record(tx, {
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: emergency ? 'STAFF_RECOVERY_EMERGENCY_REQUESTED' : 'STAFF_APPROVAL_REQUESTED',
+          targetType,
+          targetId,
+          outcome: 'SUCCESS',
+          requestId: call.meta.requestId,
+          details: { approvalRequestId: row.id, action: draft.action, targetVersion, emergency },
+        });
+        return row;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        // Lost a race: same Idempotency-Key (replay) or another pending request for the same target.
+        const again = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
+        if (again) return again;
+        throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A request for this change is already pending.');
+      }
+      asConflict(e);
+    }
+    return this.view(result!, call.session.staffId);
+  }
+
+  private alreadyPending(id: string) {
+    return adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A request for this change is already pending.', { approvalRequestId: id });
+  }
+
+  /** Same maker + same Idempotency-Key: the same body returns the original request; a different body is 422. */
+  private async findReplay(makerId: string, key: string, action: string, contentSha256: string): Promise<Record<string, unknown> | null> {
+    const prior = await this.prisma.adminApprovalRequest.findUnique({ where: { makerStaffId_idempotencyKey: { makerStaffId: makerId, idempotencyKey: key } } });
+    if (!prior) return null;
+    if (prior.action !== action || prior.payloadHash !== contentSha256) {
+      throw adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.IDEMPOTENCY_KEY_REUSED, 'This Idempotency-Key was already used for a different request.');
+    }
+    return { ...(await this.view(prior, makerId)), idempotentReplay: true };
+  }
+
+  // ── Decide ────────────────────────────────────────────────────────────────
+
+  async decide(call: GovernanceCall, id: string, decision: 'APPROVE' | 'REJECT', body: { reason: unknown; identityVerified?: unknown }): Promise<Record<string, unknown>> {
+    const reason = requireReason(body.reason);
+    const key = call.idempotencyKey;
+    if (!key || !IDEMPOTENCY_RE.test(key)) {
+      throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.IDEMPOTENCY_KEY_REQUIRED, 'An Idempotency-Key header (16–64 characters) is required.');
+    }
+    const ifMatch = parseIfMatch(call.ifMatch);
+    if (ifMatch === null) throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the request version is required.');
+    const keyDigest = sha256(key);
+    const now = this.clock.now();
+    let denial: { code: string; reasonCode: string } | null = null;
+    let outcome: RequestRow | CommitThenThrow;
+    try {
+      outcome = await this.prisma.$transaction(async (tx) => {
+        await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+        const req = await this.lockRequest(tx, id);
+        if (!req) throw notFound('The approval request');
+
+        if (req.status !== 'PENDING') {
+          // Idempotent replay of the decision that closed it (same checker, key and body).
+          const d = (req.decisionDetails ?? {}) as Record<string, unknown>;
+          if (req.checkerStaffId === call.session.staffId && d.requestDigest === keyDigest && d.bodyDigest === call.contentSha256) return req;
+          throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_NOT_PENDING, 'This request has already been closed.', { status: req.status });
+        }
+        if (req.expiresAt <= now) return new CommitThenThrow(await this.close(tx, req, 'EXPIRED', now, call, 'EXPIRED'));
+        if (ifMatch !== req.version) throw resourceVersionStale(req.version);
+
+        // Independence (A0 §4.7). Audited as denials after the rollback.
+        if (req.makerStaffId === call.session.staffId) {
+          denial = { code: ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, reasonCode: 'SELF_APPROVAL' };
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, 'You cannot decide a request you made.');
+        }
+        if (req.targetStaffId === call.session.staffId) {
+          denial = { code: ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, reasonCode: 'AFFECTED_PARTY' };
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, 'You cannot decide a request that affects your own account.');
+        }
+        const ids = [call.session.staffId, ...(req.makerStaffId ? [req.makerStaffId] : []), ...(req.targetStaffId ? [req.targetStaffId] : [])];
+        const locked = await lockStaffSet(tx, ids);
+        const checker = locked.find((s) => s.id === call.session.staffId);
+        if (!checker || checker.status !== 'ACTIVE' || checker.recoveryReviewRequiredAt !== null) throw forbidden();
+        const checkerPerms = await this.resolver.resolve(call.session.staffId, tx);
+        if (!checkerPerms.permissions.includes(req.checkerPermission)) {
+          denial = { code: ADMIN_ERROR.FORBIDDEN, reasonCode: 'MISSING_CHECKER_PERMISSION' };
+          throw forbidden('You do not have permission to decide this request.', { requiredPermission: req.checkerPermission });
+        }
+        // A2-10: approving an EXPANSION of a role you hold makes you a co-beneficiary.
+        if (decision === 'APPROVE' && req.action === 'ROLE_DEFINITION_CHANGE') {
+          const added = ((req.payload as Record<string, unknown>).added as string[] | undefined) ?? [];
+          if (added.length > 0 && checkerPerms.roles.includes(req.targetId)) {
+            denial = { code: ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, reasonCode: 'ROLE_CO_BENEFICIARY' };
+            throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, 'You hold this role, so you cannot approve adding permissions to it.');
+          }
+        }
+        if (decision === 'APPROVE' && req.emergency) {
+          throw adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.INVALID_STATE, 'An emergency recovery is approved only by the independent recovery authority.', {
+            checker: 'RECOVERY_AUTHORITY',
+          });
+        }
+        if (decision === 'APPROVE' && (req.action === 'STAFF_RECOVERY_COMPLETE' || req.action === 'STAFF_MFA_RESET') && body.identityVerified !== true) {
+          throw validationFailed('Confirm that you independently verified the person\'s identity (identityVerified: true).');
+        }
+
+        await this.stepUp.consume(tx, call.session, call.stepUp, {
+          operation: decision === 'APPROVE' ? GOVERNANCE_STEP_UP.approve : GOVERNANCE_STEP_UP.reject,
+          targetType: 'admin_approval_request',
+          targetId: req.id,
+          targetVersion: req.version,
+          payloadHash: call.contentSha256,
+        });
+
+        const decisionDetails = { requestDigest: keyDigest, bodyDigest: call.contentSha256, identityVerified: body.identityVerified === true };
+        if (decision === 'REJECT') {
+          const closed = await tx.adminApprovalRequest.update({
+            where: { id: req.id },
+            data: {
+              status: 'REJECTED',
+              version: { increment: 1 },
+              checkerKind: 'STAFF',
+              checkerStaffId: call.session.staffId,
+              checkerSessionId: call.session.sessionId,
+              decisionReason: reason,
+              decisionDetails,
+              decidedAt: now,
+            },
+          });
+          await this.audit.record(tx, {
+            actorKind: 'STAFF',
+            actorStaffId: call.session.staffId,
+            sessionId: call.session.sessionId,
+            action: 'STAFF_APPROVAL_REJECTED',
+            targetType: req.targetType,
+            targetId: req.targetId,
+            outcome: 'SUCCESS',
+            requestId: call.meta.requestId,
+            details: { approvalRequestId: req.id, action: req.action },
+          });
+          return closed;
+        }
+
+        // APPROVE: re-check the maker's authority, the target version and the preconditions (stale → STALE).
+        const maker = req.makerStaffId ? locked.find((s) => s.id === req.makerStaffId) : undefined;
+        const makerPerms = maker ? await this.resolver.resolve(maker.id, tx) : null;
+        if (!maker || maker.status !== 'ACTIVE' || maker.recoveryReviewRequiredAt !== null || !makerPerms!.permissions.includes(req.makerPermission)) {
+          return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'MAKER_NO_LONGER_AUTHORISED'));
+        }
+        const target = req.targetStaffId ? (locked.find((s) => s.id === req.targetStaffId) ?? null) : null;
+        const currentVersion =
+          req.action === 'STAFF_INVITE' ? 0 : req.action === 'ROLE_DEFINITION_CHANGE' ? await this.executor.latestRoleVersion(tx, req.targetId) : (target?.version ?? -1);
+        if (currentVersion !== req.targetVersion) {
+          return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'TARGET_VERSION_CHANGED'));
+        }
+        try {
+          await this.executor.precheck(tx, req.action as ApprovalAction, target, req.payload as Record<string, unknown>, now);
+        } catch (e) {
+          if (e instanceof PreconditionFailed) return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, e.code));
+          throw e;
+        }
+
+        await tx.adminApprovalRequest.update({
+          where: { id: req.id },
+          data: {
+            status: 'APPROVED',
+            version: { increment: 1 },
+            checkerKind: 'STAFF',
+            checkerStaffId: call.session.staffId,
+            checkerSessionId: call.session.sessionId,
+            decisionReason: reason,
+            decisionDetails,
+            decidedAt: now,
+            executedAt: now,
+          },
+        });
+        await this.audit.record(tx, {
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_APPROVAL_APPROVED',
+          targetType: req.targetType,
+          targetId: req.targetId,
+          outcome: 'SUCCESS',
+          requestId: call.meta.requestId,
+          details: { approvalRequestId: req.id, action: req.action, checkerKind: 'STAFF' },
+        });
+        const result = await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
+        return tx.adminApprovalRequest.update({ where: { id: req.id }, data: { executionResult: result as Prisma.InputJsonValue } });
+      });
+    } catch (e) {
+      if (denial) {
+        const d = denial as { code: string; reasonCode: string };
+        await this.audit.recordDenial({
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_APPROVAL_DECISION_DENIED',
+          targetType: 'admin_approval_request',
+          targetId: id,
+          outcome: 'DENIED',
+          reasonCode: d.reasonCode,
+          requestId: call.meta.requestId,
+          details: { status: decision },
+        });
+      }
+      asConflict(e);
+    }
+    if (outcome! instanceof CommitThenThrow) throw outcome.error;
+    return this.view(outcome! as RequestRow, call.session.staffId);
+  }
+
+  /** Maker withdraws a pending request (If-Match = request version). No step-up: cancelling reduces risk. */
+  async cancel(call: GovernanceCall, id: string, body: { reason?: unknown }): Promise<Record<string, unknown>> {
+    const ifMatch = parseIfMatch(call.ifMatch);
+    if (ifMatch === null) throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the request version is required.');
+    const reason = body.reason === undefined ? 'Withdrawn by the requester.' : requireReason(body.reason);
+    const now = this.clock.now();
+    const row = await this.prisma
+      .$transaction(async (tx) => {
+        await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+        const req = await this.lockRequest(tx, id);
+        if (!req) throw notFound('The approval request');
+        if (req.makerStaffId !== call.session.staffId) throw forbidden('Only the requester can cancel this request.');
+        if (req.status !== 'PENDING') throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_NOT_PENDING, 'This request has already been closed.', { status: req.status });
+        if (ifMatch !== req.version) throw resourceVersionStale(req.version);
+        const closed = await tx.adminApprovalRequest.update({
+          where: { id },
+          data: { status: 'CANCELLED', version: { increment: 1 }, decidedAt: now, decisionReason: reason },
+        });
+        await this.audit.record(tx, {
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_APPROVAL_CANCELLED',
+          targetType: req.targetType,
+          targetId: req.targetId,
+          outcome: 'SUCCESS',
+          requestId: call.meta.requestId,
+          details: { approvalRequestId: id, action: req.action },
+        });
+        return closed;
+      })
+      .catch(asConflict);
+    return this.view(row, call.session.staffId);
+  }
+
+  /** Closes due PENDING requests as EXPIRED (lazy sweep before reads). */
+  async expireDue(limit = 100): Promise<number> {
+    const now = this.clock.now();
+    const due = await this.prisma.adminApprovalRequest.findMany({ where: { status: 'PENDING', expiresAt: { lte: now } }, select: { id: true }, take: limit });
+    let n = 0;
+    for (const { id } of due) {
+      await this.prisma
+        .$transaction(async (tx) => {
+          await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+          const req = await this.lockRequest(tx, id);
+          if (req && req.status === 'PENDING' && req.expiresAt <= now) {
+            await this.close(tx, req, 'EXPIRED', now, null, 'EXPIRED');
+            n += 1;
+          }
+        })
+        .catch(asConflict);
+    }
+    return n;
+  }
+
+  /** Moves a PENDING request to EXPIRED or STALE (committed) and returns the error to report. */
+  private async close(tx: Tx, req: RequestRow, status: 'EXPIRED' | 'STALE', now: Date, call: GovernanceCall | null, staleReason: string): Promise<HttpException> {
+    await tx.adminApprovalRequest.update({
+      where: { id: req.id },
+      data: { status, version: { increment: 1 }, decidedAt: now, decisionDetails: { staleReason } },
+    });
+    await this.audit.record(tx, {
+      actorKind: call ? 'STAFF' : 'SYSTEM',
+      actorStaffId: call?.session.staffId ?? null,
+      sessionId: call?.session.sessionId ?? null,
+      action: status === 'EXPIRED' ? 'STAFF_APPROVAL_EXPIRED' : 'STAFF_APPROVAL_STALE',
+      targetType: req.targetType,
+      targetId: req.targetId,
+      outcome: 'SUCCESS',
+      reasonCode: staleReason,
+      requestId: call?.meta.requestId ?? null,
+      details: { approvalRequestId: req.id, action: req.action, staleReason },
+    });
+    return status === 'EXPIRED'
+      ? adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_EXPIRED, 'This request expired. Ask the requester to submit it again.', { status: 'EXPIRED' })
+      : adminError(HttpStatus.CONFLICT, ADMIN_ERROR.RESOURCE_VERSION_STALE, 'The target changed since this request was made. It was closed as stale; submit a new request.', {
+          status: 'STALE',
+          staleReason,
+        });
+  }
+
+  async lockRequest(tx: Tx, id: string): Promise<RequestRow | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "admin_approval_requests" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (rows.length === 0) return null;
+    return tx.adminApprovalRequest.findUnique({ where: { id } });
+  }
+
+  // ── Read ──────────────────────────────────────────────────────────────────
+
+  async list(viewerId: string, q: { status?: string; action?: string; targetStaffId?: string; mine?: string; page: number; pageSize: number }) {
+    await this.expireDue();
+    const where: Prisma.AdminApprovalRequestWhereInput = {
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.action ? { action: q.action } : {}),
+      ...(q.targetStaffId ? { targetStaffId: q.targetStaffId } : {}),
+      ...(q.mine === 'made' ? { makerStaffId: viewerId } : {}),
+      ...(q.mine === 'decided' ? { checkerStaffId: viewerId } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.adminApprovalRequest.count({ where }),
+      this.prisma.adminApprovalRequest.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+    ]);
+    const perms = await this.resolver.resolve(viewerId);
+    const items = await Promise.all(rows.map((r) => this.view(r, viewerId, perms.permissions, perms.roles)));
+    return { items, page: q.page, pageSize: q.pageSize, total };
+  }
+
+  async get(viewerId: string, id: string) {
+    await this.expireDue();
+    const row = await this.prisma.adminApprovalRequest.findUnique({ where: { id } });
+    if (!row) throw notFound('The approval request');
+    const history = await this.prisma.adminAuditEvent.findMany({
+      where: { action: { startsWith: 'STAFF_' }, details: { path: ['approvalRequestId'], equals: id } },
+      orderBy: { sequence: 'asc' },
+      select: { occurredAt: true, action: true, actorKind: true, actorStaffId: true, outcome: true, reasonCode: true },
+      take: 50,
+    });
+    return {
+      ...(await this.view(row, viewerId)),
+      history: history.map((h) => ({ occurredAt: utc(h.occurredAt), action: h.action, actorKind: h.actorKind, actorStaffId: h.actorStaffId, outcome: h.outcome, reasonCode: h.reasonCode })),
+    };
+  }
+
+  /** API representation. Never includes digests, idempotency keys, signatures or session ids. */
+  async view(r: RequestRow, viewerId: string, viewerPermissions?: string[], viewerRoles?: string[]): Promise<Record<string, unknown>> {
+    if (!viewerPermissions || !viewerRoles) {
+      const p = await this.resolver.resolve(viewerId);
+      viewerPermissions = p.permissions;
+      viewerRoles = p.roles;
+    }
+    const names = await this.prisma.staffAccount.findMany({
+      where: { id: { in: [r.makerStaffId, r.checkerStaffId, r.targetStaffId].filter((x): x is string => !!x) } },
+      select: { id: true, displayName: true },
+    });
+    const name = (id: string | null) => (id ? (names.find((n) => n.id === id)?.displayName ?? null) : null);
+    const payload = (r.payload ?? {}) as Record<string, unknown>;
+    const status = r.status as ApprovalStatus;
+    let blockedReason: string | null = null;
+    if (status !== 'PENDING') blockedReason = 'NOT_PENDING';
+    else if (r.makerStaffId === viewerId) blockedReason = 'SELF_APPROVAL';
+    else if (r.targetStaffId === viewerId) blockedReason = 'AFFECTED_PARTY';
+    else if (!viewerPermissions.includes(r.checkerPermission)) blockedReason = 'MISSING_PERMISSION';
+    let canApprove = blockedReason === null;
+    if (canApprove && r.emergency) canApprove = false;
+    if (canApprove && r.action === 'ROLE_DEFINITION_CHANGE' && ((payload.added as string[] | undefined) ?? []).length > 0 && viewerRoles.includes(r.targetId)) canApprove = false;
+    return {
+      id: r.id,
+      action: r.action,
+      status,
+      version: r.version,
+      etag: `"${r.version}"`,
+      emergency: r.emergency,
+      target: { type: r.targetType, id: r.targetId, staffId: r.targetStaffId, displayName: name(r.targetStaffId), version: r.targetVersion },
+      maker: r.makerKind === 'STAFF' ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : { kind: 'RECOVERY_AUTHORITY', authorityId: r.makerAuthorityKeyId },
+      checker:
+        r.checkerKind === 'STAFF'
+          ? { kind: 'STAFF', staffId: r.checkerStaffId, displayName: name(r.checkerStaffId) }
+          : r.checkerKind === 'RECOVERY_AUTHORITY'
+            ? { kind: 'RECOVERY_AUTHORITY', authorityId: r.authorityKeyId }
+            : null,
+      requiredMakerPermission: r.makerPermission,
+      requiredCheckerPermission: r.checkerPermission,
+      reason: r.reason,
+      decisionReason: r.decisionReason,
+      staleReason: status === 'STALE' ? (((r.decisionDetails ?? {}) as Record<string, unknown>).staleReason ?? null) : null,
+      details: safePayload(r.action, payload),
+      authorityNotBefore: r.authorityNotBefore ? utc(r.authorityNotBefore) : null,
+      createdAt: utc(r.createdAt),
+      expiresAt: utc(r.expiresAt),
+      decidedAt: r.decidedAt ? utc(r.decidedAt) : null,
+      executedAt: r.executedAt ? utc(r.executedAt) : null,
+      executionResult: r.executionResult ?? null,
+      viewer: {
+        canApprove,
+        canReject: blockedReason === null,
+        canCancel: status === 'PENDING' && r.makerStaffId === viewerId,
+        blockedReason: blockedReason ?? (r.emergency && status === 'PENDING' ? 'EMERGENCY_AUTHORITY_REQUIRED' : canApprove ? null : 'ROLE_CO_BENEFICIARY'),
+        stepUp: {
+          approve: { operation: GOVERNANCE_STEP_UP.approve, targetType: 'admin_approval_request', targetId: r.id, targetVersion: r.version },
+          reject: { operation: GOVERNANCE_STEP_UP.reject, targetType: 'admin_approval_request', targetId: r.id, targetVersion: r.version },
+        },
+      },
+    };
+  }
+}
+
+/** Fields of the stored payload that are safe to show (no digests; identity references are free text ≤120). */
+export function safePayload(action: string, p: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of ['email', 'displayName', 'roleKeys', 'roleKey', 'permissions', 'added', 'removed', 'recoveryAuthorizationId', 'identityVerification']) {
+    if (p[k] !== undefined) out[k] = p[k];
+  }
+  return { action, ...out };
+}

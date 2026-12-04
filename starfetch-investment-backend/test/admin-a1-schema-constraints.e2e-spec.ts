@@ -131,16 +131,20 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
     expect(await t.prisma.staffPermission.findUniqueOrThrow({ where: { key: 'approvals.approve' } })).toMatchObject({ nonGrantable: true });
   });
 
-  it('C-08 the A1 CHECK pins recovery authorizations to RESTRICTED_PENDING_SECURITY_REVIEW (definition check; UPDATE → 55000 is S-31)', async () => {
+  it('C-08 recovery authorizations: A2 replaces the A1 pin with a forward-only status CHECK (definition check; transitions → 55000 are S-31 / A2 suites)', async () => {
     const s = await seedActiveStaff(t, 'c08@synthetic.test');
     const cols = await t.prisma.$queryRawUnsafe<Array<{ column_name: string; is_nullable: string }>>(
       `SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'staff_recovery_authorizations'`,
     );
     expect(cols.map((c) => c.column_name)).toEqual(expect.arrayContaining(['status', 'staffAccountId']));
     const def = await t.prisma.$queryRawUnsafe<Array<{ def: string }>>(
-      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'staff_recovery_authorizations_restricted_a1'`,
+      `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname IN ('staff_recovery_authorizations_restricted_a1', 'staff_recovery_authorizations_status', 'staff_recovery_authorizations_progress') ORDER BY conname`,
     );
-    expect(def[0].def).toContain('RESTRICTED_PENDING_SECURITY_REVIEW');
+    // Phase A2 migration 20261202120000 drops the A1 pin and allows exactly the three recovery states.
+    expect(def.map((d) => (d as { conname?: string }).conname)).toEqual(['staff_recovery_authorizations_progress', 'staff_recovery_authorizations_status']);
+    expect(def[1].def).toContain('RESTRICTED_PENDING_SECURITY_REVIEW');
+    expect(def[1].def).toContain('RECOVERY_APPROVED_REENROLMENT_PENDING');
+    expect(def[1].def).toContain('RECOVERY_COMPLETED');
     expect(s.staffId).toBeTruthy();
   });
 

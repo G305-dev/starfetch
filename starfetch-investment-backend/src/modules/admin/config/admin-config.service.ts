@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MfaKeyring } from '../crypto/mfa-secret.cipher';
+import { parseRecoveryAuthorityConfig, RecoveryAuthorityConfig } from '../governance/recovery-authority';
 
 /**
  * Admin activation and secret configuration (A1 item 1).
@@ -181,13 +182,29 @@ export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
   };
 }
 
+/**
+ * Phase A2 (A2-12): staff governance (directory, approvals, recovery, roles, monitoring) is a separate production
+ * operation and stays OFF unless ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1. It only matters when the admin API itself
+ * is enabled; when it is off, A2 routes answer 503 FEATURE_UNAVAILABLE {feature: STAFF_GOVERNANCE}.
+ */
+export function parseGovernanceEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.ADMIN_STAFF_GOVERNANCE_ENABLED === ADMIN_ENABLED_VALUE;
+}
+
 @Injectable()
 export class AdminConfigService {
   private readonly logger = new Logger('AdminConfig');
   readonly runtime: AdminRuntime;
+  readonly governanceEnabled: boolean;
+  readonly recoveryAuthority: RecoveryAuthorityConfig;
 
   constructor() {
     this.runtime = parseAdminRuntime(process.env);
+    this.governanceEnabled = parseGovernanceEnabled(process.env);
+    this.recoveryAuthority = parseRecoveryAuthorityConfig(process.env);
+    if (this.recoveryAuthority.state === 'disabled' && this.recoveryAuthority.problems.length > 0) {
+      this.logger.error(`ADMIN_EMERGENCY_RECOVERY_MISCONFIGURED: emergency recovery stays disabled. Invalid: ${this.recoveryAuthority.problems.join(', ')}`);
+    }
     if (this.runtime.state === 'misconfigured') {
       // Variable names only — never values.
       this.logger.error(

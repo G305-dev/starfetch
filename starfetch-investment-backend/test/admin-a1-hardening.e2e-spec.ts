@@ -34,6 +34,7 @@ import {
   start,
   totpNow,
   waitForLockWaiters,
+  withTestGuardDisabled,
 } from './utils/admin-test-kit';
 
 /**
@@ -500,8 +501,10 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     for (const k of SUPER_ADMIN_FORBIDDEN_PERMISSIONS) {
       await refused(
         t.prisma.$transaction(async (tx) => {
+          // A2: synthetic approval (request-mirror guard bypassed in this rolled-back transaction only).
+          await tx.$executeRawUnsafe(`ALTER TABLE "staff_role_approvals" DISABLE TRIGGER "staff_role_approvals_a2_guard"`);
           const ap = await tx.staffRoleApproval.create({
-            data: { kind: 'A2_MAKER_CHECKER', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-R03', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: t.clock.now() },
+            data: { kind: 'A2_MAKER_CHECKER', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-R03', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
           });
           await tx.staffRoleDefinition.create({
             data: { roleKey: 'SUPER_ADMIN', version: 50, permissions: [...base, k], status: 'APPROVED', approvalId: ap.id, effectiveAt: t.clock.now() },
@@ -520,9 +523,11 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   });
 
   it('R-04 an approval must belong to the same role; only APPROVED rows may carry one; a not-yet-effective definition confers nothing until its time', async () => {
-    const ap = await t.prisma.staffRoleApproval.create({
-      data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-R04', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: t.clock.now() },
-    });
+    const ap = await withTestGuardDisabled(t.prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+      tx.staffRoleApproval.create({
+        data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-R04', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
+      }),
+    );
     await refused(
       t.prisma.staffRoleDefinition.create({ data: { roleKey: 'MARKETING', version: 9, permissions: ['campaigns.read'], status: 'APPROVED', approvalId: ap.id, effectiveAt: t.clock.now() } }),
       /must reference an approval record for the same role/,
@@ -538,7 +543,12 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     // Maker = checker is refused (A2 precondition).
     const same = randomUUID();
     await refused(
-      t.prisma.staffRoleApproval.create({ data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-SELF', makerStaffId: same, checkerStaffId: same, approvedAt: t.clock.now() } }),
+      // A2: the request-mirror guard fires first (BEFORE trigger); bypass it so the maker≠checker CHECK itself is proven.
+      withTestGuardDisabled(t.prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+        tx.staffRoleApproval.create({
+          data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-SELF', makerStaffId: same, checkerStaffId: same, approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
+        }),
+      ),
       /staff_role_approvals_maker_checker/,
     );
     // Future effectiveAt: nothing now; the permissions appear once the clock passes it.
@@ -551,7 +561,9 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
 
   it('R-05 the newest approved version wins; revoked or pending assignments and roles without an approved definition contribute nothing', async () => {
     const s = await seedActiveStaff(t, email(), ['AUDITOR', 'FINANCE']);
-    await t.prisma.staffRoleAssignment.create({ data: { staffAccountId: s.staffId, roleKey: 'MARKETING', status: 'PENDING_APPROVAL', grantedApprovalId: randomUUID() } });
+    await withTestGuardDisabled(t.prisma, 'staff_role_assignments', 'staff_role_assignments_origin_guard', (tx) =>
+      tx.staffRoleAssignment.create({ data: { staffAccountId: s.staffId, roleKey: 'MARKETING', status: 'PENDING_APPROVAL', grantedApprovalId: randomUUID() } }),
+    );
     await approveRoleDefinitionForTest(t.prisma, 'MARKETING', { now: t.clock.now(), permissions: ['campaigns.read'] });
     await approveRoleDefinitionForTest(t.prisma, 'AUDITOR', { now: t.clock.now(), permissions: ['audit.read'] });
     const live = await loginStaff(t, c, s);

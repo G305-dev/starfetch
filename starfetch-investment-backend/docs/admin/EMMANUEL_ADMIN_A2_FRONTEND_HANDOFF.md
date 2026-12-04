@@ -1,0 +1,173 @@
+# Admin A2 → Frontend Handoff (Emmanuel): Staff Governance, Approval Center, Recovery
+
+**Backend status:** implemented and tested; production flags are **off** until David approves.
+**Machine-readable contract:** `docs/admin/ADMIN_A2_GOVERNANCE_OPENAPI.yaml` (29 operations, regenerate with
+`python3 docs/admin/tools/gen-a2-openapi.py <out>`). A1 contract (auth, MFA, sessions) is unchanged.
+
+**Do not redesign.** Keep the existing admin design system and the **18 sidebar sections** in
+`lib/admin/navigation.ts`, in this order: dashboard, approvals, users, kyc, documents, support, investments, portfolios,
+products, maturities, transactions, finance, reports, campaigns, notifications, staff, audit-logs, settings (plus the
+existing `security` page). A2 only fills **approvals**, **staff**, **security** (and the existing **invitation** page);
+every other section stays as it is.
+
+## 1. Transport (unchanged from A1)
+
+All calls go **browser → admin BFF (Next.js server) → backend**. The BFF signs every request (`SF-ADMIN-HMAC-V1`,
+headers `x-sf-admin-*`, including `x-sf-admin-content-sha256` = SHA-256 of the exact body bytes it forwards). The browser
+never sees the BFF keys. Responses: `{ data: … }` on success; `{ error: { code, message, context?, requestId } }` on
+failure. Responses are `Cache-Control: no-store`. Never log bodies.
+
+Headers the UI/BFF must forward on governance mutations:
+
+| Header | Rule |
+|---|---|
+| `X-CSRF-Token` | the admin CSRF token (A1) on every POST |
+| `Idempotency-Key` | 16–64 chars `[A-Za-z0-9_-]`, new per user intent; reuse it on network retry. Reuse with a different body → `422 IDEMPOTENCY_KEY_REUSED` |
+| `If-Match` | `"<version>"` of the target (staff `version`, role definition version, or approval request `etag`). Missing → `428 PRECONDITION_REQUIRED`; outdated → `409 RESOURCE_VERSION_STALE` (refetch, show "changed by someone else") |
+| `X-SF-Step-Up` | step-up token bound to the operation, target, version and **body hash** (§3) |
+
+## 2. Feature availability and capabilities
+
+`GET /api/v1/admin/governance/capabilities` (always available to a signed-in staff member):
+```json
+{ "data": { "governance": "ENABLED|UNAVAILABLE", "emergencyRecovery": "ENABLED|DISABLED", "credentialDelivery": "OPERATOR_CLI",
+  "permissions": ["staff.read", "approvals.read", …],
+  "actions": { "STAFF_INVITE": { "request": true, "decide": false, "makerPermission": "staff.invite", "checkerPermission": "staff.permissions.approve" }, … } } }
+```
+- `governance: UNAVAILABLE` → show the section shell with an "Available after approval" empty state; every other A2 route
+  returns `503 FEATURE_UNAVAILABLE {feature: "STAFF_GOVERNANCE"}`.
+- Show/hide buttons from `actions[*].request` / `decide`; the backend re-checks everything (never trust the UI).
+
+## 3. Step-up flow (every governance mutation)
+
+1. Build the exact JSON body you will send (e.g. `{"roleKey":"MARKETING","reason":"…"}`) and compute
+   `payloadHash = sha256_hex(bodyBytes)`. Send **byte-identical** bytes later.
+2. `POST /api/v1/admin/governance/step-up` `{ operation, targetType, targetId, targetVersion, payloadHash }` →
+   `{ challengeId, challengeExpiresAt, methods: ["totp"] }`.
+   - Requests: `operation = "governance.request.<ACTION>"`; `targetType` `staff_account` (id = staffId, version = staff
+     version), `staff_directory`/`invite`/0 for invitations, `staff_role`/roleKey/latest version for definition changes.
+   - Decisions: use `viewer.stepUp.approve|reject` from the approval view (`admin_approval_request`, id, version).
+3. Ask for the TOTP code → `POST /api/v1/admin/auth/step-up/verify` `{ challengeId, code }` → `{ stepUpToken, expiresAt }`.
+4. Send the mutation with `X-SF-Step-Up: <stepUpToken>` + `Idempotency-Key` + `If-Match`.
+
+Errors: own account → `400 VALIDATION_FAILED` at step-up; no maker permission → `403 FORBIDDEN`; not an eligible checker →
+`403 FORBIDDEN`; missing/expired/mismatched token → `403 STEP_UP_REQUIRED` / `STEP_UP_INVALID` (restart the step-up; the
+body must not change between steps).
+
+## 4. Endpoints (prefix `/api/v1/admin`)
+
+| Method / path | Permission | Body | Result |
+|---|---|---|---|
+| GET `staff` `?search&status&role&page&pageSize` | `staff.read` | — | paged list (`items`, `page`, `pageSize`, `total`) |
+| GET `staff/{id}` | `staff.read` | — | `id, displayName, email, status, version, etag, bootstrapIdentity, createdAt, activatedAt, suspendedAt, offboardedAt, lastLoginAt, passwordChangedAt, temporarilyLocked, roles[], mfa{enrolled, factors[], unusedRecoveryCodes}, invitation{state, expiresAt, revokeReason, createdAt}\|null, credentialTicket{id, purpose, status, expiresAt, issuedAt}\|null, recovery{restricted:true, recoveryAuthorizationId, status, restrictedAt, approvedAt}\|{restricted:false}, liveSessions, pendingApprovals[{id, action, createdAt, expiresAt}], availableActions` (see §6.1). The **list** row uses the flat boolean `recoveryRestricted`; the **detail** uses `recovery.restricted` |
+| GET `staff/{id}/sessions` | `staff.sessions.read` | — | sessions (no tokens) |
+| GET `staff/{id}/history` | `staff.read` | — | audit-derived history |
+| GET `staff/{id}/effective-permissions` | `staff.read` | — | resolved permissions |
+| POST `staff/invitations` | `staff.invite` | `{email, displayName, roleKeys[1–3], reason}` | `202` approval request |
+| POST `staff/{id}/invitation/reissue` · `/invitation/revoke` | `staff.invite` | `{reason}` | `202` |
+| POST `staff/{id}/suspend` · `/reinstate` · `/offboard` | `staff.suspend.request` · `staff.reinstate.request` · `staff.offboard.request` | `{reason}` | `202` |
+| POST `staff/{id}/sessions/revoke` | `staff.sessions.revoke.request` | `{reason}` | `202` |
+| POST `staff/{id}/mfa-reset` | `staff.mfa.reset.request` | `{identityVerification:{method, reference}, reason}` | `202` |
+| POST `staff/{id}/recovery-review` | `staff.mfa.reset.request` | `{recoveryAuthorizationId, identityVerification:{method, reference}, reason, emergency?}` | `202` (see §6) |
+| POST `staff/{id}/roles/grant` · `/roles/revoke` | `staff.role.assign.request` | `{roleKey, reason}` | `202` |
+| GET `roles` · `roles/{roleKey}` | `staff.read` | — | definitions + versions + status |
+| POST `roles/{roleKey}/definition-changes` | `staff.role.assign.request` | `{permissions[], reason}` | `202` |
+| GET `permissions` | `staff.read` | — | catalogue (grantable flag) |
+| GET `approvals` `?status&action&targetStaffId&mine=made|decided&page&pageSize` | `approvals.read` | — | paged approval views |
+| GET `approvals/{id}` | `approvals.read` | — | approval view |
+| POST `approvals/{id}/approve` | route: `approvals.read`; then the checker permission of the request (`staff.permissions.approve`, or `staff.mfa.reset.approve` for MFA reset/recovery) | `{reason, identityVerified?}` (`identityVerified:true` required for MFA reset / recovery) | `200` view (executed) |
+| POST `approvals/{id}/reject` | route: `approvals.read`; then the checker permission | `{reason}` | `200` |
+| POST `approvals/{id}/cancel` | maker only | `{reason}` | `200` (no step-up) |
+| GET `security/events` `?category&outcome&staffId&from&to&page&pageSize` | `security.monitor.read` | — | events; categories FAILED_AUTH, MFA_RESETS, RECOVERY, SESSION_REVOCATIONS, PERMISSION_CHANGES, INVITATIONS, STATUS_CHANGES, MAKER_CHECKER (unknown category → 400); `from`/`to` ISO-8601 UTC with `Z`; `staffId` UUID |
+| GET `security/summary` | `security.monitor.read` | — | counts per category |
+
+`reason`: 8–2000 characters, required everywhere. `identityVerification.method`: `VIDEO_CALL`, `IN_PERSON`,
+`CALLBACK_REGISTERED_PHONE`, `LINE_MANAGER_ATTESTATION`; `reference`: 3–120 chars, a case/ticket reference, **not**
+personal data. Role keys: `SUPER_ADMIN`, `OPERATIONS`, `COMPLIANCE`, `FINANCE`, `INVESTMENT_MANAGER`, `MARKETING`, `AUDITOR`.
+
+## 5. Approval view (render exactly from these fields)
+
+`id, action, status, version, etag, emergency, target{type,id,staffId,displayName,version}, maker{kind,staffId|authorityId,displayName},
+checker, requiredMakerPermission, requiredCheckerPermission, reason, decisionReason, staleReason, details (safe payload),
+authorityNotBefore, createdAt, expiresAt, decidedAt, executedAt, executionResult,
+viewer{canApprove, canReject, canCancel, blockedReason, stepUp{approve, reject}}`.
+
+- Statuses: `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `EXPIRED`, `STALE` (target changed before execution:
+  show `staleReason`, offer "create a new request").
+- `blockedReason` → UI copy: `SELF_APPROVAL` "You made this request", `AFFECTED_PARTY` "This request concerns you",
+  `MISSING_PERMISSION` "Needs <requiredCheckerPermission>", `NOT_PENDING`, `EMERGENCY_AUTHORITY_REQUIRED` "Approved by an
+  independent recovery authority outside the portal", `ROLE_CO_BENEFICIARY` "You hold this role; another approver is needed".
+- Pending TTL 72 h (emergency 7 days). Show `expiresAt` and, for emergency, `authorityNotBefore` (cool-off end).
+- Never show approve/reject when `canApprove`/`canReject` is false; the backend would refuse (`403 SELF_APPROVAL_FORBIDDEN`,
+  `403 AFFECTED_PARTY_FORBIDDEN`, `403 FORBIDDEN`) and audits the attempt.
+
+## 6. Staff detail states and recovery
+
+| State | Display | Actions |
+|---|---|---|
+| `ACTIVE` | normal | suspend, sessions revoke, MFA reset, role grant/revoke, offboard |
+| `INVITED` / `PENDING_MFA` (statuses: INVITED, PENDING_MFA, ACTIVE, SUSPENDED, OFFBOARDED); `invitation.state` OPEN / ACCEPTED_PENDING_MFA / COMPLETED / EXPIRED / REVOKED | "Invitation approved – credentials are issued by the operator" (`credentialDelivery: OPERATOR_CLI`) | reissue, revoke |
+| `SUSPENDED` / `OFFBOARDED` | badge | reinstate (if suspended) |
+| `recovery.restricted: true` (list: `recoveryRestricted`) | red banner "Recovery review required – sign-in blocked" | **Request recovery** |
+| pending request exists | "Pending approval" link to the request | cancel (maker) |
+
+### 6.1 `availableActions` (drive every action button from this, never from the role name)
+
+`availableActions` is an object keyed by staff action name. Each value is `{state, reason?, approvalRequestId?, requiredPermission, stepUp?}`:
+
+| `state` | Meaning | UI |
+|---|---|---|
+| `AVAILABLE` | the viewer may request it now; `stepUp` = `{operation, targetType:"staff_account", targetId, targetVersion}` to send to `governance/step-up` (+ `payloadHash` of the exact body) | enabled button |
+| `DENIED` | `reason` `OWN_ACCOUNT` or `MISSING_PERMISSION` | hide (or disabled with tooltip) |
+| `PENDING_APPROVAL` | a request already exists: `approvalRequestId` | link "Pending approval" |
+| `UNAVAILABLE` | precondition fails; `reason` is the backend error code (e.g. `INVALID_STATE`, `LAST_SUPER_ADMIN_PROTECTED`) | disabled with reason |
+| `RECOVERY_RESTRICTED` | blocked while the account awaits recovery review | disabled; show the recovery banner |
+
+Request recovery (`recovery-review`):
+- Standard: `emergency` omitted/false. If no other staff can approve → `409 NO_ELIGIBLE_CHECKER` with
+  `context.emergencyRecovery: "AVAILABLE" | "DISABLED"`. If AVAILABLE, offer "Request emergency recovery"; if DISABLED,
+  show "Contact the security lead (emergency recovery is not enabled)".
+- Emergency: `emergency: true` → `202` with `viewer.canApprove: false`, `blockedReason: EMERGENCY_AUTHORITY_REQUIRED`,
+  `authorityNotBefore`. If a staff checker exists → `422 INVALID_STATE` ("use the standard request"). Disabled →
+  `503 FEATURE_UNAVAILABLE {feature: "EMERGENCY_RECOVERY"}`.
+- After approval the person returns to the invitation flow (new password + new authenticator); the banner clears only
+  when that is complete.
+
+Business-rule errors to map: `422 ROLE_CONFLICT {conflicts}` (SA+FINANCE, SA+COMPLIANCE, AUDITOR+any),
+`409 LAST_SUPER_ADMIN_PROTECTED`, `409 APPROVAL_ALREADY_PENDING`, `409 APPROVAL_NOT_PENDING`, `409 APPROVAL_EXPIRED`,
+`409 CONFLICT` (e.g. role already held), `400 VALIDATION_FAILED`, `404 NOT_FOUND`, `429 RATE_LIMITED` (Retry-After),
+`401 UNAUTHENTICATED` (go to login).
+
+## 7. Invitation / credential delivery
+
+- The API **never returns** invitation tokens or PINs. After approval, the operator issues them with the CLI and sends
+  the **link** and the **PIN** by two channels.
+- The link is `https://<admin host>/admin/invitation#invitation=<token>`. The existing
+  `components/admin/login/AdminInvitationAccept.tsx` already reads the `#invitation=` fragment and strips it from the
+  address bar: keep that behaviour, do not move the token into a query string, do not log it, do not send it to analytics.
+- Flow: accept (`POST /admin/auth/invitations/accept {invitationToken, password}`) → login → enrol TOTP with the PIN →
+  confirm → verify (A1 endpoints, unchanged).
+
+## 8. Loading / empty / error states (all A2 screens)
+
+| Condition | UI |
+|---|---|
+| loading | skeleton rows (existing table skeleton) |
+| empty | "No pending approvals" / "No staff match the filters" |
+| `503 FEATURE_UNAVAILABLE` | "This feature is not enabled yet" (no retry spam) |
+| `403 FORBIDDEN` | "You do not have access" (hide the action next time from capabilities) |
+| restricted account (`RECOVERY_REVIEW_PENDING` at login) | A1 login message, unchanged |
+| network / 5xx | inline retry; keep the same `Idempotency-Key` for the retry |
+
+## 9. Feature flags (backend env, not frontend)
+
+`ADMIN_STAFF_GOVERNANCE_ENABLED`, `ADMIN_EMERGENCY_RECOVERY_ENABLED` (+ keys and cool-off). The UI reads availability
+only from `governance/capabilities`; do not add frontend env flags for these.
+
+## 10. Test checklist for the UI
+
+Self-approval hidden; affected party hidden; stale version refetch; double-click (same Idempotency-Key) → one request;
+step-up cancelled → nothing sent; emergency banner and cool-off countdown; capabilities UNAVAILABLE empty state;
+invitation fragment stripped; no secrets in console/network logs beyond the BFF.
+
+_Verified against the controller/service source at checkpoint (paths, query parameters, permissions, detail fields, `availableActions`, statuses, security-event categories) on 2026-12-03._

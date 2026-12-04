@@ -59,7 +59,11 @@ export class StaffStepUpService {
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
   ) {}
 
-  async start(ctx: AdminSessionContext, binding: StepUpBinding, meta: RequestMeta) {
+  /**
+   * A2 (A2-11): `resolveVersion` supplies the current version of a governance target (another staff member, a role,
+   * an approval request). Without it the A1 own-target rules apply unchanged.
+   */
+  async start(ctx: AdminSessionContext, binding: StepUpBinding, meta: RequestMeta, resolveVersion?: (tx: Tx) => Promise<number | null>) {
     const p = ADMIN_POLICY.stepUpPerSession;
     await this.limiter.enforce('step-up-session', ctx.sessionId, p.limit, p.windowSeconds);
     const factor = await this.mfa.activeFactor(ctx.staffId);
@@ -70,8 +74,9 @@ export class StaffStepUpService {
       // H-10: the target version is checked here, under the staff lock, so a
       // stale client learns it now (409 + currentVersion) instead of after a
       // TOTP code has been spent on a grant that could never be used.
-      const currentVersion =
-        binding.targetType === 'staff_account'
+      const currentVersion = resolveVersion
+        ? await resolveVersion(tx)
+        : binding.targetType === 'staff_account'
           ? staff.version
           : ((await tx.staffMfaFactor.findFirst({ where: { id: binding.targetId, staffAccountId: ctx.staffId }, select: { version: true } }))?.version ?? null);
       if (currentVersion === null) throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.VALIDATION_FAILED, 'Step-up target is not valid for this operation.');

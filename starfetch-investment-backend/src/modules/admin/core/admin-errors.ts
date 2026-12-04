@@ -33,6 +33,26 @@ export const ADMIN_ERROR = {
   RECOVERY_SECURITY_REVIEW_REQUIRED: 'RECOVERY_SECURITY_REVIEW_REQUIRED',
   /** Hardening H-10: the step-up / If-Match target version is no longer current. */
   RESOURCE_VERSION_STALE: 'RESOURCE_VERSION_STALE',
+  // ── Phase A2 (staff governance / maker-checker) ──
+  /** A0 maker-checker §4.7: the maker (or the affected staff member) tried to decide the request. */
+  SELF_APPROVAL_FORBIDDEN: 'SELF_APPROVAL_FORBIDDEN',
+  AFFECTED_PARTY_FORBIDDEN: 'AFFECTED_PARTY_FORBIDDEN',
+  /** The request is not PENDING any more (approved, rejected, cancelled, expired or stale). */
+  APPROVAL_NOT_PENDING: 'APPROVAL_NOT_PENDING',
+  APPROVAL_EXPIRED: 'APPROVAL_EXPIRED',
+  /** A pending request for the same action and target already exists (context.approvalRequestId). */
+  APPROVAL_ALREADY_PENDING: 'APPROVAL_ALREADY_PENDING',
+  /** Idempotency-Key reused with a different body. */
+  IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
+  IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
+  PRECONDITION_REQUIRED: 'PRECONDITION_REQUIRED',
+  /** The action is not valid for the target's current state (wrong stage, 422). */
+  INVALID_STATE: 'INVALID_STATE',
+  LAST_SUPER_ADMIN_PROTECTED: 'LAST_SUPER_ADMIN_PROTECTED',
+  ROLE_CONFLICT: 'ROLE_CONFLICT',
+  NOT_FOUND: 'NOT_FOUND',
+  /** No eligible independent checker exists (context.emergencyRecovery: AVAILABLE | DISABLED). */
+  NO_ELIGIBLE_CHECKER: 'NO_ELIGIBLE_CHECKER',
 } as const;
 
 /** 423 Locked is not in this Nest version's HttpStatus enum. */
@@ -107,3 +127,17 @@ export const recoveryReviewRequired = (context: Record<string, unknown>) =>
 /** Hardening H-10. */
 export const resourceVersionStale = (currentVersion: number) =>
   adminError(HttpStatus.CONFLICT, ADMIN_ERROR.RESOURCE_VERSION_STALE, 'This item changed. Reload and try again.', { currentVersion });
+
+// ── Phase A2 helpers ──────────────────────────────────────────────────────────
+
+/** A2-12: the governance feature flag is off (distinct from "denied" and from the generic disabled-API 404). */
+export const governanceUnavailable = (feature = 'STAFF_GOVERNANCE') =>
+  adminError(HttpStatus.SERVICE_UNAVAILABLE, ADMIN_ERROR.FEATURE_UNAVAILABLE, 'This feature is not available yet.', { feature });
+
+export const forbidden = (message = 'You do not have permission for this action.', context?: Record<string, unknown>) =>
+  adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.FORBIDDEN, message, context);
+
+export const notFound = (what = 'The item') => adminError(HttpStatus.NOT_FOUND, ADMIN_ERROR.NOT_FOUND, `${what} was not found.`);
+
+export const invalidState = (message: string, context?: Record<string, unknown>) =>
+  adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.INVALID_STATE, message, context);
