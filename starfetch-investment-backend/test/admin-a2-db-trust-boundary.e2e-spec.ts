@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ADMIN_COOKIES } from '../src/modules/admin/admin.constants';
@@ -82,7 +82,7 @@ const INVALID = /AUTHZ_EVIDENCE_INVALID/;
 const BOUNDARY = /AUTHZ_BOUNDARY/;
 const DENIED = /permission denied/;
 
-describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-15; restricted runtime role)', () => {
+describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-17; restricted runtime role)', () => {
   let t: AdminTestApp;
   let c: SignedAdminClient;
   let rt: PrismaClient;
@@ -166,6 +166,35 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
 
   async function passwordReset(staffId: string, evidence?: string, id = randomUUID(), tokenHash = hex(), expiresAt = new Date(Date.now() + 1200e3)) {
     return rt.staffPasswordReset.create({ data: { id, staffAccountId: staffId, tokenHash, expiresAt, createdAt: new Date(), authzEvidence: evidence } });
+  }
+
+  /** Runs the monitoring job (separate process, as in production) against `dir`. */
+  function runMonitor(dir: string, url: string, extra: string[] = []) {
+    const r = spawnSync(process.execPath, [join(__dirname, '..', 'scripts', 'admin-authz-monitor.mjs'), '--dir', dir, ...extra], {
+      env: { ...process.env, ADMIN_AUDITOR_DATABASE_URL: url },
+      encoding: 'utf8',
+      timeout: 120_000,
+    });
+    const line = r.stdout.trim().split('\n').pop() ?? '{}';
+    type Finding = { finding: string; seq?: string; batch?: number; fields?: string[]; detail?: string };
+    return {
+      code: r.status,
+      out: JSON.parse(line) as Record<string, unknown> & { exportHead?: unknown; exportFindings?: Finding[]; reconcileFindings?: unknown[]; ledgerProblems?: unknown[]; lateEntries?: string[]; exported?: number; error?: string },
+    };
+  }
+
+  /** Every exported ledger record in `dir` (batch header lines skipped). */
+  function exportedRecords(dir: string): Record<string, string>[] {
+    return readdirSync(dir)
+      .filter((f) => /^batch-\d{10}\.ndjson$/.test(f))
+      .sort()
+      .flatMap((f) => readFileSync(join(dir, f), 'utf8').trim().split('\n').slice(1))
+      .map((l) => JSON.parse(l) as Record<string, string>);
+  }
+
+  async function ledgerSeqOf(rowId: string): Promise<string> {
+    const r = await q<{ seq: string }>(t.prisma, 'SELECT "seq" FROM "admin_authz"."evidence_ledger" WHERE "rowId" = $1 ORDER BY "seq" DESC LIMIT 1', rowId);
+    return r[0].seq;
   }
 
   // ── TB-01 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -627,15 +656,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
 
   it('TB-15 the independent monitoring job (auditor credential): exports new ledger entries append-only, reconciles clean, alerts on an owner-DDL bypass, refuses any credential that can write the protected tables', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fas-monitor-'));
-    const monitor = (url: string, extra: string[] = []) => {
-      const r = spawnSync(process.execPath, [join(__dirname, '..', 'scripts', 'admin-authz-monitor.mjs'), '--dir', dir, ...extra], {
-        env: { ...process.env, ADMIN_AUDITOR_DATABASE_URL: url },
-        encoding: 'utf8',
-        timeout: 120_000,
-      });
-      const line = r.stdout.trim().split('\n').pop() ?? '{}';
-      return { code: r.status, out: JSON.parse(line) as Record<string, unknown> & { reconcileFindings?: Array<{ rowId: string; finding: string }> } };
-    };
+    const monitor = (url: string, extra: string[] = []) => runMonitor(dir, url, extra);
     try {
       const s = await seedActiveStaff(t, email());
       await realSession(s);
@@ -644,7 +665,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       expect(Number(first.out.exported)).toBeGreaterThan(0);
       const files = readdirSync(dir);
       expect(files.length).toBeGreaterThan(0);
-      const lines = files.flatMap((f) => readFileSync(join(dir, f), 'utf8').trim().split('\n')).map((l) => JSON.parse(l) as Record<string, string>);
+      const lines = exportedRecords(dir);
       expect(Object.keys(lines[0]).sort()).toEqual(['dbUser', 'entryHash', 'kid', 'mac', 'operation', 'recordedAt', 'rowId', 'seq', 'tableName']);
       expect(lines.some((l) => l.tableName === 'staff_sessions')).toBe(true);
       // Idempotent: nothing new → nothing exported, nothing overwritten.
@@ -675,6 +696,176 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── TB-16 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it('TB-16 late commit: a ledger entry whose transaction commits AFTER a higher sequence number was exported is exported by the next run (no high-water-mark loss, no duplicates)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fas-monitor-late-'));
+    try {
+      const a = await seedActiveStaff(t, email());
+      const b = await seedActiveStaff(t, email());
+      expect(runMonitor(dir, AUDITOR_URL).out.status).toBe('CLEAN');
+      const resetOf = (staffId: string) => {
+        const id = randomUUID();
+        const tokenHash = hex();
+        const expiresAt = new Date(Date.now() + 1200e3);
+        return { id, tokenHash, expiresAt, ev: testSealer.seal('staff_password_resets', 'I', id, { staffAccountId: staffId, tokenHash, expiresAt: expiresAt.getTime() }) };
+      };
+      const ra = resetOf(a.staffId);
+      const rb = resetOf(b.staffId);
+      // Connection 1 (runtime role): the guarded insert takes ledger seq k, and the transaction stays OPEN.
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let inserted!: () => void;
+      const insertedP = new Promise<void>((r) => (inserted = r));
+      const held = rt.$transaction(
+        async (tx) => {
+          await tx.staffPasswordReset.create({ data: { id: ra.id, staffAccountId: a.staffId, tokenHash: ra.tokenHash, expiresAt: ra.expiresAt, createdAt: new Date(), authzEvidence: ra.ev } });
+          inserted();
+          await gate;
+        },
+        { timeout: 180_000, maxWait: 10_000 },
+      );
+      await insertedP;
+      // Connection 2 (runtime role): takes seq k+1 and commits first.
+      await passwordReset(b.staffId, rb.ev, rb.id, rb.tokenHash, rb.expiresAt);
+      const seqB = await ledgerSeqOf(rb.id);
+      const first = runMonitor(dir, AUDITOR_URL);
+      expect([first.code, first.out.status, first.out.exported]).toEqual([0, 'CLEAN', 1]);
+      expect(exportedRecords(dir).map((r) => r.rowId)).toContain(rb.id);
+      expect(exportedRecords(dir).map((r) => r.rowId)).not.toContain(ra.id); // invisible: not committed yet
+      // The lower sequence number commits now.
+      release();
+      await held;
+      const seqA = await ledgerSeqOf(ra.id);
+      expect(BigInt(seqA)).toBeLessThan(BigInt(seqB));
+      const second = runMonitor(dir, AUDITOR_URL);
+      expect([second.code, second.out.status, second.out.exported, second.out.lateEntries]).toEqual([0, 'CLEAN', 1, [seqA]]);
+      const third = runMonitor(dir, AUDITOR_URL, ['--full']);
+      expect([third.code, third.out.status, third.out.exported]).toEqual([0, 'CLEAN', 0]);
+      const seqs = exportedRecords(dir).map((r) => r.seq);
+      expect(new Set(seqs).size).toBe(seqs.length); // no duplicates
+      expect(seqs).toEqual(expect.arrayContaining([seqA, seqB]));
+      const ledger = await q<{ n: string }>(t.prisma, 'SELECT count(*)::text AS n FROM "admin_authz"."evidence_ledger"');
+      expect(String(seqs.length)).toBe(ledger[0].n); // the export is complete
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // ── TB-17 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it('TB-17 historical comparison and export integrity: an owner-DDL rewrite / deletion of an exported ledger entry (invisible to verify_ledger and reconcile) and a tampered or removed export object are findings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fas-monitor-hist-'));
+    const legacyDir = mkdtempSync(join(tmpdir(), 'fas-monitor-legacy-'));
+    const LEDGER = '"admin_authz"."evidence_ledger"';
+    let saved: Record<string, unknown>[] = [];
+    try {
+      const s = await seedActiveStaff(t, email());
+      const kept = randomUUID();
+      const gone = randomUUID();
+      for (const [id, tokenHash] of [[kept, hex()], [gone, hex()]] as Array<[ReturnType<typeof randomUUID>, string]>) {
+        const expiresAt = new Date(Date.now() + 1200e3);
+        await passwordReset(s.staffId, testSealer.seal('staff_password_resets', 'I', id, { staffAccountId: s.staffId, tokenHash, expiresAt: expiresAt.getTime() }), id, tokenHash, expiresAt);
+      }
+      const seqKept = await ledgerSeqOf(kept);
+      const seqGone = await ledgerSeqOf(gone);
+      expect(runMonitor(dir, AUDITOR_URL, ['--full']).out.status).toBe('CLEAN');
+      expect(runMonitor(dir, AUDITOR_URL).out.exported).toBe(0); // repeated run: idempotent
+
+      // Historical rewrite with owner DDL (append-only triggers disabled): entry `kept` is attributed to another role
+      // with a RECOMPUTED, consistent entryHash; entry `gone` is deleted together with its row. Both are internally
+      // consistent afterwards — only the comparison with the independently exported records can see them.
+      saved = await t.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM ${LEDGER} WHERE "seq" IN ($1::bigint, $2::bigint) ORDER BY "seq"`, seqKept, seqGone);
+      await t.prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
+        await tx.$executeRawUnsafe(
+          `UPDATE ${LEDGER} SET "dbUser" = 'starfetch_admin_cli',
+             "entryHash" = encode(sha256(convert_to(concat_ws('|', "seq"::text, "tableName", "operation", "rowId", 'starfetch_admin_cli', "kid", "mac",
+                                                   floor(extract(epoch FROM "recordedAt") * 1000)::bigint::text), 'UTF8')), 'hex')
+           WHERE "seq" = $1::bigint`,
+          seqKept,
+        );
+        await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" = $1::bigint`, seqGone);
+        await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} ENABLE TRIGGER USER`);
+        await tx.staffPasswordReset.delete({ where: { id: gone } });
+      });
+      const alert = runMonitor(dir, AUDITOR_URL, ['--full']);
+      expect([alert.code, alert.out.status, alert.out.exported]).toEqual([2, 'FINDINGS', 0]);
+      expect(alert.out.reconcileFindings).toEqual([]); // DB-internal checks are blind to this rewrite …
+      expect(alert.out.ledgerProblems).toEqual([]);
+      expect(alert.out.exportFindings!.map((f) => [f.finding, f.seq, f.fields ?? null])).toEqual([
+        ['EXPORTED_ENTRY_ALTERED', seqKept, ['dbUser', 'entryHash']], // … the exported copy is not
+        ['EXPORTED_ENTRY_MISSING', seqGone, null],
+      ]);
+
+      // Restore the ledger (owner DDL), then the job is clean again.
+      await t.prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
+        await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" IN ($1::bigint, $2::bigint)`, seqKept, seqGone);
+        await tx.$executeRawUnsafe(`INSERT INTO ${LEDGER} SELECT * FROM jsonb_populate_recordset(NULL::${LEDGER}, $1::jsonb)`, JSON.stringify(saved, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
+        await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} ENABLE TRIGGER USER`);
+      });
+      saved = [];
+      expect(runMonitor(dir, AUDITOR_URL, ['--full']).out.status).toBe('CLEAN');
+
+      // Export integrity: an edited export object is detected even when the DB is untouched.
+      const first = join(dir, 'batch-0000000001.ndjson');
+      const original = readFileSync(first, 'utf8');
+      chmodSync(first, 0o640);
+      const ls = original.split('\n');
+      ls[1] = JSON.stringify({ ...(JSON.parse(ls[1]) as Record<string, string>), dbUser: 'tampered_role' });
+      writeFileSync(first, ls.join('\n'));
+      const edited = runMonitor(dir, AUDITOR_URL);
+      expect([edited.code, edited.out.status]).toEqual([2, 'FINDINGS']);
+      expect(edited.out.exportFindings!.map((f) => f.finding)).toEqual(expect.arrayContaining(['EXPORT_FILE_ALTERED', 'EXPORTED_ENTRY_ALTERED']));
+      writeFileSync(first, original);
+      expect(runMonitor(dir, AUDITOR_URL).out.status).toBe('CLEAN');
+      // A removed NEWEST batch is invisible to the hash chain; the previous run's exportHead (kept outside the
+      // destination by the scheduler) detects it.
+      const extra = randomUUID();
+      const extraHash = hex();
+      const extraExp = new Date(Date.now() + 1200e3);
+      await passwordReset(s.staffId, testSealer.seal('staff_password_resets', 'I', extra, { staffAccountId: s.staffId, tokenHash: extraHash, expiresAt: extraExp.getTime() }), extra, extraHash, extraExp);
+      const grown = runMonitor(dir, AUDITOR_URL);
+      expect([grown.code, grown.out.exported]).toEqual([0, 1]);
+      const head = grown.out.exportHead as { batch: number; sha256: string };
+      expect(head.batch).toBe(2);
+      expect(runMonitor(dir, AUDITOR_URL, ['--expect-head', `${head.batch}:${head.sha256}`]).out.status).toBe('CLEAN');
+      rmSync(join(dir, 'batch-0000000002.ndjson'));
+      const truncated = runMonitor(dir, AUDITOR_URL, ['--expect-head', `${head.batch}:${head.sha256}`]);
+      expect([truncated.code, truncated.out.status]).toEqual([2, 'FINDINGS']);
+      expect(truncated.out.exportFindings!.map((f) => f.finding)).toEqual(['EXPORT_TRUNCATED']);
+      // A removed MIDDLE batch breaks the chain (finding); its entries are re-exported rather than lost.
+      const before = exportedRecords(dir).length;
+      rmSync(first);
+      const removed = runMonitor(dir, AUDITOR_URL);
+      expect([removed.code, removed.out.status]).toEqual([2, 'FINDINGS']);
+      expect(removed.out.exportFindings!.some((f) => f.finding === 'EXPORT_CHAIN_BROKEN' && f.batch === 2)).toBe(true);
+      expect(Number(removed.out.exported)).toBeGreaterThan(0);
+      const after = exportedRecords(dir).map((r) => r.seq);
+      expect(after.length).toBe(before);
+      expect(new Set(after).size).toBe(after.length);
+
+      // A destination with pre-correction exports (no header/chain) is refused, not silently ignored (exit 1).
+      writeFileSync(join(legacyDir, 'ledger-000000000001-000000000002.ndjson'), '{}\n');
+      const legacy = runMonitor(legacyDir, AUDITOR_URL);
+      expect([legacy.code, legacy.out.status]).toEqual([1, 'ERROR']);
+      expect(String(legacy.out.error)).toMatch(/pre-correction ledger-\*\.ndjson exports/);
+    } finally {
+      if (saved.length) {
+        // A failed assertion above must not leave the shared test ledger rewritten.
+        await t.prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
+          await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" = ANY($1::bigint[])`, saved.map((r) => String(r.seq)));
+          await tx.$executeRawUnsafe(`INSERT INTO ${LEDGER} SELECT * FROM jsonb_populate_recordset(NULL::${LEDGER}, $1::jsonb)`, JSON.stringify(saved, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
+          await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} ENABLE TRIGGER USER`);
+        });
+      }
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(legacyDir, { recursive: true, force: true });
     }
   });
 });

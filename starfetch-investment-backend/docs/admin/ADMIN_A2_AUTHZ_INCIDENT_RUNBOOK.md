@@ -7,7 +7,7 @@ tokens or database URLs into tickets or chat.
 
 | Trigger | Severity |
 |---|---|
-| Monitoring job exit 2 (`reconcileFindings` or `ledgerProblems` non-empty) | **P1** |
+| Monitoring job exit 2 (`reconcileFindings`, `ledgerProblems` or `exportFindings` non-empty) | **P1** |
 | Suspected leak of `ADMIN_AUTHZ_EVIDENCE_KEY` (env dump, log, laptop with `cli.env` lost) | **P1** |
 | Suspected leak of the runtime or CLI database credential | P2 (the boundary refuses forged writes; rotate anyway) |
 | Owner credential used outside an approved change window | **P1** |
@@ -28,6 +28,22 @@ tokens or database URLs into tickets or chat.
      sessions and the change calendar.
    * `MAC_MISMATCH` / `ENTRY_HASH_MISMATCH` / `UNKNOWN_KEY` → the ledger was modified by someone acting as the custody
      role or a superuser. Compare with the exported copy (the copy wins).
+   * `EXPORTED_ENTRY_ALTERED` / `EXPORTED_ENTRY_MISSING` → an entry that was already exported has since been rewritten
+     or deleted in the database. This is owner/superuser-level access (append-only triggers disabled, or the custody
+     role). It holds even when `verify_ledger` and `reconcile` are clean, because the rewrite may be internally
+     consistent. The exported record is authoritative; treat the affected rows as suspect.
+   * `LATE_ENTRY_OUTSIDE_WINDOW` → an entry appeared below already-exported sequence numbers with an old `recordedAt`.
+     Either a long-stalled transaction (check `pg_stat_activity` and backend logs at that time) or a retroactively
+     inserted entry (owner/custody role). Treat it as the latter until shown otherwise.
+   * `EXPORT_FILE_ALTERED` / `EXPORT_CHAIN_BROKEN` / `EXPORT_DUPLICATE_SEQ` / `EXPORT_TRUNCATED` → the **destination**
+     was tampered with, or (directory destination) lost. Check the destination's access logs (S3: CloudTrail data
+     events) and who controls the `exportHead` anchor.
+     * Do not delete or "repair" objects. The job keeps re-exporting missing entries from the database, so new records
+       are not lost while the incident is open.
+     * Entries that were deleted from both places cannot be recovered from this copy.
+   * **No finding does not mean no compromise.** A compromised backend minting valid evidence for guard-passing writes
+     produces a clean run (R3). If a backend compromise is suspected, review the exported ledger for the suspected
+     window by hand: who wrote what, compared with staff requests (`ADMIN_A2_AUTHZ_MONITORING.md` §4/§5).
 4. **Remediate** through governance, never by deleting evidence: revoke forged role assignments (restrictive), offboard
    or re-recover affected accounts through the normal maker-checker / independent recovery flows, rotate the owner
    credential, then rotate the evidence key (§4).
