@@ -16,6 +16,8 @@ export function syntheticAdminEnv(overrides: Record<string, string | undefined> 
     ADMIN_RATE_LIMIT_REDIS_REST_URL: 'https://admin-rl.example.test',
     ADMIN_RATE_LIMIT_REDIS_REST_TOKEN: 'synthetic-token-0123456789',
     ADMIN_STAFF_EMAIL_POLICY: 'any-domain-invitation-only',
+    ADMIN_AUTHZ_EVIDENCE_KEY_ID: 'authz-v1',
+    ADMIN_AUTHZ_EVIDENCE_KEY: key(),
     ...overrides,
   };
 }
@@ -50,6 +52,8 @@ describe('parseAdminRuntime', () => {
     'ADMIN_RATE_LIMIT_REDIS_REST_URL',
     'ADMIN_RATE_LIMIT_REDIS_REST_TOKEN',
     'ADMIN_STAFF_EMAIL_POLICY',
+    'ADMIN_AUTHZ_EVIDENCE_KEY',
+    'ADMIN_AUTHZ_EVIDENCE_KEY_ID',
   ])('fails safe (misconfigured) when %s is missing', (name) => {
     const rt = parseAdminRuntime(syntheticAdminEnv({ [name]: undefined }));
     expect(rt.state).toBe('misconfigured');
@@ -89,6 +93,27 @@ describe('parseAdminRuntime', () => {
       }),
     );
     expect(rt.state).toBe('misconfigured');
+  });
+
+  it('A2-FAS: the authorization evidence key is separated from every other admin and foreign secret', () => {
+    const shared = key();
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_AUTHZ_EVIDENCE_KEY: shared, ADMIN_CSRF_HMAC_SECRET: shared })).state).toBe('misconfigured');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_AUTHZ_EVIDENCE_KEY: shared, JWT_ACCESS_SECRET: shared })).state).toBe('misconfigured');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_AUTHZ_EVIDENCE_KEY: randomBytes(16).toString('base64url') })).state).toBe('misconfigured');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_AUTHZ_EVIDENCE_KEY_ID: 'bad id with spaces' })).state).toBe('misconfigured');
+    const ok = parseAdminRuntime(syntheticAdminEnv({ ADMIN_AUTHZ_EVIDENCE_KEY: shared }));
+    expect(ok.state).toBe('enabled');
+    if (ok.state === 'enabled') expect([ok.authzEvidenceKeyId, ok.authzEvidenceKey.equals(Buffer.from(shared, 'base64url'))]).toEqual(['authz-v1', true]);
+  });
+
+  it('A2-FAS documentation pin: the Redis REST token is length-checked only; equality with the corporate token is NOT rejected', () => {
+    // docs/admin/ADMIN_A2_PRODUCTION_CONFIG.md §5 documents the shared-database / distinct-namespace architecture and
+    // RECOMMENDS a dedicated Upstash ACL token; the application does not (and cannot) enforce it. If this ever changes,
+    // update that document in the same change.
+    const token = 'shared-upstash-token-0123456789';
+    const rt = parseAdminRuntime(syntheticAdminEnv({ ADMIN_RATE_LIMIT_REDIS_REST_TOKEN: token, CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN: token }));
+    expect(rt.state).toBe('enabled');
+    expect(parseAdminRuntime(syntheticAdminEnv({ ADMIN_RATE_LIMIT_REDIS_REST_TOKEN: 'short' })).state).toBe('misconfigured');
   });
 
   it('never includes secret values in the reported problems', () => {

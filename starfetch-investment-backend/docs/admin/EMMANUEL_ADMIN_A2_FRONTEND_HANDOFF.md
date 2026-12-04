@@ -1,6 +1,8 @@
 # Admin A2 → Frontend Handoff (Emmanuel): Staff Governance, Approval Center, Recovery
 
-**Backend status:** implemented and tested; production flags are **off** until David approves.
+**Contract revision:** 1.1.1-a2-ir (4 December 2026; documentation reconciliation against the independent recovery correction source).
+
+**Backend status:** implemented and sandbox-tested; local Windows compatibility and restricted-role security verification remain pending. A1 production release gates are **off**; A2 is not deployed. Production activation is not approved.
 > **A2-IR correction (independent recovery authorization).** One eligible Super Admin can now authorize the recovery of
 > **another** recovery-restricted staff member directly, without a second approver and without the emergency path:
 > `POST staff/{id}/recovery-authorization` (§6.2). Additive changes only: one new route, a new `availableActions` key
@@ -13,8 +15,7 @@
 **Do not redesign.** Keep the existing admin design system and the **18 sidebar sections** in
 `lib/admin/navigation.ts`, in this order: dashboard, approvals, users, kyc, documents, support, investments, portfolios,
 products, maturities, transactions, finance, reports, campaigns, notifications, staff, audit-logs, settings (plus the
-existing `security` page). A2 only fills **approvals**, **staff**, **security** (and the existing **invitation** page);
-every other section stays as it is.
+existing `security` page). A2 fills **approvals**, **staff**, organization-wide monitoring within **audit-logs** (Audit Logs & Security Monitoring), and the existing **invitation** flow. The existing personal **security** page remains separate and retains A1 personal security functionality. No extra sidebar item or redesign; every other section stays as it is.
 
 ## 1. Transport (unchanged from A1)
 
@@ -29,7 +30,7 @@ Headers the UI/BFF must forward on governance mutations:
 |---|---|
 | `X-CSRF-Token` | the admin CSRF token (A1) on every POST |
 | `Idempotency-Key` | 16–64 chars `[A-Za-z0-9_-]`, new per user intent; reuse it on network retry. Reuse with a different body → `422 IDEMPOTENCY_KEY_REUSED` |
-| `If-Match` | `"<version>"` of the target (staff `version`, role definition version, or approval request `etag`). Missing → `428 PRECONDITION_REQUIRED`; outdated → `409 RESOURCE_VERSION_STALE` (refetch, show "changed by someone else") |
+| `If-Match` | `"<version>"` of the target (staff `version`, role definition version, or approval request `etag`). Missing or unparsable → `428 PRECONDITION_REQUIRED`; outdated → `409 RESOURCE_VERSION_STALE` (refetch, show "changed by someone else") |
 | `X-SF-Step-Up` | step-up token bound to the operation, target, version and **body hash** (§3) |
 
 ## 2. Feature availability and capabilities
@@ -48,7 +49,7 @@ Headers the UI/BFF must forward on governance mutations:
 - `independentRecoveryAuthorization.allowed` = the viewer could authorize a recovery of someone else (`reason`
   `NOT_SUPER_ADMIN` / `MISSING_PERMISSION` otherwise). Per staff member, use `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION` (§6.1).
 
-## 3. Step-up flow (every governance mutation)
+## 3. Step-up flow (maker requests, approve/reject and independent authorization)
 
 1. Build the exact JSON body you will send (e.g. `{"roleKey":"MARKETING","reason":"…"}`) and compute
    `payloadHash = sha256_hex(bodyBytes)`. Send **byte-identical** bytes later.
@@ -61,7 +62,9 @@ Headers the UI/BFF must forward on governance mutations:
      staff version — exactly `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.stepUp`. Only an eligible authorizer
      can start it (`403 FORBIDDEN` otherwise; own account → `400`).
 3. Ask for the TOTP code → `POST /api/v1/admin/auth/step-up/verify` `{ challengeId, code }` → `{ stepUpToken, expiresAt }`.
-4. Send the mutation with `X-SF-Step-Up: <stepUpToken>` + `Idempotency-Key` + `If-Match`.
+4. Send the mutation with `X-SF-Step-Up: <stepUpToken>` + `Idempotency-Key` + `If-Match` (new invitations omit If-Match).
+
+Exceptions: step-up initiation itself only requires CSRF and the binding body; cancellation requires CSRF and If-Match, not step-up or an idempotency key. The current cancellation service does not implement idempotent replay; refetch before retrying after an uncertain result.
 
 Errors: own account → `400 VALIDATION_FAILED` at step-up; no maker permission → `403 FORBIDDEN`; not an eligible checker →
 `403 FORBIDDEN`; missing/expired/mismatched token → `403 STEP_UP_REQUIRED` / `STEP_UP_INVALID` (restart the step-up; the
@@ -91,11 +94,11 @@ body must not change between steps).
 | GET `approvals/{id}` | `approvals.read` | — | approval view |
 | POST `approvals/{id}/approve` | route: `approvals.read`; then the checker permission of the request (`staff.permissions.approve`, or `staff.mfa.reset.approve` for MFA reset/recovery) | `{reason, identityVerified?}` (`identityVerified:true` required for MFA reset / recovery) | `200` view (executed) |
 | POST `approvals/{id}/reject` | route: `approvals.read`; then the checker permission | `{reason}` | `200` |
-| POST `approvals/{id}/cancel` | maker only | `{reason}` | `200` (no step-up) |
+| POST `approvals/{id}/cancel` | route: `approvals.read`; maker only | `{reason?}` (send `{}` if omitted) | `200` (no step-up or required idempotency key) |
 | GET `security/events` `?category&outcome&staffId&from&to&page&pageSize` | `security.monitor.read` | — | events; categories FAILED_AUTH, MFA_RESETS, RECOVERY, SESSION_REVOCATIONS, PERMISSION_CHANGES, INVITATIONS, STATUS_CHANGES, MAKER_CHECKER (unknown category → 400); `from`/`to` ISO-8601 UTC with `Z`; `staffId` UUID |
 | GET `security/summary` | `security.monitor.read` | — | counts per category |
 
-`reason`: 8–2000 characters, required everywhere. `identityVerification.method`: `VIDEO_CALL`, `IN_PERSON`,
+`reason`: 8–2000 characters, required for maker requests, approve/reject and independent authorization; optional for cancellation. `identityVerification.method`: `VIDEO_CALL`, `IN_PERSON`,
 `CALLBACK_REGISTERED_PHONE`, `LINE_MANAGER_ATTESTATION`; `reference`: 3–120 chars, a case/ticket reference, **not**
 personal data. Role keys: `SUPER_ADMIN`, `OPERATIONS`, `COMPLIANCE`, `FINANCE`, `INVESTMENT_MANAGER`, `MARKETING`, `AUDITOR`.
 
@@ -176,7 +179,7 @@ Use when `availableActions.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state === "A
 | `403 FORBIDDEN {reason: OWN_ACCOUNT}` | never offered on your own record (you cannot recover yourself) |
 | `403 RECOVERY_AUTHORIZER_INELIGIBLE {reason}` (`NOT_SUPER_ADMIN`, `MISSING_PERMISSION`, `AUTHORIZER_NOT_ACTIVE`, `AUTHORIZER_NO_AUTHENTICATOR`) | "Your account cannot authorize recoveries" |
 | `403 STEP_UP_REQUIRED` / `STEP_UP_INVALID` | restart the step-up (body must not change) |
-| `409 RESOURCE_VERSION_STALE` / `412` | refetch the staff record |
+| `409 RESOURCE_VERSION_STALE` | refetch the staff record; review and obtain fresh step-up |
 | `409 RECOVERY_ALREADY_AUTHORIZED {approvalRequestId}` | "Already authorized" + link to the request |
 | `409 APPROVAL_ALREADY_PENDING {approvalRequestId}` | a two-person request is pending: link to it (cancel or decide) |
 | `422 INVALID_STATE` (`{alternative: "MAKER_CHECKER"}` when the person is suspended) | use **Request recovery** |
@@ -186,6 +189,25 @@ Business-rule errors to map: `422 ROLE_CONFLICT {conflicts}` (SA+FINANCE, SA+COM
 `409 LAST_SUPER_ADMIN_PROTECTED`, `409 APPROVAL_ALREADY_PENDING`, `409 APPROVAL_NOT_PENDING`, `409 APPROVAL_EXPIRED`,
 `409 CONFLICT` (e.g. role already held), `400 VALIDATION_FAILED`, `404 NOT_FOUND`, `429 RATE_LIMITED` (Retry-After),
 `401 UNAUTHENTICATED` (go to login).
+
+### 6.3 Error status reconciliation and version handling
+
+The current A2 backend returns **409** for `RESOURCE_VERSION_STALE`. There is no implemented A2 stale-version path returning HTTP 412. HTTP 410 is not used for `APPROVAL_EXPIRED`.
+
+| Operation | Version source | Implemented response and handling |
+|---|---|---|
+| POST `governance/step-up` | `targetVersion` in the request body | 409 `RESOURCE_VERSION_STALE`, `context.currentVersion` if stale. Refresh before starting a new challenge. |
+| Maker staff requests (except invitation creation) | Staff detail `etag` | 428 `PRECONDITION_REQUIRED` if If-Match is missing/unparsable; 409 `RESOURCE_VERSION_STALE` with `context.currentVersion` if stale. Refresh and reconfirm. |
+| POST `roles/{roleKey}/definition-changes` | Latest role definition `etag` | Same 428 / 409 rules. |
+| POST `staff/{staffId}/recovery-authorization` | Target staff detail `etag` | Same 428 / 409 rules; fresh step-up after refreshing. An exact idempotent replay may return the earlier 200 before the version check. |
+| POST `approvals/{id}/approve` or `/reject` | Approval request `etag` | 428 if missing/unparsable, 409 `RESOURCE_VERSION_STALE` if the request version differs. An expired still-PENDING request is closed as EXPIRED and returns 409 `APPROVAL_EXPIRED`; an already closed request returns 409 `APPROVAL_NOT_PENDING` (except exact decision replay). |
+| Approve when the original target changed, maker lost authority, or execution preconditions no longer hold | Target version recorded when the request was made | 409 `RESOURCE_VERSION_STALE` with `context.status: STALE` and `staleReason`; the request is committed as STALE. Create a new request, not another decision on the old one. |
+| POST `approvals/{id}/cancel` | Approval request `etag` | 428 if missing/unparsable; 409 `RESOURCE_VERSION_STALE` if stale; 409 `APPROVAL_NOT_PENDING` if closed. Refetch. |
+| Valid version but missing/invalid/mismatched step-up grant | Operation/target/version/body binding | 403 `STEP_UP_REQUIRED` or `STEP_UP_INVALID`; a changed body/version needs a newly bound step-up. |
+
+Role conflicts at request creation are **422 `ROLE_CONFLICT`** with `context.conflicts` (invitation and role-grant prechecks). If the precondition becomes invalid while an approval is pending, approval closes as STALE (409), rather than returning the initial precheck error. Never automatically replace a version and retry a mutation; handle the specific error code, context and current state. A new distinct intent needs a new idempotency key; an exact network retry uses the original key/body where supported. An unexpected 412/410 from a proxy or different version is not an A2 contract response: fail safely, refresh and report the contract mismatch.
+
+Security monitoring: `security/events` and `security/summary` are organization-wide views in **Audit Logs & Security Monitoring**, gated by `security.monitor.read`. Personal Security remains the A1 self-service MFA/recovery-code/session view. For security events, use the eight keys in §4; `APPROVALS` is not a valid category. Independent recovery events belong to `RECOVERY`; ordinary approval events belong to `MAKER_CHECKER`. The summary uses the same category keys.
 
 ## 7. Invitation / credential delivery
 
@@ -206,7 +228,7 @@ Business-rule errors to map: `422 ROLE_CONFLICT {conflicts}` (SA+FINANCE, SA+COM
 | `503 FEATURE_UNAVAILABLE` | "This feature is not enabled yet" (no retry spam) |
 | `403 FORBIDDEN` | "You do not have access" (hide the action next time from capabilities) |
 | restricted account (`RECOVERY_REVIEW_PENDING` at login) | A1 login message, unchanged |
-| network / 5xx | inline retry; keep the same `Idempotency-Key` for the retry |
+| network / 5xx | inline retry; keep the same `Idempotency-Key` and exact body for supported idempotent operations; refetch before retrying cancellation |
 
 ## 9. Feature flags (backend env, not frontend)
 
@@ -222,4 +244,11 @@ A2-IR: **Authorize recovery** shown only when `STAFF_RECOVERY_INDEPENDENT_AUTHOR
 record, never for a non-Super-Admin); the identity checkbox is required; success shows no "awaiting approval" step; approval
 history labels it "Independently authorized by …" (`decisionMode`), never as a second approver; `decisionMode` filter in the Approval Center.
 
-_Verified against the controller/service source at checkpoint (paths, query parameters, permissions, detail fields, `availableActions`, statuses, security-event categories) on 2026-12-03._
+## 11. Integration baseline and release status (4 December 2026)
+
+- Approved shared frontend starting point for this A2 work: `6f35256eff384f4566d26dc44d17d290a86b90d5` (main at the verified A2 base). Preserve existing frontend work and reconcile subsequent changes, rather than reset it. A1 frontend PR #81 was merged at `352646dbea0b81e61fe744aa17247fcf9066fabe`; its final head was `bb48df0f869eb0c3e59d1dcc1d1841c9c9a40f66`.
+- A2 backend local branch: `feat/admin-a2-staff-governance`. Original A2 checkpoint `c25b4bf` (short SHA from David's local terminal). The independent recovery correction has been applied and all 25 files matched, but it is not yet committed or pushed at this checkpoint. The full final backend SHA will be supplied after correction and verification.
+- A1 implementation/security fixes are accepted as the development baseline, not final production sign-off. Both production release gates were redeployed disabled and new staff sign-in was confirmed blocked. Remaining restricted runtime cutover, trusted-IP verification, Windows compatibility, and database authorization review are release blockers. Preserve all A1 controls.
+- Isolated integration backend configuration is pending. Use only synthetic contract fixtures in the interim, and distinguish mocked from real backend tests. David will provide a loopback backend URL, dedicated disposable PostgreSQL database, matching test-only HMAC key configuration, test staff accounts, local hostnames and test-only feature flags once the backend has been verified. Do not use production credentials, URLs or customer data for testing.
+
+_Reconciled against the independent recovery correction controller, governance constants, security-monitor service, approval service, governance executor, step-up service and error helpers on 4 December 2026. This is a documentation-only correction; no backend code or migration has been changed and no runtime tests have been executed as part of this document edit._

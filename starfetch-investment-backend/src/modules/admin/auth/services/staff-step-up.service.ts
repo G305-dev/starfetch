@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service';
 import { ADMIN_POLICY } from '../../admin.constants';
 import { AdminAuditService } from '../../audit/admin-audit.service';
@@ -20,6 +21,8 @@ import { AdminSessionContext } from '../../core/admin-request';
 import { asConflict, isRecoveryRestricted, LockedStaff, lockStaff } from '../../core/staff-locks';
 import { sha256Hex } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
+import { ts } from '../../authz/authz-evidence';
 import { StaffChallengeService } from './staff-challenge.service';
 import { StaffMfaService } from './staff-mfa.service';
 import { RequestMeta } from './staff-auth.service';
@@ -57,6 +60,7 @@ export class StaffStepUpService {
     private readonly challenges: StaffChallengeService,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   /**
@@ -130,8 +134,25 @@ export class StaffStepUpService {
         if (!(await this.mfa.consumeStep(tx, factor.id, step, ['ACTIVE']))) throw new CodeRejected();
         const { token, hash } = this.crypto.newToken();
         const expiresAt = addSeconds(now, ADMIN_POLICY.stepUpGrantTtlSeconds);
+        const grantId = randomUUID();
+        // A2-FAS: evidence that the TOTP code above was verified for exactly this binding (see authz-evidence.ts).
+        const authzEvidence = this.evidence.seal('staff_step_up_grants', 'I', grantId, {
+          staffAccountId: ctx.staffId,
+          sessionId: ctx.sessionId,
+          challengeId: c.id,
+          tokenHash: hash,
+          operation: c.operation!,
+          targetType: c.targetType!,
+          targetId: c.targetId!,
+          targetVersion: c.targetVersion!,
+          payloadHash: c.payloadHash!,
+          expiresAt: ts(expiresAt),
+          createdAt: ts(now),
+        });
         await tx.staffStepUpGrant.create({
           data: {
+            id: grantId,
+            authzEvidence,
             staffAccountId: ctx.staffId,
             sessionId: ctx.sessionId,
             challengeId: c.id,

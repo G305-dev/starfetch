@@ -11,6 +11,8 @@ import { ADMIN_ERROR, adminError, forbidden, notFound, resourceVersionStale, val
 import { AdminSessionContext } from '../core/admin-request';
 import { advisoryXactLock, asConflict, lockStaffSet } from '../core/staff-locks';
 import { PermissionResolver } from '../rbac/permission.resolver';
+import { AuthzEvidenceService } from '../authz/authz-evidence.service';
+import { ts } from '../authz/authz-evidence';
 import { GovernanceExecutor, PreconditionFailed } from './governance-executor';
 import {
   APPROVAL_ACTIONS,
@@ -102,8 +104,45 @@ export class ApprovalService {
     private readonly audit: AdminAuditService,
     private readonly config: AdminConfigService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {
-    this.executor = new GovernanceExecutor(audit);
+    // A2-FAS: governance effects are signed by the executor; the seal call is lazy (the runtime may be disabled).
+    this.executor = new GovernanceExecutor(audit, { seal: (...a) => this.evidence.seal(...a) });
+  }
+
+  /** A2-FAS: the maker's evidence for a new request (bound to the maker's consumed step-up grant). */
+  private sealCreate(row: {
+    id: string;
+    action: string;
+    targetType: string;
+    targetId: string;
+    targetStaffId: string | null;
+    targetVersion: number;
+    payloadHash: string;
+    makerStaffId: string;
+    makerSessionId: string;
+    makerPermission: string;
+    checkerPermission: string;
+    emergency: boolean;
+    expiresAt: Date;
+  }, makerGrant: string): string {
+    return this.evidence.seal('admin_approval_requests', 'I', row.id, {
+      action: row.action,
+      targetType: row.targetType,
+      targetId: row.targetId,
+      targetStaffId: row.targetStaffId,
+      targetVersion: row.targetVersion,
+      payloadHash: row.payloadHash,
+      makerKind: 'STAFF',
+      makerStaffId: row.makerStaffId,
+      makerSessionId: row.makerSessionId,
+      makerAuthorityKeyId: null,
+      makerSignatureHash: null,
+      makerPermission: row.makerPermission,
+      checkerPermission: row.checkerPermission,
+      emergency: row.emergency,
+      expiresAt: ts(row.expiresAt),
+    }, { makerGrant });
   }
 
   // ── Create ────────────────────────────────────────────────────────────────
@@ -174,7 +213,7 @@ export class ApprovalService {
         });
         if (pending) throw this.alreadyPending(pending.id);
 
-        await this.stepUp.consume(tx, call.session, call.stepUp, {
+        const makerGrant = await this.stepUp.consumeGrant(tx, call.session, call.stepUp, {
           operation: GOVERNANCE_STEP_UP.request(draft.action),
           targetType: stepUpTargetType,
           targetId: draft.action === 'STAFF_INVITE' ? 'invite' : targetId,
@@ -184,9 +223,11 @@ export class ApprovalService {
 
         const emergency = draft.emergency === true;
         const coolOff = this.config.recoveryAuthority.state === 'enabled' ? this.config.recoveryAuthority.coolOffSeconds : 0;
+        const requestId = randomUUID();
+        const expiresAt = addSeconds(now, emergency ? GOVERNANCE_POLICY.emergencyRequestTtlSeconds : GOVERNANCE_POLICY.requestTtlSeconds);
         const row = await tx.adminApprovalRequest.create({
           data: {
-            id: randomUUID(),
+            id: requestId,
             action: draft.action,
             targetType,
             targetId,
@@ -203,8 +244,26 @@ export class ApprovalService {
             idempotencyKey: key,
             emergency,
             authorityNotBefore: emergency ? addSeconds(now, coolOff) : null,
-            expiresAt: addSeconds(now, emergency ? GOVERNANCE_POLICY.emergencyRequestTtlSeconds : GOVERNANCE_POLICY.requestTtlSeconds),
+            expiresAt,
             createdAt: now,
+            authzEvidence: this.sealCreate(
+              {
+                id: requestId,
+                action: draft.action,
+                targetType,
+                targetId,
+                targetStaffId: draft.targetStaffId ?? null,
+                targetVersion,
+                payloadHash: call.contentSha256,
+                makerStaffId: call.session.staffId,
+                makerSessionId: call.session.sessionId,
+                makerPermission: spec.maker,
+                checkerPermission: spec.checker,
+                emergency,
+                expiresAt,
+              },
+              makerGrant,
+            ),
           },
         });
         await this.audit.record(tx, {
@@ -329,6 +388,7 @@ export class ApprovalService {
 
         const payload = { recoveryAuthorizationId: input.recoveryAuthorizationId, identityVerification: input.identityVerification };
         const id = randomUUID();
+        const expiresAt = addSeconds(now, GOVERNANCE_POLICY.requestTtlSeconds);
         // Inserted with the ordinary PENDING rules, then recorded final in one step by its own maker (no checker).
         await tx.adminApprovalRequest.create({
           data: {
@@ -349,8 +409,26 @@ export class ApprovalService {
             idempotencyKey: key,
             emergency: false,
             authorityNotBefore: null,
-            expiresAt: addSeconds(now, GOVERNANCE_POLICY.requestTtlSeconds),
+            expiresAt,
             createdAt: now,
+            authzEvidence: this.sealCreate(
+              {
+                id,
+                action: INDEPENDENT_RECOVERY.action,
+                targetType: 'staff_account',
+                targetId: target.id,
+                targetStaffId: target.id,
+                targetVersion: target.version,
+                payloadHash: call.contentSha256,
+                makerStaffId: actor.id,
+                makerSessionId: call.session.sessionId,
+                makerPermission: spec.maker,
+                checkerPermission: spec.checker,
+                emergency: false,
+                expiresAt,
+              },
+              grantId,
+            ),
           },
         });
         const approved = await tx.adminApprovalRequest.update({
@@ -369,6 +447,22 @@ export class ApprovalService {
             },
             decidedAt: now,
             executedAt: now,
+            // A2-FAS: the independent authorizer's own fresh step-up (re-verified by the IR guard) is the evidence.
+            authzEvidence: this.evidence.seal(
+              'admin_approval_requests',
+              'U',
+              id,
+              {
+                status: 'APPROVED',
+                checkerKind: INDEPENDENT_RECOVERY.checkerKind,
+                checkerStaffId: null,
+                checkerSessionId: null,
+                authorityKeyId: null,
+                authoritySignatureHash: null,
+                decidedAt: ts(now),
+              },
+              { authorizerGrant: grantId },
+            ),
           },
         });
         await this.audit.record(tx, {
@@ -508,7 +602,7 @@ export class ApprovalService {
           throw validationFailed('Confirm that you independently verified the person\'s identity (identityVerified: true).');
         }
 
-        await this.stepUp.consume(tx, call.session, call.stepUp, {
+        const checkerGrant = await this.stepUp.consumeGrant(tx, call.session, call.stepUp, {
           operation: decision === 'APPROVE' ? GOVERNANCE_STEP_UP.approve : GOVERNANCE_STEP_UP.reject,
           targetType: 'admin_approval_request',
           targetId: req.id,
@@ -576,6 +670,22 @@ export class ApprovalService {
             decisionDetails,
             decidedAt: now,
             executedAt: now,
+            // A2-FAS: the checker's evidence, bound to the checker's consumed governance.approve grant (DB re-checks it).
+            authzEvidence: this.evidence.seal(
+              'admin_approval_requests',
+              'U',
+              req.id,
+              {
+                status: 'APPROVED',
+                checkerKind: 'STAFF',
+                checkerStaffId: call.session.staffId,
+                checkerSessionId: call.session.sessionId,
+                authorityKeyId: null,
+                authoritySignatureHash: null,
+                decidedAt: ts(now),
+              },
+              { checkerGrant },
+            ),
           },
         });
         await this.audit.record(tx, {

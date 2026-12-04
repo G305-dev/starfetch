@@ -27,6 +27,7 @@ import { parseRecoveryAuthorityConfig } from '../modules/admin/governance/recove
 import { PermissionResolver } from '../modules/admin/rbac/permission.resolver';
 import { mfaKeyRetirementCheck, mfaKeyUsage, mfaReencrypt } from '../modules/admin/cli/mfa-reencrypt.operations';
 import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher';
+import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
 
 /**
  * Starfetch admin operator CLI (Phase A1). Build, then:
@@ -103,6 +104,12 @@ function requireOperator(args: Args): void {
   }
 }
 
+/** A2-FAS: the operator CLI seals its own governance effects with the authz evidence key (same key as the backend). */
+function sealerFromEnv(): AuthzEvidenceSealer {
+  const rt = enabledRuntime();
+  return new AuthzEvidenceSealer(rt.authzEvidenceKeyId, rt.authzEvidenceKey);
+}
+
 function hasherFromEnv(): RecoveryCodeHasher {
   return new RecoveryCodeHasher(enabledRuntime().recoveryCodeSecret);
 }
@@ -128,6 +135,8 @@ function emergencyDeps(db: PrismaClient): EmergencyDeps {
     audit: new AdminAuditService(db as never),
     resolver: new PermissionResolver(db as never, systemClock),
     now: () => new Date(),
+    // Lazy: read-only commands (describe / prepare) keep working without the enabled runtime.
+    sealer: { seal: (...a) => sealerFromEnv().seal(...a) },
   };
 }
 
@@ -175,6 +184,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
         operatorLabel: one(args, 'operator'),
         approvalReference: one(args, 'approval-ref'),
         identities: staff,
+        sealer: sealerFromEnv(),
       });
       console.log('Bootstrap invitations issued (Super Admin authority stays inactive until each person enrols MFA).');
       for (const s of r.staff) {
@@ -188,7 +198,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
     case 'approve-super-admin-definition': {
       requireOperator(args);
       enabledRuntime();
-      const r = await approveSuperAdminDefinition(db, { operatorLabel: one(args, 'operator'), approvalReference: one(args, 'approval-ref') });
+      const r = await approveSuperAdminDefinition(db, { operatorLabel: one(args, 'operator'), approvalReference: one(args, 'approval-ref'), sealer: sealerFromEnv() });
       console.log(
         `Super Admin definition v${r.version} APPROVED (copied as-is from baseline v${r.baselineVersion}; ${r.permissionCount} permissions; approvalId=${r.approvalId}). This command cannot run again.`,
       );

@@ -14,6 +14,7 @@ import { AdminAuditInput } from '../audit/admin-audit.service';
 import { addSeconds } from '../core/admin-clock';
 import { ADMIN_ERROR } from '../core/admin-errors';
 import { LockedStaff } from '../core/staff-locks';
+import { AuthzEvidenceSealer } from '../authz/authz-evidence';
 import { ALL_PERMISSION_KEYS, NON_GRANTABLE_PERMISSION_KEYS, STAFF_ROLE_KEYS, SUPER_ADMIN_FORBIDDEN_PERMISSIONS } from '../rbac/permission-catalogue';
 import { ApprovalAction, GOVERNANCE_POLICY, roleConflicts } from './governance.constants';
 
@@ -70,7 +71,20 @@ function obj(p: Prisma.JsonValue): Record<string, unknown> {
 }
 
 export class GovernanceExecutor {
-  constructor(private readonly audit: AuditWriter) {}
+  /**
+   * A2-FAS: `sealer` signs the governance EFFECTS this executor writes (staff creation, reactivation, role
+   * assignments, role-definition approvals). It is required for `execute`; read-only users (directory/controller)
+   * construct the executor without it.
+   */
+  constructor(
+    private readonly audit: AuditWriter,
+    private readonly sealer?: Pick<AuthzEvidenceSealer, 'seal'>,
+  ) {}
+
+  private seal(...args: Parameters<AuthzEvidenceSealer['seal']>): string {
+    if (!this.sealer) throw new Error('GovernanceExecutor: authorization evidence sealer is not configured');
+    return this.sealer.seal(...args);
+  }
 
   // ── Shared reads ──────────────────────────────────────────────────────────
 
@@ -261,7 +275,16 @@ export class GovernanceExecutor {
       }
       case 'STAFF_REINSTATE': {
         // Credentials are unchanged by a suspension; the staff member signs in again with password + TOTP.
-        await tx.staffAccount.update({ where: { id: staffId }, data: { status: 'ACTIVE', suspendedAt: null, suspendReason: null, version: { increment: 1 } } });
+        await tx.staffAccount.update({
+          where: { id: staffId },
+          data: {
+            status: 'ACTIVE',
+            suspendedAt: null,
+            suspendReason: null,
+            version: { increment: 1 },
+            authzEvidence: this.seal('staff_accounts', 'U', staffId, { status: 'ACTIVE' }, { approval: req.id }),
+          },
+        });
         await this.effect(tx, actor, 'STAFF_REINSTATED', staffId, req.id, { previousStatus: target.status });
         return { status: 'ACTIVE' };
       }
@@ -304,7 +327,14 @@ export class GovernanceExecutor {
         await this.revokeResets(tx, staffId, now);
         await this.revokeInvitations(tx, staffId, now, 'MFA_RESET');
         await this.cancelTickets(tx, staffId, now, 'SUPERSEDED');
-        await tx.staffAccount.update({ where: { id: staffId }, data: { status: 'PENDING_MFA', version: { increment: 1 } } });
+        await tx.staffAccount.update({
+          where: { id: staffId },
+          data: {
+            status: 'PENDING_MFA',
+            version: { increment: 1 },
+            authzEvidence: this.seal('staff_accounts', 'U', staffId, { status: 'PENDING_MFA' }, { approval: req.id }),
+          },
+        });
         await tx.staffRoleAssignment.updateMany({ where: { staffAccountId: staffId, status: 'ACTIVE' }, data: { status: 'PENDING_ACTIVATION', activatedAt: null } });
         const ticketId = await this.openTicket(tx, staffId, 'MFA_RESET', req.id, now);
         await this.effect(tx, actor, 'STAFF_MFA_RESET_APPROVED', staffId, req.id, {
@@ -321,14 +351,18 @@ export class GovernanceExecutor {
       case 'STAFF_ROLE_GRANT': {
         const roleKey = String(payload.roleKey);
         const active = target.status === 'ACTIVE';
+        const assignmentId = randomUUID();
+        const status = active ? 'ACTIVE' : 'PENDING_ACTIVATION';
         await tx.staffRoleAssignment.create({
           data: {
+            id: assignmentId,
             staffAccountId: staffId,
             roleKey,
-            status: active ? 'ACTIVE' : 'PENDING_ACTIVATION',
+            status,
             grantedApprovalId: req.id,
             activatedAt: active ? now : null,
             createdAt: now,
+            authzEvidence: this.seal('staff_role_assignments', 'I', assignmentId, { staffAccountId: staffId, roleKey, status, grantedApprovalId: req.id, bootstrap: false }),
           },
         });
         await this.bump(tx, staffId);
@@ -358,19 +392,43 @@ export class GovernanceExecutor {
   private async invite(tx: Tx, req: ApprovalRow, payload: Record<string, unknown>, actor: ExecutionActor, now: Date) {
     const staffId = req.targetId;
     const roleKeys = payload.roleKeys as string[];
+    const email = String(payload.email);
+    const normalizedEmail = String(payload.normalizedEmail);
     await tx.staffAccount.create({
       data: {
         id: staffId,
-        email: String(payload.email),
-        normalizedEmail: String(payload.normalizedEmail),
+        email,
+        normalizedEmail,
         displayName: String(payload.displayName),
         status: 'INVITED',
         createdAt: now,
+        authzEvidence: this.seal(
+          'staff_accounts',
+          'I',
+          staffId,
+          { email, normalizedEmail, status: 'INVITED', passwordHash: null, isBootstrapIdentity: false },
+          { approval: req.id },
+        ),
       },
     });
     for (const roleKey of roleKeys) {
+      const assignmentId = randomUUID();
       await tx.staffRoleAssignment.create({
-        data: { staffAccountId: staffId, roleKey, status: 'PENDING_ACTIVATION', grantedApprovalId: req.id, createdAt: now },
+        data: {
+          id: assignmentId,
+          staffAccountId: staffId,
+          roleKey,
+          status: 'PENDING_ACTIVATION',
+          grantedApprovalId: req.id,
+          createdAt: now,
+          authzEvidence: this.seal('staff_role_assignments', 'I', assignmentId, {
+            staffAccountId: staffId,
+            roleKey,
+            status: 'PENDING_ACTIVATION',
+            grantedApprovalId: req.id,
+            bootstrap: false,
+          }),
+        },
       });
     }
     const ticketId = await this.openTicket(tx, staffId, 'ONBOARDING', req.id, now);
@@ -383,8 +441,10 @@ export class GovernanceExecutor {
     const roleKey = String(payload.roleKey);
     const permissions = [...(payload.permissions as string[])].sort();
     const latest = await this.latestRoleVersion(tx, roleKey);
+    const roleApprovalId = randomUUID();
     const approval = await tx.staffRoleApproval.create({
       data: {
+        id: roleApprovalId,
         kind: 'A2_MAKER_CHECKER',
         roleKey,
         approvalReference: `approval:${req.id}`,
@@ -392,6 +452,13 @@ export class GovernanceExecutor {
         checkerStaffId: actor.staffId,
         approvedAt: now,
         approvalRequestId: req.id,
+        authzEvidence: this.seal('staff_role_approvals', 'I', roleApprovalId, {
+          kind: 'A2_MAKER_CHECKER',
+          roleKey,
+          approvalRequestId: req.id,
+          makerStaffId: req.makerStaffId,
+          checkerStaffId: actor.staffId,
+        }),
       },
     });
     const def = await tx.staffRoleDefinition.create({

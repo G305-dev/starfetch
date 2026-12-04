@@ -24,6 +24,9 @@ export interface AdminSecrets {
   rateLimitSecret: Buffer;
   redisRestUrl: string;
   redisRestToken: string;
+  /** A2-FAS: verifier evidence key (HMAC-SHA256) shared ONLY with the database key-custody role `starfetch_authz`. */
+  authzEvidenceKeyId: string;
+  authzEvidenceKey: Buffer;
   emailPolicy: typeof ADMIN_EMAIL_POLICY_UNRESTRICTED;
 }
 
@@ -112,6 +115,13 @@ export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
   if (!csrfSecret) problems.push('ADMIN_CSRF_HMAC_SECRET');
   const rateLimitSecret = decodeSecret(env.ADMIN_RATE_LIMIT_HMAC_SECRET);
   if (!rateLimitSecret) problems.push('ADMIN_RATE_LIMIT_HMAC_SECRET');
+  // A2-FAS: the authorization-evidence key. The same key id + bytes are installed in admin_authz.evidence_keys by the
+  // key-custody operator (never by the runtime DB role). Without it every evidence-guarded write is refused by the
+  // database, so a missing/invalid key is a misconfiguration (admin routes stay closed), never a silent downgrade.
+  const authzEvidenceKey = decodeSecret(env.ADMIN_AUTHZ_EVIDENCE_KEY);
+  if (!authzEvidenceKey) problems.push('ADMIN_AUTHZ_EVIDENCE_KEY');
+  const authzEvidenceKeyId = env.ADMIN_AUTHZ_EVIDENCE_KEY_ID ?? '';
+  if (!KEY_ID_RE.test(authzEvidenceKeyId)) problems.push('ADMIN_AUTHZ_EVIDENCE_KEY_ID');
 
   const redisRestUrl = env.ADMIN_RATE_LIMIT_REDIS_REST_URL ?? '';
   try {
@@ -133,6 +143,7 @@ export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
     ['ADMIN_RECOVERY_CODE_HMAC_SECRET', recoveryCodeSecret],
     ['ADMIN_CSRF_HMAC_SECRET', csrfSecret],
     ['ADMIN_RATE_LIMIT_HMAC_SECRET', rateLimitSecret],
+    ['ADMIN_AUTHZ_EVIDENCE_KEY', authzEvidenceKey],
     ...[...hmacKeys.entries()].map(([k, v]) => [`ADMIN_BFF_HMAC_KEYS_JSON[${k}]`, v] as [string, Buffer]),
     ...[...(mfaKeyring?.keys.entries() ?? [])].map(
       ([k, v]) => [`ADMIN_MFA_ENCRYPTION_KEYS_JSON[${k}]`, v] as [string, Buffer],
@@ -163,10 +174,10 @@ export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
       if (seen.has(c)) problems.push(`${seen.get(c)} (reuses ${fname})`);
     }
   }
-  const adminRaw = [env.ADMIN_RECOVERY_CODE_HMAC_SECRET, env.ADMIN_CSRF_HMAC_SECRET, env.ADMIN_RATE_LIMIT_HMAC_SECRET];
+  const adminRaw = [env.ADMIN_RECOVERY_CODE_HMAC_SECRET, env.ADMIN_CSRF_HMAC_SECRET, env.ADMIN_RATE_LIMIT_HMAC_SECRET, env.ADMIN_AUTHZ_EVIDENCE_KEY];
   for (const [fname, raw] of foreign) if (adminRaw.includes(raw)) problems.push(`admin secret reuses ${fname}`);
 
-  if (problems.length > 0 || !mfaKeyring || !recoveryCodeSecret || !csrfSecret || !rateLimitSecret) {
+  if (problems.length > 0 || !mfaKeyring || !recoveryCodeSecret || !csrfSecret || !rateLimitSecret || !authzEvidenceKey) {
     return { state: 'misconfigured', problems: [...new Set(problems)] };
   }
   return {
@@ -178,6 +189,8 @@ export function parseAdminRuntime(env: NodeJS.ProcessEnv): AdminRuntime {
     rateLimitSecret,
     redisRestUrl,
     redisRestToken,
+    authzEvidenceKeyId,
+    authzEvidenceKey,
     emailPolicy: ADMIN_EMAIL_POLICY_UNRESTRICTED,
   };
 }

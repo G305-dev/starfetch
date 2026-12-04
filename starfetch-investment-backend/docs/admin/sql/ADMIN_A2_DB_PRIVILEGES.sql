@@ -212,7 +212,7 @@ BEGIN
      'makerStaffId','makerAuthorityKeyId','makerSignatureHash','makerSessionId','makerPermission','checkerPermission',
      'idempotencyKey','status','version','emergency','authorityNotBefore','checkerKind','checkerStaffId','checkerSessionId',
      'authorityKeyId','authoritySignatureHash','decisionReason','decisionDetails','decidedAt','executedAt','executionResult',
-     'expiresAt','createdAt');
+     'expiresAt','createdAt','authzEvidence');
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'DB_PRIVILEGES_REFUSED: unclassified admin_approval_requests columns: %', bad; END IF;
   SELECT string_agg(column_name, ', ') INTO bad FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'staff_provisioning_tickets' AND column_name NOT IN (
@@ -263,15 +263,15 @@ BEGIN
   -- every checker/authority column to be NULL while PENDING. Decision columns are therefore writable only by UPDATE.
   EXECUTE format($g$GRANT INSERT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
     "reason","makerKind","makerStaffId","makerSessionId","makerPermission","checkerPermission","idempotencyKey","emergency","status","version",
-    "authorityNotBefore","expiresAt","createdAt") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
+    "authorityNotBefore","expiresAt","createdAt","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
   EXECUTE format($g$GRANT UPDATE ("status","version","checkerKind","checkerStaffId","checkerSessionId","decisionReason",
-    "decisionDetails","decidedAt","executedAt","executionResult") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
+    "decisionDetails","decidedAt","executedAt","executionResult","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
   -- admin_approval_requests — CLI: authority-made requests (E2) and authority decisions only.
   EXECUTE format($g$GRANT INSERT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
     "reason","makerKind","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission","idempotencyKey",
-    "emergency","status","version","authorityNotBefore","expiresAt","createdAt") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
+    "emergency","status","version","authorityNotBefore","expiresAt","createdAt","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
   EXECUTE format($g$GRANT UPDATE ("status","version","checkerKind","authorityKeyId","authoritySignatureHash","decisionReason",
-    "decisionDetails","decidedAt","executedAt","executionResult") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
+    "decisionDetails","decidedAt","executedAt","executionResult","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
   -- admin_approval_requests — auditor: everything except session ids and idempotency keys.
   EXECUTE format($g$GRANT SELECT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
     "reason","makerKind","makerStaffId","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission",

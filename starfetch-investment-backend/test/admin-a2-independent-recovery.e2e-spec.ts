@@ -272,16 +272,24 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     expect([self.status, self.body.error?.context?.reason]).toEqual([403, 'OWN_ACCOUNT']);
     // The restricted person cannot obtain any session from which to act.
     expect((await c.send('POST', `${A}/login`, { body: { email: sa2.email, password: sa2.password } })).body.data?.session).toBeUndefined();
-    // Database: an approval row whose maker is the target is refused outright.
+    // Database: an approval row whose maker is the target is refused outright. Since A2-FAS two layers refuse it: the
+    // evidence boundary first (the restricted target has no live session, so no consumed maker step-up grant can exist
+    // → AUTHZ_BOUNDARY), and behind it the maker ≠ target CHECK, whose definition is asserted below.
     await expect(
-      t.prisma.adminApprovalRequest.create({
+      t.fx.adminApprovalRequest.create({
         data: {
           id: randomUUID(), action: 'STAFF_RECOVERY_COMPLETE', targetType: 'staff_account', targetId: sa2.staffId, targetStaffId: sa2.staffId, targetVersion: 1,
           payload: { recoveryAuthorizationId: authId }, payloadHash: 'a'.repeat(64), reason: 'Self recovery attempt.', makerKind: 'STAFF', makerStaffId: sa2.staffId,
           makerPermission: 'staff.mfa.reset.request', checkerPermission: 'staff.mfa.reset.approve', idempotencyKey: key(), expiresAt: new Date(t.clock.now().getTime() + 3600e3), createdAt: t.clock.now(),
         },
       }),
-    ).rejects.toThrow(/maker_not_target/);
+    ).rejects.toThrow(/AUTHZ_BOUNDARY: a staff-made approval request must be backed by the maker's consumed step-up grant/);
+    const chk = await t.prisma.$queryRawUnsafe<Array<{ conname: string; def: string }>>(
+      `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'admin_approval_requests'::regclass AND conname LIKE '%maker_not_target%'`,
+    );
+    expect(chk).toHaveLength(1);
+    expect(chk[0].def).toMatch(/makerStaffId/);
+    expect(chk[0].def).toMatch(/targetStaffId/);
     await unchanged(sa2.staffId, authId);
   });
 
@@ -318,7 +326,7 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     const sa3 = await seedActiveStaff(t, email(), ['SUPER_ADMIN']);
     const l3 = await loginStaff(t, c, sa3);
     const tok = await stepUp(l3, sa3, OP_, 'staff_account', sa2.staffId, await version(sa2.staffId), body);
-    await t.prisma.staffAccount.update({ where: { id: sa3.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now(), version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: sa3.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now(), version: { increment: 1 } } });
     const d = await c.send('POST', `${API}/staff/${sa2.staffId}/recovery-authorization`, { ...l3, body, stepUp: tok, idempotencyKey: key(), ifMatch: `"${await version(sa2.staffId)}"` });
     expect([401, 403]).toContain(d.status);
 
@@ -428,7 +436,7 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     expect([dup.status, dup.body.error?.code, dup.body.error?.context?.approvalRequestId]).toEqual([409, 'APPROVAL_ALREADY_PENDING', req.body.data.id]);
     await c.send('POST', `${API}/approvals/${req.body.data.id}/cancel`, { ...l3, body: { reason: 'Withdrawn: independent authorization instead.' }, ifMatch: '"1"' }).expect(200);
     // Suspended while restricted: one person must not also lift a suspension → the two-person route.
-    await t.prisma.staffAccount.update({ where: { id: sa2.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now(), version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: sa2.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now(), version: { increment: 1 } } });
     const susp = await authorize(l1, sa1, sa2, authId);
     expect([susp.status, susp.body.error?.code, susp.body.error?.context?.alternative]).toEqual([422, 'INVALID_STATE', 'MAKER_CHECKER']);
     expect((await t.prisma.staffRecoveryAuthorization.findUniqueOrThrow({ where: { id: authId } })).status).toBe('RESTRICTED_PENDING_SECURITY_REVIEW');
@@ -457,7 +465,7 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     expect((await authorize(l1, sa1, sa2, authId)).status).toBe(200);
     // Completing the record without new credentials, or clearing the restriction directly: refused by triggers.
     await expect(t.prisma.staffRecoveryAuthorization.update({ where: { id: authId }, data: { status: 'RECOVERY_COMPLETED', completedAt: t.clock.now() } })).rejects.toThrow(/new password and a newly enrolled authenticator/);
-    await expect(t.prisma.staffAccount.update({ where: { id: sa2.staffId }, data: { recoveryReviewRequiredAt: null, recoveryReviewAuthorizationId: null, status: 'ACTIVE' } })).rejects.toThrow(/cannot be cleared/);
+    await expect(t.fx.staffAccount.update({ where: { id: sa2.staffId }, data: { recoveryReviewRequiredAt: null, recoveryReviewAuthorizationId: null, status: 'ACTIVE' } })).rejects.toThrow(/cannot be cleared/);
     // Password set but no authenticator yet: still restricted, no session.
     const issued = await issueProvisionedCredentials(cli, hasher, { email: sa2.email, ...OP, now: t.clock.now() });
     await c.send('POST', `${A}/invitations/accept`, { body: { invitationToken: issued.invitation.invitationToken, password: NEW_PASSWORD } }).expect(200);
@@ -480,7 +488,7 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
       expect([action, r.status, r.body.data?.status, r.body.data?.decisionMode, r.body.data?.checker]).toEqual([action, 202, 'PENDING', 'MAKER_CHECKER', null]);
       // Direct write: turning the pending request into a single-authorizer decision is refused by the CHECK.
       await expect(
-        t.prisma.adminApprovalRequest.update({
+        t.fx.adminApprovalRequest.update({
           where: { id: r.body.data.id },
           data: { status: 'APPROVED', version: 2, checkerKind: 'SINGLE_AUTHORIZER', decisionReason: 'Direct single approval.', decisionDetails: { identityVerified: true, authorizerStepUpGrantId: randomUUID() }, decidedAt: t.clock.now(), executedAt: t.clock.now() },
         }),
@@ -506,7 +514,10 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     const now = t.clock.now();
     const pending = async (maker: string, makerSession: string) => {
       const id = randomUUID();
-      await t.prisma.adminApprovalRequest.create({
+      // A2-FAS: a staff-made request needs the maker's consumed step-up grant (same target, version and body), so the
+      // IR guards below — not the evidence boundary — are what this test exercises.
+      await grant({ staff: maker, session: makerSession, operation: 'governance.request.STAFF_RECOVERY_COMPLETE' });
+      await t.fx.adminApprovalRequest.create({
         data: {
           id, action: 'STAFF_RECOVERY_COMPLETE', targetType: 'staff_account', targetId: sa2.staffId, targetStaffId: sa2.staffId, targetVersion: v, payload, payloadHash,
           reason: 'Direct database recovery attempt.', makerKind: 'STAFF', makerStaffId: maker, makerSessionId: makerSession, makerPermission: 'staff.mfa.reset.request',
@@ -517,26 +528,28 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     };
     const grant = async (o: { staff?: string; session?: string; operation?: string; payloadHash?: string; consumed?: boolean } = {}) => {
       const id = randomUUID();
-      await t.prisma.staffStepUpGrant.create({
+      await t.fx.staffStepUpGrant.create({
         data: {
           id, staffAccountId: o.staff ?? sa1.staffId, sessionId: o.session ?? sessionId, challengeId: randomUUID(), tokenHash: randomBytes(32).toString('hex'), operation: o.operation ?? OP_,
           targetType: 'staff_account', targetId: sa2.staffId, targetVersion: v, payloadHash: o.payloadHash ?? payloadHash, expiresAt: new Date(now.getTime() + 300e3),
-          consumedAt: o.consumed === false ? null : now, createdAt: now,
+          consumedAt: null, createdAt: now,
         },
       });
+      // A2-FAS: a grant is born unconsumed (sealed); consumption is a separate restrictive update.
+      if (o.consumed !== false) await t.fx.staffStepUpGrant.update({ where: { id }, data: { consumedAt: now } });
       return id;
     };
     const cancel = (id: string) =>
-      t.prisma.adminApprovalRequest.update({ where: { id }, data: { status: 'CANCELLED', version: 2, decidedAt: now, decisionReason: 'Synthetic cleanup.' } });
+      t.fx.adminApprovalRequest.update({ where: { id }, data: { status: 'CANCELLED', version: 2, decidedAt: now, decisionReason: 'Synthetic cleanup.' } });
     const approve = (id: string, grantId: string, extra: Record<string, unknown> = {}) =>
-      t.prisma.adminApprovalRequest.update({
+      t.fx.adminApprovalRequest.update({
         where: { id },
         data: { status: 'APPROVED', version: 2, checkerKind: 'SINGLE_AUTHORIZER', decisionReason: 'Direct single authorization.', decisionDetails: { identityVerified: true, authorizerStepUpGrantId: grantId }, decidedAt: now, executedAt: now, ...extra },
       });
 
     // Inserting a decided row is impossible.
     await expect(
-      t.prisma.adminApprovalRequest.create({
+      t.fx.adminApprovalRequest.create({
         data: {
           id: randomUUID(), action: 'STAFF_RECOVERY_COMPLETE', targetType: 'staff_account', targetId: sa2.staffId, targetStaffId: sa2.staffId, targetVersion: v, payload, payloadHash,
           reason: 'Direct insert as approved.', makerKind: 'STAFF', makerStaffId: sa1.staffId, makerSessionId: sessionId, makerPermission: 'staff.mfa.reset.request', checkerPermission: 'staff.mfa.reset.approve',
@@ -558,15 +571,22 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     await expect(approve(id, valid, { decidedAt: new Date(now.getTime() + 1000), executedAt: new Date(now.getTime() + 1000) })).rejects.toThrow();
     await expect(approve(id, valid, { decisionDetails: { identityVerified: false, authorizerStepUpGrantId: valid } })).rejects.toThrow();
     // A revoked authorizer session.
-    await t.prisma.staffSession.update({ where: { id: sessionId }, data: { revokedAt: now, revokeReason: 'TEST' } });
+    await t.fx.staffSession.update({ where: { id: sessionId }, data: { revokedAt: now, revokeReason: 'TEST' } });
     await expect(approve(id, valid)).rejects.toThrow(/live MFA session/);
-    await t.prisma.staffSession.update({ where: { id: sessionId }, data: { revokedAt: null, revokeReason: null } });
+    // A2-FAS: revocation is final (a revoked session cannot be revived, not even by the owner), so continue with a
+    // fresh login, a new request and a new grant on the new session.
+    await expect(t.fx.staffSession.update({ where: { id: sessionId }, data: { revokedAt: null, revokeReason: null } })).rejects.toThrow(/revocation is final/);
+    await cancel(id);
+    await loginStaff(t, c, sa1);
+    const sessionB = await liveSessionId(sa1.staffId);
+    const idB = await pending(sa1.staffId, sessionB);
+    const validB = await grant({ session: sessionB });
     // The authorizer loses a recovery permission (definition change) → refused.
     const baseline = await t.prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey: 'SUPER_ADMIN', status: 'UNAPPROVED_BASELINE' }, orderBy: { version: 'asc' } });
     await approveRoleDefinitionForTest(t.prisma, 'SUPER_ADMIN', { now: new Date(now.getTime() - 1000), permissions: baseline.permissions.filter((p) => p !== 'staff.mfa.reset.approve') });
-    await expect(approve(id, valid)).rejects.toThrow(/recovery permissions/);
-    expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
-    await cancel(id); // one pending recovery request per target (unique index)
+    await expect(approve(idB, validB)).rejects.toThrow(/recovery permissions/);
+    expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id: idB } })).status).toBe('PENDING');
+    await cancel(idB); // one pending recovery request per target (unique index)
     // A non-Super-Admin maker (OPERATIONS) with an otherwise valid grant and session → refused.
     await approveRoleDefinitionForTest(t.prisma, 'OPERATIONS', { now: t.clock.now() });
     const ops = await seedActiveStaff(t, email(), ['OPERATIONS']);
@@ -581,8 +601,11 @@ describe('Admin A2-IR independent recovery authorization (IR-01 … IR-12)', () 
     await loginStaff(t, c, sa6);
     const s6 = await liveSessionId(sa6.staffId);
     const id3 = await pending(sa6.staffId, s6);
+    // A2-FAS: the grant is obtained while sa6 still has a live session (a grant cannot be created afterwards); the
+    // restriction then makes it unusable.
+    const g6 = await grant({ staff: sa6.staffId, session: s6 });
     await restrictViaRecoveryCode(sa6);
-    await expect(approve(id3, await grant({ staff: sa6.staffId, session: s6 }))).rejects.toThrow(/Only an active, unrestricted Super Admin|live MFA session/);
+    await expect(approve(id3, g6)).rejects.toThrow(/Only an active, unrestricted Super Admin|live MFA session/);
     expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id: id3 } })).status).toBe('PENDING');
     await cancel(id3);
     await unchanged(sa2.staffId, authId);

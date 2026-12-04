@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service';
 import { ADMIN_POLICY } from '../../admin.constants';
 import { ADMIN_CLOCK, AdminClock, addSeconds, utc } from '../../core/admin-clock';
@@ -7,6 +8,8 @@ import { AdminCryptoService } from '../../core/admin-crypto.service';
 import { AdminSessionContext } from '../../core/admin-request';
 import { sha256Hex } from '../../crypto/tokens';
 import { PermissionResolver } from '../../rbac/permission.resolver';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
+import { ts } from '../../authz/authz-evidence';
 
 type Tx = Prisma.TransactionClient;
 
@@ -51,6 +54,7 @@ export class StaffSessionService {
     private readonly crypto: AdminCryptoService,
     private readonly permissions: PermissionResolver,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   /**
@@ -78,8 +82,23 @@ export class StaffSessionService {
     const ip = this.crypto.ipClass(input.clientIp);
     const absolute = addSeconds(input.now, ADMIN_POLICY.sessionAbsoluteSeconds);
     const idle = addSeconds(input.now, ADMIN_POLICY.sessionIdleSeconds);
+    const sessionId = randomUUID();
+    // A2-FAS: callers reach issue() only after password + TOTP verification; the evidence states exactly that.
+    const authzEvidence = this.evidence.seal('staff_sessions', 'I', sessionId, {
+      staffAccountId: input.staffId,
+      tokenHash: hash,
+      factorId: input.factorId,
+      amr: input.amr,
+      recoveryCodeUsed: false,
+      mfaVerifiedAt: ts(input.now),
+      createdAt: ts(input.now),
+      absoluteExpiresAt: ts(absolute),
+      ipClassHash: ip.hash,
+    });
     const session = await tx.staffSession.create({
       data: {
+        id: sessionId,
+        authzEvidence,
         staffAccountId: input.staffId,
         tokenHash: hash,
         factorId: input.factorId,

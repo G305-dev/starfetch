@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process, console */
 // Generates a fresh, independent set of Phase A1 admin secrets (one per
 // purpose) into a 0600 file OUTSIDE the repository. Secrets are never printed.
 // Usage: node scripts/generate-admin-secrets.mjs [keyVersion]
@@ -22,7 +23,12 @@ const lines = [
   `ADMIN_RECOVERY_CODE_HMAC_SECRET=${b64url()}`,
   `ADMIN_CSRF_HMAC_SECRET=${b64url()}`,
   `ADMIN_RATE_LIMIT_HMAC_SECRET=${b64url()}`,
-  '# Not generated here: ADMIN_RATE_LIMIT_REDIS_REST_URL / _TOKEN (a dedicated Upstash database or token),',
+  // A2-FAS: verifier evidence key. Install the SAME id + value in admin_authz.evidence_keys with
+  // docs/admin/sql/ADMIN_A2_AUTHZ_KEY_INSTALL.sql (key-custody operator only; never the runtime DB role).
+  `ADMIN_AUTHZ_EVIDENCE_KEY_ID=authz-${version}`,
+  `ADMIN_AUTHZ_EVIDENCE_KEY=${b64url()}`,
+  '# Not generated here: ADMIN_RATE_LIMIT_REDIS_REST_URL / _TOKEN (shared Upstash database, admin namespace',
+  '# sf:admin:v1:rl:; a dedicated ACL-user token is RECOMMENDED - the backend does not check it, see ADMIN_A2_PRODUCTION_CONFIG.md),',
   '# ADMIN_STAFF_EMAIL_POLICY=any-domain-invitation-only, ADMIN_API_ENABLED, ADMIN_API_RELEASE_APPROVED.',
   '# The BFF needs the SAME ADMIN_BFF_HMAC_KEYS_JSON key id + value (E-02).',
 ];

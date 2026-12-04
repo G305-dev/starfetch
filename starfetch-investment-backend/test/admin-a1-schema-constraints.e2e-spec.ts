@@ -1,10 +1,14 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { AdminTestApp, cleanAdminTables, createAdminTestApp, makeAdminEnv, seedActiveStaff } from './utils/admin-test-kit';
 
 /**
  * M1 constraint tests C-01 … C-10 [REAL-PG]: the database itself refuses
  * states the services must never create (defence in depth). Each statement is
  * expected to fail with the stated SQLSTATE. Synthetic rows only.
+ *
+ * A2-FAS: rows of the nine evidence-protected tables are written through the sealing fixture (`t.fx`) so that the
+ * evidence guard accepts them and the constraint under test is what refuses (CHECK and unique constraints are evaluated
+ * after the BEFORE triggers). Without evidence the boundary refuses first (42501) — proved in the trust-boundary suite.
  */
 describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
   let t: AdminTestApp;
@@ -19,6 +23,27 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
   });
 
   const hex = () => randomBytes(32).toString('hex');
+  /** SQLSTATE of a sealed Prisma write ('OK' when it succeeds). */
+  async function fxState(p: Promise<unknown>): Promise<string> {
+    try {
+      await p;
+      return 'OK';
+    } catch (e) {
+      const msg = String((e as Error).message);
+      if ((e as { code?: string }).code === 'P2002' || /Unique constraint failed/.test(msg)) return '23505';
+      const m = /code: \\?"(\w{5})\\?"/.exec(msg) ?? /Code: `(\w+)`/.exec(msg) ?? /\b(\d{5}|[0-9A-Z]{5})\b/.exec(msg);
+      return m ? m[1] : msg;
+    }
+  }
+  const session = (s: { staffId: string; factorId: string }, over: Record<string, unknown> = {}) => {
+    const now = new Date();
+    return t.fx.staffSession.create({
+      data: {
+        id: randomUUID(), staffAccountId: s.staffId, factorId: s.factorId, tokenHash: hex(), amr: ['pwd', 'otp', 'mfa'], ipClassHash: hex(), ipClassLabel: '203.0.113.x/24',
+        mfaVerifiedAt: now, createdAt: now, lastActivityAt: now, idleExpiresAt: new Date(now.getTime() + 15 * 60e3), absoluteExpiresAt: new Date(now.getTime() + 8 * 3600e3), ...over,
+      } as never,
+    });
+  };
   async function sqlState(sql: string): Promise<string> {
     try {
       await t.prisma.$executeRawUnsafe(sql);
@@ -31,31 +56,26 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
 
   it('C-01 at most ONE live session per staff member (partial unique index, D-07b) → 23505', async () => {
     const s = await seedActiveStaff(t, 'c01@synthetic.test');
-    const ins = () => `INSERT INTO "staff_sessions" ("id","staffAccountId","factorId","tokenHash","amr","ipClassHash","ipClassLabel","mfaVerifiedAt","createdAt","lastActivityAt","idleExpiresAt","absoluteExpiresAt")
-      VALUES (gen_random_uuid(), '${s.staffId}', '${s.factorId}', '${hex()}', ARRAY['pwd','otp','mfa'], '${hex()}', '203.0.113.x/24', now(), now(), now(), now() + interval '15 minutes', now() + interval '8 hours')`;
-    expect(await sqlState(ins())).toBe('OK');
-    expect(await sqlState(ins())).toBe('23505');
+    expect(await fxState(session(s))).toBe('OK');
+    expect(await fxState(session(s))).toBe('23505');
   });
 
   it('C-02 sessions cannot exceed 8 h absolute / 15 min idle, lack MFA in amr, or be recovery sessions → 23514', async () => {
     const s = await seedActiveStaff(t, 'c02@synthetic.test');
-    const base = (over: Record<string, string>) => {
-      const v = { amr: `ARRAY['pwd','otp','mfa']`, idle: `now() + interval '15 minutes'`, abs: `now() + interval '8 hours'`, rec: 'false', ...over };
-      return `INSERT INTO "staff_sessions" ("id","staffAccountId","factorId","tokenHash","amr","ipClassHash","ipClassLabel","mfaVerifiedAt","createdAt","lastActivityAt","idleExpiresAt","absoluteExpiresAt","recoveryCodeUsed")
-        VALUES (gen_random_uuid(), '${s.staffId}', '${s.factorId}', '${hex()}', ${v.amr}, '${hex()}', 'x', now(), now(), now(), ${v.idle}, ${v.abs}, ${v.rec})`;
-    };
-    expect(await sqlState(base({ abs: `now() + interval '8 hours 1 second'` }))).toBe('23514');
-    expect(await sqlState(base({ idle: `now() + interval '16 minutes'` }))).toBe('23514');
-    expect(await sqlState(base({ amr: `ARRAY['pwd']` }))).toBe('23514');
-    expect(await sqlState(base({ amr: `ARRAY['pwd','mfa']` }))).toBe('23514');
-    expect(await sqlState(base({ rec: 'true' }))).toBe('23514');
+    const now = new Date();
+    const fixed = { mfaVerifiedAt: now, createdAt: now, lastActivityAt: now };
+    expect(await fxState(session(s, { ...fixed, absoluteExpiresAt: new Date(now.getTime() + 8 * 3600e3 + 1000) }))).toBe('23514');
+    expect(await fxState(session(s, { ...fixed, idleExpiresAt: new Date(now.getTime() + 16 * 60e3) }))).toBe('23514');
+    expect(await fxState(session(s, { amr: ['pwd'] }))).toBe('23514');
+    expect(await fxState(session(s, { amr: ['pwd', 'mfa'] }))).toBe('23514');
+    expect(await fxState(session(s, { recoveryCodeUsed: true }))).toBe('23514');
   });
 
   it('C-03 resets > 30 min and invitations > 72 h → 23514; challenge (300 s / 5 attempts) and step-up (5 min) CHECKs present', async () => {
     const s = await seedActiveStaff(t, 'c03@synthetic.test');
+    const resetNow = new Date();
     expect(
-      await sqlState(`INSERT INTO "staff_password_resets" ("id","staffAccountId","tokenHash","expiresAt","createdAt")
-        VALUES (gen_random_uuid(), '${s.staffId}', '${hex()}', now() + interval '31 minutes', now())`),
+      await fxState(t.fx.staffPasswordReset.create({ data: { id: randomUUID(), staffAccountId: s.staffId, tokenHash: hex(), expiresAt: new Date(resetNow.getTime() + 31 * 60e3), createdAt: resetNow } })),
     ).toBe('23514');
     expect(
       await sqlState(`INSERT INTO "staff_invitations" ("id","staffAccountId","tokenHash","enrolmentPinHmac","approvalReference","expiresAt","createdAt")
@@ -78,7 +98,13 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
     const factor = (status: string, type = 'TOTP') =>
       `INSERT INTO "staff_mfa_factors" ("id","staffAccountId","type","status","secretCiphertext","secretIv","secretAuthTag","keyVersion","confirmedAt")
        VALUES (gen_random_uuid(), '${s.staffId}', '${type}', '${status}', 'x', 'iv', 'tag', 'mfa-test-1', ${status === 'ACTIVE' ? 'now()' : 'NULL'})`;
-    expect(await sqlState(factor('ACTIVE'))).toBe('23505');
+    expect(
+      await fxState(
+        t.fx.staffMfaFactor.create({
+          data: { id: randomUUID(), staffAccountId: s.staffId, type: 'TOTP', status: 'ACTIVE', secretCiphertext: 'x', secretIv: 'iv', secretAuthTag: 'tag', keyVersion: 'mfa-test-1', confirmedAt: new Date() } as never,
+        }),
+      ),
+    ).toBe('23505');
     expect(await sqlState(factor('PENDING'))).toBe('OK');
     expect(await sqlState(factor('PENDING'))).toBe('23505');
     // TOTP only in A1: a WEBAUTHN row (the enum value exists for later phases) hits the CHECK.
@@ -96,12 +122,11 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
 
   it('C-05 role assignments need bootstrap (Super Admin only) or an approval id; no unknown roles → 23514', async () => {
     const s = await seedActiveStaff(t, 'c05@synthetic.test', []);
-    const ra = (role: string, bootstrap: boolean, approval: string | null) =>
-      `INSERT INTO "staff_role_assignments" ("id","staffAccountId","roleKey","status","bootstrap","grantedApprovalId")
-       VALUES (gen_random_uuid(), '${s.staffId}', '${role}', 'ACTIVE', ${bootstrap}, ${approval ? `'${approval}'` : 'NULL'})`;
-    expect(await sqlState(ra('FINANCE', false, null))).toBe('23514');
-    expect(await sqlState(ra('FINANCE', true, null))).toBe('23514');
-    expect(await sqlState(ra('ROOT', false, '00000000-0000-4000-8000-000000000001'))).toBe('23514');
+    const ra = (roleKey: string, bootstrap: boolean, grantedApprovalId: string | null) =>
+      fxState(t.fx.staffRoleAssignment.create({ data: { id: randomUUID(), staffAccountId: s.staffId, roleKey, status: 'ACTIVE', bootstrap, grantedApprovalId } as never }));
+    expect(await ra('FINANCE', false, null)).toBe('23514');
+    expect(await ra('FINANCE', true, null)).toBe('23514');
+    expect(await ra('ROOT', false, '00000000-0000-4000-8000-000000000001')).toBe('23514');
   });
 
   it('C-06 bootstrap state: singleton id=1, exactly two distinct staff, reference required → 23514', async () => {

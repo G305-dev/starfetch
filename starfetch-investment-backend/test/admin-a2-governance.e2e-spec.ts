@@ -207,7 +207,7 @@ describe('Admin A2 staff governance (G-01 … G-19)', () => {
     const { sa1, sa2, comp, l1, l2 } = await team();
     const req = await staffRequest(l1, sa1, 'STAFF_SESSIONS_REVOKE', 'sessions/revoke', comp.staffId, { reason: 'Suspicious login seen, SEC-78.' });
     expect(req.status).toBe(202);
-    await t.prisma.staffAccount.update({ where: { id: comp.staffId }, data: { version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: comp.staffId }, data: { version: { increment: 1 } } });
     const r = await decide(l2, sa2, req.body.data.id, 'approve');
     expect([r.status, r.body.error.code, r.body.error.context?.status]).toEqual([409, 'RESOURCE_VERSION_STALE', 'STALE']);
     expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id: req.body.data.id } })).status).toBe('STALE');
@@ -458,7 +458,7 @@ describe('Admin A2 staff governance (G-01 … G-19)', () => {
     await expect(t.prisma.$executeRawUnsafe(`DELETE FROM "admin_approval_requests" WHERE "id" = '${id}'`)).rejects.toThrow();
     await expect(t.prisma.$executeRawUnsafe(`UPDATE "admin_approval_requests" SET "reason" = 'rewritten reason text' WHERE "id" = '${id}'`)).rejects.toThrow();
     await expect(t.prisma.$executeRawUnsafe(`UPDATE "admin_approval_requests" SET "status" = 'APPROVED', "version" = 2 WHERE "id" = '${id}'`)).rejects.toThrow();
-    await expect(t.prisma.staffRoleAssignment.create({ data: { staffAccountId: comp.staffId, roleKey: 'AUDITOR', status: 'ACTIVE', grantedApprovalId: id } })).rejects.toThrow(/executed independent approval/);
+    await expect(t.fx.staffRoleAssignment.create({ data: { staffAccountId: comp.staffId, roleKey: 'AUDITOR', status: 'ACTIVE', grantedApprovalId: id } })).rejects.toThrow(/executed independent approval/);
     await expect(
       t.prisma.staffProvisioningTicket.create({ data: { id: id, staffAccountId: comp.staffId, purpose: 'ONBOARDING', approvalRequestId: id, expiresAt: new Date(t.clock.now().getTime() + 3_600_000), createdAt: t.clock.now() } }),
     ).rejects.toThrow(/executed approval/);
@@ -554,7 +554,7 @@ describe('Admin A2 staff governance (G-01 … G-19)', () => {
   it('G-19 last Super Admin: a request that would leave no active, unrestricted Super Admin is refused (409 LAST_SUPER_ADMIN_PROTECTED) and nothing is recorded', async () => {
     const { sa1, sa2, comp, lc } = await team();
     // SA-2 is out of service (suspended, e.g. by the CLI emergency suspension): SA-1 is the last active Super Admin.
-    await t.prisma.staffAccount.update({ where: { id: sa2.staffId }, data: { status: 'SUSPENDED', version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: sa2.staffId }, data: { status: 'SUSPENDED', version: { increment: 1 } } });
     const before = await t.prisma.adminApprovalRequest.count();
     const r = await staffRequest(lc, comp, 'STAFF_SUSPEND', 'suspend', sa1.staffId, { reason: 'Attempt to suspend the last Super Admin.' });
     expect([r.status, r.body.error?.code]).toEqual([409, 'LAST_SUPER_ADMIN_PROTECTED']);

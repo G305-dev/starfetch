@@ -15,7 +15,12 @@ before it is set in production.
 | `DATABASE_URL` (migration job) | M | `neondb_owner` URL, `sslmode=require`. Used **only** for `prisma migrate deploy` and the privilege SQL | DBA |
 | `DATABASE_URL` (backend) | B | `starfetch_app` URL (SQL-created role, §ADMIN_A2_DB_PRIVILEGES_RUNBOOK 1.1), `sslmode=require`, pooled endpoint | DBA |
 | `DATABASE_URL` (CLI) | C | `starfetch_admin_cli` URL, direct (non-pooled) endpoint, `sslmode=require` | DBA |
-| auditor URL | read-only tools | `starfetch_admin_auditor` URL | DBA |
+| auditor URL | monitoring job only (§3.1) | `starfetch_admin_auditor` URL. Runs `admin_authz.reconcile()`, `verify_ledger()`, `ledger_entries()` and exports to the independent audit destination. **Never** configured in the backend or CLI | DBA |
+| custody role `starfetch_authz` | none (NOLOGIN) | No password, no URL. Owns schema `admin_authz` (evidence keys + ledger). Created with SQL by the DBA (`ADMIN_A2_AUTHZ_PRIVILEGES.sql` header) | DBA |
+
+The owner URL (`neondb_owner`) is a migration/break-glass credential. It must never be set in the Vercel backend
+environment or in `cli.env`: whoever holds it can disable guard triggers (A2-FAS residual risk R1, detected by
+reconciliation, see `ADMIN_A2_AUTHZ_BOUNDARY.md`).
 
 ## 2. Admin API (Phase A1, unchanged)
 
@@ -29,7 +34,7 @@ before it is set in production.
 | `ADMIN_CSRF_HMAC_SECRET` | B | base64/base64url ≥32 bytes | — | Platform |
 | `ADMIN_RATE_LIMIT_HMAC_SECRET` | B | base64/base64url ≥32 bytes | — | Platform |
 | `ADMIN_RATE_LIMIT_REDIS_REST_URL` | B | `https://…` Upstash REST URL, no credentials/query/fragment. May be the **approved shared Upstash database** (same URL as the corporate/market-data limiters); isolation is by key namespace `sf:admin:v1:rl:` and a dedicated ACL token — see §2.1 | — | Platform |
-| `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` | B | ≥20 chars; **must differ** from `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN` (the backend refuses a reused value: `ADMIN_API_MISCONFIGURED`). On the shared database use the REST token of the admin ACL user (§2.1), never the database's Standard token | — | Platform |
+| `ADMIN_RATE_LIMIT_REDIS_REST_TOKEN` | B | The backend checks **only the length (≥20 chars)**. It does **not** compare this value with `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN`: a reused corporate token is accepted at start-up (pinned by `admin-config.spec.ts`). Operational policy (recommended, not enforced by the application): on the shared database use the REST token of a dedicated admin ACL user (§2.1), never the database's Standard token and never the corporate token | — | Platform |
 | `ADMIN_STAFF_EMAIL_POLICY` | B C | must be exactly `any-domain-invitation-only` (D-18); missing = misconfigured | — | David |
 
 ### 2.1 Redis: shared Upstash database, separate admin namespace (approved topology)
@@ -43,10 +48,17 @@ Separation is by key namespace and credential, not by database:
 | Corporate O2 limiter | `sf:corporate:o2:rate:v1:` | `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN` |
 | Market data cache | `sf:market-data:v1:` | `MARKET_DATA_REDIS_REST_TOKEN` |
 
-Admin keys contain only HMAC-derived identifiers (no raw email/IP). The namespaces cannot collide. Because the backend
-refuses an admin token equal to the corporate token, the admin limiter needs **its own token**. On the shared database
-create an Upstash ACL user restricted to the admin namespace and the three commands the limiter's single `EVAL` script
-uses (run once by the platform owner in the Upstash console CLI; never paste tokens into tickets or chat):
+Admin keys contain only HMAC-derived identifiers (no raw email/IP). The namespaces cannot collide.
+
+**What is and is not enforced.** The namespace separation is enforced by code (fixed key prefixes). Credential
+separation is **not** enforced by the application: `admin-config.service.ts` only requires the admin REST token to be
+at least 20 characters and does not reject a value equal to `CORPORATE_O2_RATE_LIMIT_REDIS_REST_TOKEN` (or to the
+database's Standard token). Using the same full-privilege token for every consumer would work, but any one compromised
+consumer could then read or delete the others' keys. The **recommended** (not enforced) practice is therefore a dedicated
+admin ACL token. Whether it is in place must be checked by the platform owner during the release checklist (the
+`ACL GETUSER` output below), not assumed from application start-up. On the shared database create an Upstash ACL user
+restricted to the admin namespace and the three commands the limiter's single `EVAL` script uses (run once by the
+platform owner in the Upstash console CLI; never paste tokens into tickets or chat):
 
 ```
 ACL GENTOKEN starfetch-admin-rl
@@ -78,10 +90,31 @@ names only; it never disables the rest of the admin API.
 **Fixed policies (code constants, not configurable):** approval TTL 72 h; emergency request TTL 7 days; authority
 statement validity 1–72 h; `reason` 8–2000 chars; credential reissue ≤3; step-up required for every governance mutation.
 
+### 3.1 Authorization evidence boundary (A2-FAS, new)
+
+| Variable | Where | Format / rule | Default | Approval |
+|---|---|---|---|---|
+| `ADMIN_AUTHZ_EVIDENCE_KEY_ID` | B C | key id `[A-Za-z0-9._-]{1,64}`, e.g. `authz-v1` (generator: `authz-<version>`). Must be an **ACTIVE** kid in `admin_authz.evidence_keys` | — | Platform + DBA |
+| `ADMIN_AUTHZ_EVIDENCE_KEY` | B C | base64url (or base64), **≥32 bytes**; distinct from every other admin and investor/KYC/corporate secret (the backend refuses reuse: `ADMIN_API_MISCONFIGURED`). Same value in the backend and in `cli.env` | — | Platform + DBA |
+
+Required whenever the admin API is enabled: a missing or short key makes the admin API `misconfigured` (fail closed).
+The same secret is installed **once** in PostgreSQL by the DBA, as the custody role, with
+`ADMIN_A2_AUTHZ_KEY_INSTALL.sql` (it prompts for the key so it never appears in shell history). The database refuses
+every widening write to the nine protected tables that does not carry evidence MACed with an ACTIVE key.
+
+Rotation (no downtime): install the new kid (`ACTIVE`) → deploy backend + CLI with the new id/key → retire the old kid
+(`-v retire=1`). Keys are never deleted or reused (the ledger keeps verifying old entries). A suspected key leak is an
+incident: `ADMIN_A2_AUTHZ_INCIDENT_RUNBOOK.md`.
+
+Monitoring job (auditor credential, outside the backend; see `ADMIN_A2_AUTHZ_MONITORING.md`): every 15 minutes export
+`ledger_entries(<last seq>, 10000)` to the independent audit destination, run `reconcile()` and `verify_ledger()`; any
+returned row is a P1 alert.
+
 ## 4. CLI `cli.env` (operator, protected file)
 
 `DATABASE_URL` (CLI role), `ADMIN_API_ENABLED`, `ADMIN_API_RELEASE_APPROVED`, `ADMIN_MFA_ENCRYPTION_KEYS_JSON`,
-`ADMIN_RECOVERY_CODE_HMAC_SECRET`, `ADMIN_STAFF_EMAIL_POLICY`, `ADMIN_INVITATION_URL_BASE`, and for emergency recovery
+`ADMIN_RECOVERY_CODE_HMAC_SECRET`, `ADMIN_STAFF_EMAIL_POLICY`, `ADMIN_INVITATION_URL_BASE`, `ADMIN_AUTHZ_EVIDENCE_KEY_ID`,
+`ADMIN_AUTHZ_EVIDENCE_KEY` (A2-FAS: the CLI seals its bootstrap / role-approval / emergency writes), and for emergency recovery
 `ADMIN_EMERGENCY_RECOVERY_ENABLED`, `ADMIN_RECOVERY_AUTHORITY_KEYS_JSON`, `ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS`
 (must equal the backend values). `NODE_ENV=production`.
 
@@ -105,5 +138,10 @@ statement validity 1–72 h; `reason` 8–2000 chars; credential reissue ≤3; s
   (`@nestjs/core` / `@nestjs/platform-express` SSE, moderate; the 2 remaining moderate findings), review by
   2027-03-31; the app has no `@Sse` route (guarded by `src/common/security/dependency-security.spec.ts`). The workflow
   also runs typecheck, the file-type check and the security/filter contract tests on Node 24.
+- The gate's own logic is tested by `npm run security:audit:selftest` (`node --test scripts/security/audit-gate-lib.test.mjs`):
+  JSON validation, allowlist matching by advisory id, severity ceiling, `reviewBy` expiry and fail-closed behaviour when
+  the audit output is missing or malformed. Allowlist entries live in the gate script with a reason, an approved maximum
+  severity and a `reviewBy` date; adding one needs a security review (David). Never disable the gate or widen an entry
+  to make CI pass.
 - Overrides (keep): multer 2.5.0, body-parser 1.20.9, express 4.22.3, qs 6.16.2, file-type 21.3.4, lodash 4.18.1,
   cross-spawn 7.1.2. No `npm audit fix --force`; no NestJS major in A2.

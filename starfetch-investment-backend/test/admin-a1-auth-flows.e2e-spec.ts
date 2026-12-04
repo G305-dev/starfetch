@@ -61,9 +61,9 @@ describe('Admin A1 — staff authentication flows', () => {
   it('S-14 generic 401 with one equalized Argon2 verification: unknown, wrong password, suspended, locked', async () => {
     const active = await seedActiveStaff(t, email());
     const suspended = await seedActiveStaff(t, email());
-    await t.prisma.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
+    await t.fx.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
     const locked = await seedActiveStaff(t, email());
-    await t.prisma.staffAccount.update({ where: { id: locked.staffId }, data: { lockedUntil: new Date(t.clock.now().getTime() + 600_000) } });
+    await t.fx.staffAccount.update({ where: { id: locked.staffId }, data: { lockedUntil: new Date(t.clock.now().getTime() + 600_000) } });
     const pw = t.app.select(AdminModule).get(PasswordService);
     const spy = jest.spyOn(pw, 'verifyOrEqualize');
     const bodies: unknown[] = [];
@@ -333,9 +333,9 @@ describe('Admin A1 — staff authentication flows', () => {
       createdAt: now,
       ...(consumed ? { consumedAt: now, consumedReason: 'MFA_VERIFIED' } : {}),
     });
-    const pending = await t.prisma.staffAuthChallenge.create({ data: stepUpChallenge(false) });
-    const ch = await t.prisma.staffAuthChallenge.create({ data: stepUpChallenge(true) });
-    const grant = await t.prisma.staffStepUpGrant.create({
+    const pending = await t.fx.staffAuthChallenge.create({ data: stepUpChallenge(false) });
+    const ch = await t.fx.staffAuthChallenge.create({ data: stepUpChallenge(true) });
+    const grant = await t.fx.staffStepUpGrant.create({
       data: {
         staffAccountId: staffId,
         sessionId: session.id,
@@ -361,7 +361,7 @@ describe('Admin A1 — staff authentication flows', () => {
     // Live state that must all die: a session, a step-up grant, a pending step-up challenge and a pending reset.
     const live = await loginStaff(t, c, s);
     const { grant, pendingChallengeId } = await seedStepUpGrant(s.staffId, live.session);
-    const reset = await t.prisma.staffPasswordReset.create({
+    const reset = await t.fx.staffPasswordReset.create({
       data: { staffAccountId: s.staffId, tokenHash: sha256Hex('synthetic-reset'), expiresAt: new Date(t.clock.now().getTime() + 600_000), createdAt: t.clock.now() },
     });
     const p = await passwordStep(s);
@@ -496,9 +496,9 @@ describe('Admin A1 — staff authentication flows', () => {
     expect(stale.body.error.context).toEqual({ currentVersion: version });
     // A grant whose target changes before use is refused (403 STEP_UP_INVALID).
     const outdated = await grant();
-    await t.prisma.staffAccount.update({ where: { id: s.staffId }, data: { version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: s.staffId }, data: { version: { increment: 1 } } });
     expect((await regen(outdated)).body.error.code).toBe('STEP_UP_INVALID');
-    await t.prisma.staffAccount.update({ where: { id: s.staffId }, data: { version } });
+    await t.fx.staffAccount.update({ where: { id: s.staffId }, data: { version } });
 
     const token = await grant();
     const wrongPayload = await regen(token, { extra: true });
@@ -565,7 +565,7 @@ describe('Admin A1 — staff authentication flows', () => {
     // A0 S14 (offboard mid-session): a challenge opened before the suspension is also dead afterwards.
     t.clock.nextTotpStep();
     const pending = await passwordStep(s);
-    await t.prisma.staffAccount.update({ where: { id: s.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
+    await t.fx.staffAccount.update({ where: { id: s.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
     expect((await getSession(a.session)).status).toBe(401);
     const late = await verify(pending, totpNow(s.totpSecret, t.clock));
     expect(late.status).toBe(401);

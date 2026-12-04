@@ -17,6 +17,7 @@ import { AdminSessionContext } from '../../core/admin-request';
 import { ADMIN_ADVISORY_LOCKS, advisoryXactLock, asConflict, isRecoveryRestricted, lockStaff } from '../../core/staff-locks';
 import { constantTimeEqual } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
 import { ChallengeView, StaffChallengeService } from './staff-challenge.service';
 import { ProvisioningPayload, StaffMfaService } from './staff-mfa.service';
 import { StaffSessionPayload, StaffSessionService } from './staff-session.service';
@@ -60,6 +61,7 @@ export class StaffAuthService {
     private readonly sessions: StaffSessionService,
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   // ── POST /auth/login ─────────────────────────────────────────────────────
@@ -410,7 +412,16 @@ export class StaffAuthService {
         // Records the confirmation step: this exact code can never be replayed
         // for login; /auth/mfa/verify needs the NEXT code.
         if (!(await this.mfa.consumeStep(tx, factor.id, step, ['PENDING']))) throw new CodeRejected();
-        await tx.staffMfaFactor.update({ where: { id: factor.id }, data: { status: 'ACTIVE', confirmedAt: now, version: { increment: 1 } } });
+        // A2-FAS: the TOTP confirmation code was verified above → evidence for the activation.
+        await tx.staffMfaFactor.update({
+          where: { id: factor.id },
+          data: {
+            status: 'ACTIVE',
+            confirmedAt: now,
+            version: { increment: 1 },
+            authzEvidence: this.evidence.seal('staff_mfa_factors', 'U', factor.id, { staffAccountId: c.staffAccountId, status: 'ACTIVE' }),
+          },
+        });
         const pin = await tx.staffInvitation.updateMany({
           where: { staffAccountId: c.staffAccountId, acceptedAt: { not: null }, revokedAt: null, pinConsumedAt: null },
           data: { pinConsumedAt: now },
@@ -432,6 +443,7 @@ export class StaffAuthService {
             status: 'ACTIVE',
             activatedAt: now,
             version: { increment: 1 },
+            authzEvidence: this.evidence.seal('staff_accounts', 'U', c.staffAccountId, { status: 'ACTIVE' }, { factor: factor.id }),
             ...(recoveryRecord ? { recoveryReviewRequiredAt: null, recoveryReviewAuthorizationId: null } : {}),
           },
         });
@@ -445,7 +457,7 @@ export class StaffAuthService {
         // expiry unchanged). No session is created here.
         const moved = await tx.staffAuthChallenge.updateMany({
           where: { id: c.id, consumedAt: null, lockedAt: null, expiresAt: { gt: now } },
-          data: { purpose: 'LOGIN' },
+          data: { purpose: 'LOGIN', authzEvidence: this.evidence.seal('staff_auth_challenges', 'U', c.id, { staffAccountId: c.staffAccountId, purpose: 'LOGIN' }) },
         });
         if (moved.count !== 1) throw challengeInvalid();
         await this.completeBootstrapIfReady(tx, c.staffAccountId, now, meta.requestId);

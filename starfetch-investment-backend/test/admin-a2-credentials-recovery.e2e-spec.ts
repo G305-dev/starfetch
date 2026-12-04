@@ -34,6 +34,7 @@ import {
   setCookies,
   SignedAdminClient,
   totpNow,
+  testSealer,
 } from './utils/admin-test-kit';
 
 /**
@@ -119,6 +120,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     audit: new AdminAuditService(cli as never),
     resolver: new PermissionResolver(cli as never, t.clock),
     now: () => t.clock.now(),
+    sealer: testSealer,
   });
   const denied = (reasonCode: string) => t.prisma.adminAuditEvent.count({ where: { action: 'STAFF_RECOVERY_AUTHORITY_DENIED', reasonCode } });
 
@@ -299,7 +301,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     await expect(approveWithAuthority(deps(), { ...base, statement, signature: signWith(RA_A, statement) })).rejects.toMatchObject({ code: 'STATEMENT_EXPIRED' });
 
     // The target changed after the request: STALE (committed), and the request is closed.
-    await t.prisma.staffAccount.update({ where: { id: sa2.staffId }, data: { displayName: 'Synthetic Renamed', version: { increment: 1 } } });
+    await t.fx.staffAccount.update({ where: { id: sa2.staffId }, data: { displayName: 'Synthetic Renamed', version: { increment: 1 } } });
     const fresh = await prepareApprovalStatement(deps(), { requestId: id, keyId: RA_A.keyId, validHours: 1 });
     await expect(approveWithAuthority(deps(), { ...base, statement: fresh.statement, signature: signWith(RA_A, fresh.statement) })).rejects.toMatchObject({ code: 'APPROVAL_STALE' });
     expect((await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } })).status).toBe('STALE');
@@ -342,14 +344,14 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     const req = await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } });
     // Approved "before" the cool-off ended (decidedAt < authorityNotBefore): refused by the trigger.
     await expect(
-      t.prisma.adminApprovalRequest.update({
+      t.fx.adminApprovalRequest.update({
         where: { id },
         data: { status: 'APPROVED', version: 2, checkerKind: 'RECOVERY_AUTHORITY', authorityKeyId: RA_A.keyId, authoritySignatureHash: 'a'.repeat(64), decisionReason: 'Direct database approval.', decidedAt: req.createdAt, executedAt: req.createdAt },
       }),
     ).rejects.toThrow(/cool-off/);
     // A staff checker on an emergency request is not a valid decision shape either (no staff checker exists anyway).
     await expect(
-      t.prisma.adminApprovalRequest.update({
+      t.fx.adminApprovalRequest.update({
         where: { id },
         data: { status: 'APPROVED', version: 2, checkerKind: 'STAFF', checkerStaffId: sa1.staffId, decisionReason: 'Self approval attempt.', decidedAt: new Date(), executedAt: new Date() },
       }),
@@ -396,8 +398,10 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
     expect(ok).toMatchObject({ approvalRequestId: id, authorityId: RA_B.keyId });
     // Database: a row reusing the request signature digest is impossible.
     await expect(
-      t.prisma.adminApprovalRequest.create({
-        data: { ...row, id: '00000000-0000-4000-8000-0000000000e2', idempotencyKey: `ra_${'f'.repeat(32)}`, payload: row.payload as never, status: 'PENDING', version: 1, targetId: row.targetId } as never,
+      t.fx.adminApprovalRequest.create({
+        // A2-FAS: freshly sealed (authzEvidence: undefined) so the unique signature digest — not the evidence binding —
+        // is what refuses the copy.
+        data: { ...row, id: '00000000-0000-4000-8000-0000000000e2', idempotencyKey: `ra_${'f'.repeat(32)}`, payload: row.payload as never, status: 'PENDING', version: 1, targetId: row.targetId, authzEvidence: undefined } as never,
       }),
     ).rejects.toThrow(/makerSignatureHash|Unique constraint/);
 
@@ -619,6 +623,7 @@ describe('Admin A2 emergency recovery is off by default (R-11)', () => {
       audit: new AdminAuditService(t.prisma as never),
       resolver: new PermissionResolver(t.prisma as never, t.clock),
       now: () => t.clock.now(),
+      sealer: testSealer,
     };
     const anyId = '00000000-0000-4000-8000-000000000002';
     await expect(describeEmergencyRequest(off, anyId)).rejects.toMatchObject({ code: 'EMERGENCY_RECOVERY_DISABLED' });

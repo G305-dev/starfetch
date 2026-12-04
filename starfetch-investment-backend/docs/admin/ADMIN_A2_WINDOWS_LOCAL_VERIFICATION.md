@@ -10,6 +10,10 @@ will:
 **Synthetic data only.** Never point any of this at Neon, staging or production. The e2e guard refuses any host that is
 not loopback and any database not named `starfetch_test`.
 
+> **A2-FAS (authorization evidence boundary):** none of the FAS changes have been run on Windows. Everything was run
+> on Linux only (Node 24.23.0, PostgreSQL 17.12, synthetic database). Step 3a below is new; the Windows run is the
+> first real check of it on Windows.
+>
 > What has been tested where (A2-WS):
 >
 > - **Linux:** everything below was run on Linux (Node 24, PostgreSQL 17).
@@ -23,7 +27,7 @@ not loopback and any database not named `starfetch_test`.
 | Tool | Version | Check |
 |---|---|---|
 | Node.js | 24.x (includes npm 11) | `node -v; npm -v` |
-| PostgreSQL server + `psql` | 16 or 17, local service | `psql --version` |
+| PostgreSQL server + `psql` | **16 or 17** (A2-FAS uses PostgreSQL 16 role-grant options), local service | `psql --version` |
 | Git | any | `git --version` |
 
 Add `psql` to PATH for this window if it is not found:
@@ -71,7 +75,8 @@ npx prisma migrate deploy
 ```
 
 **Expected:** "All migrations have been successfully applied." This includes `20261202120000_admin_a2_staff_governance`
-and `20261204120000_admin_a2_independent_recovery`.
+and `20261204120000_admin_a2_independent_recovery`, plus the A2-FAS migration
+`20261210120000_admin_a2_authz_evidence_boundary`.
 
 ## 3. Create the restricted roles (as `postgres`) and apply the grants (as the owner)
 
@@ -112,7 +117,38 @@ psql $aud -X -v ON_ERROR_STOP=1 -v as=aud -f docs/admin/sql/ADMIN_A2_DB_PRIVILEG
 
 **Expected:** only `PASS` lines (31, 15 and 10). Each run ends with exit code 0 (`$LASTEXITCODE`).
 
-> Re-creating the database (step 1) removes the grants. Afterwards, repeat step 2 and step 3.
+> Re-creating the database (step 1) removes the grants. Afterwards, repeat step 2, step 3 and step 3a.
+
+## 3a. A2-FAS: key-custody role, ownership transfer and the synthetic evidence key
+
+Create the NOLOGIN custody role as `postgres` and give the local owner `starfetch` ADMIN OPTION on it (on Neon the owner
+gets this automatically when it creates the role itself):
+
+```powershell
+@'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'starfetch_authz') THEN
+    CREATE ROLE starfetch_authz NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+  END IF;
+END $$;
+GRANT starfetch_authz TO starfetch WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
+'@ | psql -U postgres -h 127.0.0.1 -X -v ON_ERROR_STOP=1
+
+$authz = @('-v','authz_role=starfetch_authz') + $roles
+psql $env:DATABASE_URL -X -q -v ON_ERROR_STOP=1 @authz -f docs/admin/sql/ADMIN_A2_AUTHZ_PRIVILEGES.sql | Out-Null
+# Synthetic TEST key only (= test/utils/admin-test-kit.ts TEST_AUTHZ_EVIDENCE_KEY). Never a production value.
+$key = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('starfetch-synthetic-authz-evidence-key-0001')).TrimEnd('=').Replace('+','-').Replace('/','_')
+psql $env:DATABASE_URL -X -q -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v kid=authz-test-1 -v key_b64url=$key -f docs/admin/sql/ADMIN_A2_AUTHZ_KEY_INSTALL.sql
+psql $env:DATABASE_URL -X -q -v ON_ERROR_STOP=1 @authz -f docs/admin/sql/ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql
+psql $app -X -v ON_ERROR_STOP=1 -v as=app -f docs/admin/sql/ADMIN_A2_AUTHZ_NEGATIVE.sql
+psql $cli -X -v ON_ERROR_STOP=1 -v as=cli -f docs/admin/sql/ADMIN_A2_AUTHZ_NEGATIVE.sql
+psql $aud -X -v ON_ERROR_STOP=1 -v as=aud -f docs/admin/sql/ADMIN_A2_AUTHZ_NEGATIVE.sql
+```
+
+**Expected:** `AUTHZ_PRIVILEGES_VERIFIED: custody role starfetch_authz, 9 guards enabled, runtime/CLI have no access to
+admin_authz, auditor has 3 read-only functions`, then `AUTHZ_NEGATIVE_OK` with 19, 4 and 4 refusals (only `PASS` lines,
+`$LASTEXITCODE` 0). Passing the key with `-v key_b64url` is acceptable **only** for this synthetic test key; for a real
+key omit it and psql prompts.
 
 ## 4. Static checks
 
@@ -177,6 +213,7 @@ records and writes UTF-16 files.
 $env:DATABASE_URL = 'postgresql://starfetch:starfetch_sandbox_local_pw@127.0.0.1:5432/starfetch_test'   # owner: fixtures only
 $env:ADMIN_TEST_APP_DATABASE_URL = 'postgresql://starfetch_app:sf_app_local_pw@127.0.0.1:5432/starfetch_test?schema=public'
 $env:ADMIN_TEST_CLI_DATABASE_URL = 'postgresql://starfetch_admin_cli:sf_cli_local_pw@127.0.0.1:5432/starfetch_test?schema=public'
+$env:ADMIN_TEST_AUDITOR_DATABASE_URL = 'postgresql://starfetch_admin_auditor:sf_aud_local_pw@127.0.0.1:5432/starfetch_test?schema=public'
 Remove-Item Env:SF_SCRATCH_DIR -ErrorAction SilentlyContinue      # default scratch = %TEMP%
 cmd /c "npx jest --config ./test/jest-e2e.json --maxWorkers=1 --workerIdleMemoryLimit=700MB > e2e-restricted-windows.log 2>&1"; $LASTEXITCODE
 Select-String -Path e2e-restricted-windows.log -Pattern '^Tests:|permission denied'
@@ -184,8 +221,10 @@ Select-String -Path e2e-restricted-windows.log -Pattern '^Tests:|permission deni
 
 **Expected:** 0 failed, exit code 0, no `permission denied`. The app connects as `starfetch_app` and the CLI as
 `starfetch_admin_cli`; the harness verifies this. The trust-boundary characterization suite
-(`admin-a2-db-trust-boundary.e2e-spec.ts`) runs only in this mode. It is expected to **pass**, because it demonstrates a
-documented limit (see `ADMIN_A2_DB_TRUST_BOUNDARY.md`).
+(`admin-a2-db-trust-boundary.e2e-spec.ts`, TB-01 … TB-15) runs only in this mode. Since A2-FAS it proves that the
+runtime and CLI roles are **refused** when they try to forge sessions, step-up grants, approvals, role assignments,
+passwords or authenticators, and it runs the monitoring job `scripts/admin-authz-monitor.mjs` (TB-15). See
+`ADMIN_A2_AUTHZ_BOUNDARY.md`.
 
 Single suites, for a quicker check:
 
@@ -201,7 +240,7 @@ trust-boundary suite is then reported as skipped.
 
 ## 8. What to send back
 
-Send `unit-windows.log`, `e2e-restricted-windows.log` and the console output of steps 3 and 5. Also send
+Send `unit-windows.log`, `e2e-restricted-windows.log` and the console output of steps 3, 3a and 5. Also send
 `node -v; npm -v; psql --version; $PSVersionTable.PSVersion`. These are the first **actual Windows** results for the
 real-`icacls` tests and the audit gate. Until they arrive, those items are reported as "Linux-tested + Windows-mocked".
 
@@ -209,8 +248,8 @@ real-`icacls` tests and the audit gate. Until they arrive, those items are repor
 
 ```powershell
 'DROP DATABASE IF EXISTS starfetch_test WITH (FORCE);' | psql -U postgres -h 127.0.0.1 -X
-Remove-Item Env:DATABASE_URL, Env:ADMIN_TEST_APP_DATABASE_URL, Env:ADMIN_TEST_CLI_DATABASE_URL -ErrorAction SilentlyContinue
+Remove-Item Env:DATABASE_URL, Env:ADMIN_TEST_APP_DATABASE_URL, Env:ADMIN_TEST_CLI_DATABASE_URL, Env:ADMIN_TEST_AUDITOR_DATABASE_URL -ErrorAction SilentlyContinue
 ```
 
 The local roles can stay, or you can drop them with `DROP ROLE starfetch_app, starfetch_admin_cli,
-starfetch_admin_auditor;` after the database is gone.
+starfetch_admin_auditor, starfetch_authz;` after the database is gone.

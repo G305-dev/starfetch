@@ -19,6 +19,7 @@
 | `starfetch_app` | the backend at runtime | `DATABASE_URL` of the running service | Investor + admin runtime matrix; no ownership, no DDL |
 | `starfetch_admin_cli` | the operator CLI (`node dist/admin-cli/main.js …`) | `DATABASE_URL` **in the operator's shell** | Staff/admin tables only; **no investor table** |
 | `starfetch_admin_auditor` | read-only audit review (psql, BI) | its own URL | SELECT on the audit trail, approval requests (minus session ids and idempotency keys) and tickets |
+| `starfetch_authz` (A2-FAS) | nobody logs in: **NOLOGIN** key-custody role | none | Owns schema `admin_authz` (evidence keys, ledger, guard functions). See §8 |
 
 **Matrix summary** (exact per-table list in the SQL file, section 3):
 - App: investor tables S / SI / SIU as the code needs; `joint_accounts` SI + UPDATE(`membershipVersion`) only (locking
@@ -78,7 +79,8 @@ old role. Do not try to "un-inherit" Neon's membership.
    psql "<starfetch_admin_auditor URL>" -X -v ON_ERROR_STOP=1 -v as=aud -f docs/admin/sql/ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql
    ```
    Expected: `DB_PRIVILEGES_NEGATIVE_OK: 31 …starfetch_app`, `15 …starfetch_admin_cli`, `10 …starfetch_admin_auditor`.
-6. **Deploy the backend** with `DATABASE_URL` = `starfetch_app`.
+6. **A2-FAS boundary (from migration `20261210120000_admin_a2_authz_evidence_boundary` on):** run §8 steps 2–5.
+7. **Deploy the backend** with `DATABASE_URL` = `starfetch_app` and `ADMIN_AUTHZ_EVIDENCE_KEY_ID` / `_KEY` set.
 
 Restoring into a new branch, recreating a database, or running anything that drops and recreates tables removes grants.
 Always re-run steps 3–5 afterwards.
@@ -154,3 +156,48 @@ The restricted full run covers investor auth, profile, dashboard, individual and
 
 The grants are fully re-derivable: re-run §2 steps 3–5. To return to the A1 admin-only grants after a schema rollback,
 run `ADMIN_A1_DB_PRIVILEGES.sql` from the A1-hardened code; the rollback harness proves it applies cleanly.
+
+## 8. A2-FAS: key-custody role and the authorization-evidence boundary
+
+Architecture and guarantees: `ADMIN_A2_AUTHZ_BOUNDARY.md`. The A2 matrix above (67 tables) is **unchanged**: the runtime
+role lost nothing and gained nothing. FAS adds one role, one schema and nine triggers.
+
+### 8.1 Exact privilege matrix (schema `admin_authz`)
+
+| Object | `starfetch_authz` (custody) | `starfetch_app` | `starfetch_admin_cli` | `starfetch_admin_auditor` | `PUBLIC` | owner |
+|---|---|---|---|---|---|---|
+| schema `admin_authz` | **owner** | — | — | USAGE | — | may `SET ROLE starfetch_authz` (key install); does **not** inherit |
+| `evidence_keys` (secrets) | owner (S I U; delete refused by trigger) | — | — | — | — | — |
+| `evidence_ledger` (append-only) | owner (I via guards; U/D/TRUNCATE refused by trigger) | — | — | — | — | — |
+| `legacy_rows`, `boundary_info` | owner (read-only by trigger) | — | — | — | — | — |
+| guard functions (9) + `accept_evidence`, `hmac_sha256`, helpers | owner, `SECURITY DEFINER` | — (triggers fire without EXECUTE) | — | — | — | — |
+| `verify_ledger(bigint,bigint)`, `reconcile()`, `ledger_entries(bigint,int)` | owner, `SECURITY DEFINER`, read-only | — | — | **EXECUTE** | — | — |
+| 9 protected `public` tables | **SELECT only** (guards read them) | unchanged A2 matrix | unchanged A2 matrix | unchanged | — | owner |
+
+Role attributes: `starfetch_authz` NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, member of
+nothing. `ADMIN_A2_AUTHZ_PRIVILEGES.sql` refuses if any runtime, CLI or auditor role can become it.
+
+### 8.2 Steps (staging first; production in the A2 change window)
+
+1. **Create the custody role with SQL** (as `neondb_owner`, never the Console):
+   `CREATE ROLE starfetch_authz NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;`
+2. `prisma migrate deploy` (owner) — creates `admin_authz`, the guards and the 9 `authzEvidence` columns; lists the
+   pre-existing rows in `admin_authz.legacy_rows`.
+3. `ADMIN_A2_DB_PRIVILEGES.sql` (§2 step 3), then
+   `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v app_role=starfetch_app -v cli_role=starfetch_admin_cli -v auditor_role=starfetch_admin_auditor -f docs/admin/sql/ADMIN_A2_AUTHZ_PRIVILEGES.sql`
+   (transfers ownership of `admin_authz` to the custody role).
+4. Verify: `ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql` (same `-v`), expected
+   `AUTHZ_PRIVILEGES_VERIFIED: custody role starfetch_authz, 9 guards enabled, runtime/CLI have no access to admin_authz, auditor has 3 read-only functions`.
+5. Install the evidence key: `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v kid=authz-v1 -f docs/admin/sql/ADMIN_A2_AUTHZ_KEY_INSTALL.sql`
+   (prompts for the key). Same id/key into the backend environment and `cli.env`.
+6. Negative check as each role (writes nothing): `ADMIN_A2_AUTHZ_NEGATIVE.sql` with `-v as=app|cli|aud`; expected
+   `AUTHZ_NEGATIVE_OK` with 19 / 4 / 4 refusals. The A2 `ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql` still gives 31 / 15 / 10.
+7. Schedule the monitoring job with the auditor credential (`ADMIN_A2_AUTHZ_MONITORING.md`).
+
+### 8.3 Rollback order
+
+`ADMIN_A2_ROLLBACK.sql` (A2 → A1) refuses while the FAS migration is the latest applied one. To go back: run the monitoring
+job (export), then `ADMIN_A2_AUTHZ_ROLLBACK.sql` with `-v ledger_exported_through=<exportedThrough>` (FAS → A2-WS; the
+evidence is archived, not dropped), re-run the **A2-WS version** of `ADMIN_A2_DB_PRIVILEGES.sql` + VERIFY (from the WS
+package; the FAS version grants on the dropped `authzEvidence` columns and refuses), and only then, if ever needed and
+allowed by its own preconditions, `ADMIN_A2_ROLLBACK.sql`. Rehearsed in the sandbox: `evidence/linux/sql-authz-rollback.txt`.

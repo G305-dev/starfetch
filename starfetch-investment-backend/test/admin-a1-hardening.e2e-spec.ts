@@ -35,6 +35,7 @@ import {
   totpNow,
   waitForLockWaiters,
   withTestGuardDisabled,
+  testSealer,
 } from './utils/admin-test-kit';
 
 /**
@@ -51,7 +52,7 @@ import {
  * gate is released. [REAL-PG]
  */
 const A = '/api/v1/admin/auth';
-const OP = { operatorLabel: 'Synthetic Operator', approvalReference: 'CHG-SYNTHETIC-0001' };
+const OP = { operatorLabel: 'Synthetic Operator', approvalReference: 'CHG-SYNTHETIC-0001', sealer: testSealer };
 const IDS = [
   { email: 'sa-one@synthetic.test', displayName: 'Synthetic Super Admin One' },
   { email: 'sa-two@synthetic.test', displayName: 'Synthetic Super Admin Two' },
@@ -260,7 +261,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     const s = await seedActiveStaff(t, email());
     const before = await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: s.staffId } });
     const resetToken = randomBytes(32).toString('base64url');
-    const reset = await t.prisma.staffPasswordReset.create({
+    const reset = await t.fx.staffPasswordReset.create({
       data: { staffAccountId: s.staffId, tokenHash: sha256Hex(resetToken), attempts: 2, expiresAt: new Date(t.clock.now().getTime() + 600_000), createdAt: t.clock.now() },
     });
     const send = () => start(c.send('POST', `${A}/password/reset/complete`, { body: { resetToken, newPassword: NEW_PASSWORD, code: wrongCode(s) } }));
@@ -486,7 +487,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     expect(await t.prisma.staffRoleDefinition.count({ where: { roleKey: 'SUPER_ADMIN', status: 'APPROVED' } })).toBe(1);
     // DB backstop: the partial unique index allows one bootstrap approval, ever.
     await refused(
-      t.prisma.staffRoleApproval.create({ data: { kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-SECOND', operatorLabel: 'Someone Else', approvedAt: t.clock.now() } }),
+      t.fx.staffRoleApproval.create({ data: { kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-SECOND', operatorLabel: 'Someone Else', approvedAt: t.clock.now() } }),
       /Unique constraint/,
     );
     // Approvals are insert-only.
@@ -500,7 +501,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     const base = [...ROLE_BASELINE_V1.SUPER_ADMIN];
     for (const k of SUPER_ADMIN_FORBIDDEN_PERMISSIONS) {
       await refused(
-        t.prisma.$transaction(async (tx) => {
+        t.fx.$transaction(async (tx) => {
           // A2: synthetic approval (request-mirror guard bypassed in this rolled-back transaction only).
           await tx.$executeRawUnsafe(`ALTER TABLE "staff_role_approvals" DISABLE TRIGGER "staff_role_approvals_a2_guard"`);
           const ap = await tx.staffRoleApproval.create({
@@ -665,7 +666,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   async function extraFactor(staffId: string, status: 'PENDING' | 'REVOKED') {
     const id = randomUUID();
     const enc = new MfaSecretCipher({ current: K1, keys: keyring().keys }).encrypt(randomBytes(20), staffId, id);
-    await t.prisma.staffMfaFactor.create({
+    await t.fx.staffMfaFactor.create({
       data: {
         id,
         staffAccountId: staffId,
@@ -756,7 +757,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   it('M-02 an undecryptable row is reported by id only, left untouched and audited FAILED; the source key stays non-retirable', async () => {
     const good = await seedActiveStaff(t, email());
     const bad = await seedActiveStaff(t, email());
-    await t.prisma.staffMfaFactor.update({ where: { id: bad.factorId }, data: { secretAuthTag: randomBytes(16).toString('base64') } });
+    await t.fx.staffMfaFactor.update({ where: { id: bad.factorId }, data: { secretAuthTag: randomBytes(16).toString('base64') } });
     const corrupt = await t.prisma.staffMfaFactor.findUniqueOrThrow({ where: { id: bad.factorId } });
     const dry = await mfaReencrypt(t.prisma, { keyring: keyring(), from: K1, to: K2, dryRun: true, ...RUN });
     expect(dry).toMatchObject({ scanned: 2, migrated: 0, failed: [bad.factorId] });

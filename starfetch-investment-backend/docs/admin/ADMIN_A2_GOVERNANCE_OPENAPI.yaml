@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)
-  version: 1.1.0-a2-ir
+  version: 1.1.1-a2-ir
   summary: Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.
   description: 'Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, X-Request-ID, CSRF cookie
     echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).
@@ -10,11 +10,19 @@ info:
 
     * Every route except GET /governance/capabilities returns 503 FEATURE_UNAVAILABLE unless ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1.
 
-    * Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves — with ONE exception (A2-IR): POST
-    /staff/{staffId}/recovery-authorization, where one eligible Super Admin independently authorizes the recovery of ANOTHER recovery-restricted
+    * Maker requests return 202; approval/rejection/cancellation and step-up initiation return 200. Independent recovery is a distinct 200 operation:
+    POST /staff/{staffId}/recovery-authorization, where one eligible Super Admin independently authorizes the recovery of ANOTHER recovery-restricted
     account (200, executed, decisionMode INDEPENDENT_AUTHORIZATION, no checker).
 
-    * Makers and checkers need: X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body.
+    * Maker requests, approve/reject and independent recovery require X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up
+    bound to the exact body. Cancel requires CSRF and If-Match only; step-up initiation requires CSRF and binding body.
+
+    * All A2 version mismatches use 409 RESOURCE_VERSION_STALE, not 412. Missing or unparsable required If-Match returns 428. A matching version
+    but invalid or mismatched step-up grant returns 403 STEP_UP_INVALID. Approval target changes can close the request as STALE (409); do not
+    retry that request.
+
+    * ROLE_CONFLICT is 422; APPROVAL_EXPIRED is 409 (not 410). Security-event categories are the eight values in the security/events category
+    enum.
 
     * Self-requests (target = caller) → 403 FORBIDDEN with error.context.reason = "OWN_ACCOUNT" (and availableActions[*].reason = "OWN_ACCOUNT"
     on the staff record); makers cannot decide their own request; the affected staff member cannot decide.
@@ -31,7 +39,7 @@ info:
     identifier: LicenseRef-Proprietary
 servers:
 - url: https://starfetch-api.vercel.app/api/v1/admin
-  description: Production backend — admin module NOT deployed and disabled (flags default off)
+  description: Production backend — A1 deployed with release gates disabled; A2 not deployed. Do not use for integration testing.
 tags:
 - name: Governance
 - name: Staff directory
@@ -74,6 +82,8 @@ paths:
                     $ref: '#/components/schemas/Capabilities'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -186,6 +196,8 @@ paths:
                     $ref: '#/components/schemas/StaffPage'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -225,6 +237,8 @@ paths:
                     $ref: '#/components/schemas/StaffRecord'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -266,6 +280,8 @@ paths:
                     $ref: '#/components/schemas/StaffSessions'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -307,6 +323,8 @@ paths:
                     $ref: '#/components/schemas/AuditPage'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -346,6 +364,8 @@ paths:
                     $ref: '#/components/schemas/EffectivePermissions'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -409,8 +429,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -470,8 +488,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -531,8 +547,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -592,8 +606,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -653,8 +665,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -714,8 +724,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -775,8 +783,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -838,8 +844,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -905,8 +909,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -993,7 +995,7 @@ paths:
         permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
         Step-up operation `governance.request.STAFF_ROLE_GRANT`, bound to the target, its version and the SHA-256 of these exact body bytes. Same
         maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Incompatible combinations
-        (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 409 ROLE_CONFLICT.
+        (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 422 ROLE_CONFLICT.
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1037,8 +1039,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1099,8 +1099,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1135,6 +1133,8 @@ paths:
                     $ref: '#/components/schemas/RoleList'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1174,6 +1174,8 @@ paths:
                     $ref: '#/components/schemas/RoleDetail'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1239,8 +1241,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1275,6 +1275,8 @@ paths:
                     $ref: '#/components/schemas/PermissionList'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1342,6 +1344,8 @@ paths:
                     $ref: '#/components/schemas/ApprovalPage'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1381,6 +1385,8 @@ paths:
                     $ref: '#/components/schemas/ApprovalRequestDetail'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1401,7 +1407,10 @@ paths:
         or the affected staff member, and (for ROLE_DEFINITION_CHANGE that adds permissions) must not hold the role being widened. Step-up operation
         `governance.approve` bound to the request id and version. The effect is executed in the same transaction; a target whose version moved
         since the request was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API
-        (only by an offline recovery authority via the operator CLI). Requires `approvals.read`; If-Match = the request version (`etag`).
+        (only by an offline recovery authority via the operator CLI). Requires `approvals.read`; If-Match = the request version (`etag`). Stale
+        request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED. If a still-PENDING
+        request has expired, it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409 APPROVAL_NOT_PENDING
+        (except exact decision replay).
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1444,10 +1453,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '410':
-          $ref: '#/components/responses/E410'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1461,7 +1466,9 @@ paths:
       summary: Reject a request (independent checker)
       operationId: a2PostApprovalsIdReject
       description: Checker rejection (same eligibility as approve, step-up `governance.reject`). Requires `approvals.read`; If-Match = the request
-        version (`etag`).
+        version (`etag`). Stale request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED.
+        If a still-PENDING request has expired, it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409
+        APPROVAL_NOT_PENDING (except exact decision replay).
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1504,10 +1511,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '410':
-          $ref: '#/components/responses/E410'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1520,8 +1523,10 @@ paths:
       - Approval Center
       summary: Cancel own pending request (maker)
       operationId: a2PostApprovalsIdCancel
-      description: The maker withdraws their own PENDING request. No step-up (cancelling reduces risk). Requires `approvals.read`; If-Match =
-        the request version (`etag`).
+      description: The maker withdraws their own PENDING request. No step-up or Idempotency-Key required (cancelling reduces risk). The reason
+        is optional; send an empty JSON object if omitted. Repeating a closed cancellation returns 409 APPROVAL_NOT_PENDING; refetch rather than
+        blindly retry. Requires `approvals.read`; If-Match = the request version (`etag`). Stale request version returns 409 RESOURCE_VERSION_STALE;
+        missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED.
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1530,14 +1535,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ApprovalId'
       - $ref: '#/components/parameters/CsrfToken'
-      - $ref: '#/components/parameters/IdempotencyKey'
       - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReasonBody'
+              $ref: '#/components/schemas/CancelBody'
       responses:
         '200':
           description: OK
@@ -1563,10 +1567,6 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
-        '410':
-          $ref: '#/components/responses/E410'
-        '412':
-          $ref: '#/components/responses/E412'
         '422':
           $ref: '#/components/responses/E422'
         '428':
@@ -1597,7 +1597,8 @@ paths:
           - SESSION_REVOCATIONS
           - PERMISSION_CHANGES
           - INVITATIONS
-          - APPROVALS
+          - STATUS_CHANGES
+          - MAKER_CHECKER
       - name: outcome
         in: query
         schema:
@@ -1638,6 +1639,8 @@ paths:
                     $ref: '#/components/schemas/SecurityEventPage'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1676,6 +1679,8 @@ paths:
                     $ref: '#/components/schemas/SecuritySummary'
                   meta:
                     $ref: '#/components/schemas/Meta'
+        '400':
+          $ref: '#/components/responses/E400'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1795,32 +1800,21 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E409:
-      description: CONFLICT / RESOURCE_VERSION_STALE / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / INVALID_STATE / LAST_SUPER_ADMIN_PROTECTED
-        / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    E410:
-      description: APPROVAL_EXPIRED (the request is committed as EXPIRED)
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    E412:
-      description: RESOURCE_VERSION_STALE (If-Match does not match the current version)
+      description: CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed)
+        / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED
+        / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     E422:
-      description: IDEMPOTENCY_KEY_REUSED / VALIDATION_FAILED
+      description: IDEMPOTENCY_KEY_REUSED / INVALID_STATE / ROLE_CONFLICT (incompatible role combinations)
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     E428:
-      description: PRECONDITION_REQUIRED (If-Match missing)
+      description: PRECONDITION_REQUIRED (required If-Match missing or unparsable)
       content:
         application/json:
           schema:
@@ -2050,6 +2044,14 @@ components:
       type: object
       required:
       - reason
+      properties:
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 2000
+          description: Business reason (trimmed 8–2000 chars). Stored and shown to the checker; do not include personal data or secrets.
+    CancelBody:
+      type: object
       properties:
         reason:
           type: string
@@ -2444,6 +2446,16 @@ components:
             type:
             - string
             - 'null'
+            enum:
+            - FAILED_AUTH
+            - MFA_RESETS
+            - RECOVERY
+            - SESSION_REVOCATIONS
+            - PERMISSION_CHANGES
+            - INVITATIONS
+            - STATUS_CHANGES
+            - MAKER_CHECKER
+            - null
     SecurityEventPage:
       type: object
       required:
@@ -2470,6 +2482,16 @@ components:
           format: date-time
         categories:
           type: object
+          propertyNames:
+            enum:
+            - FAILED_AUTH
+            - MFA_RESETS
+            - RECOVERY
+            - SESSION_REVOCATIONS
+            - PERMISSION_CHANGES
+            - INVITATIONS
+            - STATUS_CHANGES
+            - MAKER_CHECKER
           additionalProperties:
             type: object
             properties:

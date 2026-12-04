@@ -12,6 +12,7 @@ import { StaffMfaService } from './auth/services/staff-mfa.service';
 import { StaffSessionService } from './auth/services/staff-session.service';
 import { StaffStepUpService } from './auth/services/staff-step-up.service';
 import { AdminConfigService } from './config/admin-config.service';
+import { AuthzEvidenceService } from './authz/authz-evidence.service';
 import { AdminAuthorizationGuard, AdminCsrfGuard, StaffCredentialGuard } from './core/admin-access.guards';
 import { ADMIN_CLOCK, systemClock } from './core/admin-clock';
 import { AdminCryptoService } from './core/admin-crypto.service';
@@ -37,6 +38,7 @@ import { StaffGovernanceService } from './governance/staff-governance.service';
   controllers: [AdminAuthController, AdminGovernanceController],
   providers: [
     AdminConfigService,
+    AuthzEvidenceService,
     { provide: ADMIN_CLOCK, useValue: systemClock },
     {
       provide: ADMIN_REDIS_CLIENT,

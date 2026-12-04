@@ -34,7 +34,7 @@ def get(tag, summary, perm, data, params=(), extra_desc=''):
             'security': [{'bffSignature': [], 'bffKeyId': [], 'staffSession': []}],
             'x-starfetch-permission': perm or 'SELF_SERVICE',
             'parameters': list(params),
-            'responses': {**ok(data), **E(401, 403, 404, 422, 503)}}
+            'responses': {**ok(data), **E(400, 401, 403, 404, 422, 503)}}
 
 def maker(tag, summary, perm, action, req_schema, params=(), ifmatch=True, extra=''):
     p = list(params) + [H['csrf'], H['idem']] + ([H['ifm']] if ifmatch else []) + [H['stepup']]
@@ -49,22 +49,22 @@ def maker(tag, summary, perm, action, req_schema, params=(), ifmatch=True, extra
             'x-starfetch-permission': perm, 'x-starfetch-approval-action': action,
             'parameters': p, 'requestBody': body(req_schema),
             'responses': {**ok('ApprovalRequest', 'Accepted — PENDING approval request created (or idempotent replay)', '202'),
-                          **E(400, 401, 403, 404, 409, 412, 422, 428, 503)}}
+                          **E(400, 401, 403, 404, 409, 422, 428, 503)}}
 
 def decide(summary, kind):
     stepup = kind in ('approve', 'reject')
-    p = [H['approvalId'], H['csrf'], H['idem'], H['ifm']] + ([H['stepup']] if stepup else [])
+    p = [H['approvalId'], H['csrf']] + ([H['idem']] if stepup else []) + [H['ifm']] + ([H['stepup']] if stepup else [])
     desc = {
         'approve': 'Checker approval. Requires the action\'s checker permission (see `requiredCheckerPermission`); the caller must not be the maker or the affected staff member, and (for ROLE_DEFINITION_CHANGE that adds permissions) must not hold the role being widened. Step-up operation `governance.approve` bound to the request id and version. The effect is executed in the same transaction; a target whose version moved since the request was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API (only by an offline recovery authority via the operator CLI).',
         'reject': 'Checker rejection (same eligibility as approve, step-up `governance.reject`).',
-        'cancel': 'The maker withdraws their own PENDING request. No step-up (cancelling reduces risk).',
+        'cancel': 'The maker withdraws their own PENDING request. No step-up or Idempotency-Key required (cancelling reduces risk). The reason is optional; send an empty JSON object if omitted. Repeating a closed cancellation returns 409 APPROVAL_NOT_PENDING; refetch rather than blindly retry.',
     }[kind]
     return {'tags': ['Approval Center'], 'summary': summary, 'operationId': None,
-            'description': desc + ' Requires `approvals.read`; If-Match = the request version (`etag`).',
+            'description': desc + ' Requires `approvals.read`; If-Match = the request version (`etag`). Stale request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED.' + (' If a still-PENDING request has expired, it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409 APPROVAL_NOT_PENDING (except exact decision replay).' if stepup else ''),
             'security': [{'bffSignature': [], 'bffKeyId': [], 'staffSession': []}],
             'x-starfetch-permission': 'approvals.read',
-            'parameters': p, 'requestBody': body('ApproveBody' if kind == 'approve' else 'ReasonBody'),
-            'responses': {**ok('ApprovalRequest'), **E(400, 401, 403, 404, 409, 410, 412, 422, 428, 503)}}
+            'parameters': p, 'requestBody': body('ApproveBody' if kind == 'approve' else 'CancelBody' if kind == 'cancel' else 'ReasonBody'),
+            'responses': {**ok('ApprovalRequest'), **E(400, 401, 403, 404, 409, 422, 428, 503)}}
 
 paths = {
     '/governance/capabilities': {'get': get('Governance', 'Feature state and the caller\'s governance capabilities', None, 'Capabilities',
@@ -120,7 +120,7 @@ paths = {
         'responses': {**ok('ApprovalRequest', 'Authorized and executed (or idempotent replay); `authorization: INDEPENDENT`'),
                       **E(400, 401, 403, 404, 409, 422, 428, 503)}}},
     '/staff/{staffId}/roles/grant': {'post': maker('Staff requests', 'Request a role grant', 'staff.role.assign.request', 'STAFF_ROLE_GRANT', 'RoleBody', [H['staffId']],
-        extra='Incompatible combinations (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 409 ROLE_CONFLICT.')},
+        extra='Incompatible combinations (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 422 ROLE_CONFLICT.')},
     '/staff/{staffId}/roles/revoke': {'post': maker('Staff requests', 'Request a role revocation', 'staff.role.assign.request', 'STAFF_ROLE_REVOKE', 'RoleBody', [H['staffId']],
         extra='Removing the last usable SUPER_ADMIN → 409 LAST_SUPER_ADMIN_PROTECTED.')},
     '/roles': {'get': get('Roles and permissions', 'Role catalogue with the current APPROVED definition and any pending change', 'staff.read', 'RoleList')},
@@ -139,7 +139,7 @@ paths = {
     '/approvals/{id}/reject': {'post': decide('Reject a request (independent checker)', 'reject')},
     '/approvals/{id}/cancel': {'post': decide('Cancel own pending request (maker)', 'cancel')},
     '/security/events': {'get': get('Security monitoring', 'Security events (allow-listed details only)', 'security.monitor.read', 'SecurityEventPage', params=[
-        {'name': 'category', 'in': 'query', 'schema': {'type': 'string', 'enum': ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'APPROVALS']}},
+        {'name': 'category', 'in': 'query', 'schema': {'type': 'string', 'enum': ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'STATUS_CHANGES', 'MAKER_CHECKER']}},
         {'name': 'outcome', 'in': 'query', 'schema': {'type': 'string', 'enum': ['SUCCESS', 'DENIED', 'FAILED']}},
         {'name': 'staffId', 'in': 'query', 'schema': {'type': 'string', 'format': 'uuid'}},
         {'name': 'from', 'in': 'query', 'schema': {'type': 'string', 'format': 'date-time'}},
@@ -198,6 +198,7 @@ schemas = {
         'payloadHash': {'type': 'string', 'pattern': '^[0-9a-f]{64}$', 'description': 'SHA-256 (hex) of the exact JSON body bytes the protected request will send.'}}},
     'StepUpChallenge': {'type': 'object', 'description': 'Same shape as the A1 POST /auth/step-up response (challenge id, methods, expiry).', 'additionalProperties': True},
     'ReasonBody': {'type': 'object', 'required': ['reason'], 'properties': {'reason': reason}},
+    'CancelBody': {'type': 'object', 'properties': {'reason': reason}},
     'ApproveBody': {'type': 'object', 'required': ['reason'], 'properties': {'reason': reason,
         'identityVerified': {'type': 'boolean', 'description': 'Required true for STAFF_MFA_RESET / STAFF_RECOVERY_COMPLETE: the checker confirms the out-of-band identity check.'}}},
     'InviteBody': {'type': 'object', 'required': ['email', 'displayName', 'roleKeys', 'reason'], 'properties': {
@@ -230,9 +231,9 @@ schemas = {
         'actorStaffId': nuuid, 'action': str_, 'targetType': {'type': ['string', 'null']}, 'targetId': {'type': ['string', 'null']},
         'outcome': str_, 'reasonCode': {'type': ['string', 'null']}, 'details': {'type': ['object', 'null'], 'description': 'Allow-listed keys only (SAFE_AUDIT_DETAIL_FIELDS).'}}},
     'AuditPage': page_of('AuditEntry'),
-    'SecurityEvent': {'allOf': [{'$ref': '#/components/schemas/AuditEntry'}, {'type': 'object', 'properties': {'category': {'type': ['string', 'null']}}}]},
+    'SecurityEvent': {'allOf': [{'$ref': '#/components/schemas/AuditEntry'}, {'type': 'object', 'properties': {'category': {'type': ['string', 'null'], 'enum': ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'STATUS_CHANGES', 'MAKER_CHECKER', None]}}}]},
     'SecurityEventPage': page_of('SecurityEvent'),
-    'SecuritySummary': {'type': 'object', 'properties': {'generatedAt': ts, 'categories': {'type': 'object', 'additionalProperties': {'type': 'object', 'properties': {
+    'SecuritySummary': {'type': 'object', 'properties': {'generatedAt': ts, 'categories': {'type': 'object', 'propertyNames': {'enum': ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'STATUS_CHANGES', 'MAKER_CHECKER']}, 'additionalProperties': {'type': 'object', 'properties': {
         'last24h': {'type': 'integer'}, 'last7d': {'type': 'integer'}}}}, 'recoveryRestrictedStaff': {'type': 'integer'}, 'pendingApprovals': {'type': 'integer'},
         'pendingEmergencyRecoveries': {'type': 'integer'}, 'openCredentialTickets': {'type': 'integer'}, 'auditChain': {'type': 'string', 'enum': ['INTACT', 'BROKEN']}}},
     'EffectivePermissions': {'type': 'object', 'additionalProperties': True, 'properties': {'roles': {'type': 'array', 'items': str_}, 'permissions': {'type': 'array', 'items': str_}}},
@@ -262,9 +263,8 @@ schemas = {
 err_desc = {400: 'VALIDATION_FAILED / IDEMPOTENCY_KEY_REQUIRED', 401: 'UNAUTHENTICATED (no/expired session)',
             403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE',
             404: 'NOT_FOUND (also the generic unknown-route 404 for unsigned/invalid BFF calls or disabled admin API)',
-            409: 'CONFLICT / RESOURCE_VERSION_STALE / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / INVALID_STATE / LAST_SUPER_ADMIN_PROTECTED / ROLE_CONFLICT / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED',
-            410: 'APPROVAL_EXPIRED (the request is committed as EXPIRED)', 412: 'RESOURCE_VERSION_STALE (If-Match does not match the current version)',
-            422: 'IDEMPOTENCY_KEY_REUSED / VALIDATION_FAILED', 428: 'PRECONDITION_REQUIRED (If-Match missing)', 429: 'RATE_LIMITED',
+            409: 'CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed) / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED',
+            422: 'IDEMPOTENCY_KEY_REUSED / INVALID_STATE / ROLE_CONFLICT (incompatible role combinations)', 428: 'PRECONDITION_REQUIRED (required If-Match missing or unparsable)', 429: 'RATE_LIMITED',
             503: 'FEATURE_UNAVAILABLE (governance disabled: ADMIN_STAFF_GOVERNANCE_ENABLED ≠ approved-v1; or emergency recovery disabled)'}
 responses = {f'E{c}': {'description': d, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/Error'}}}} for c, d in err_desc.items()}
 params = {
@@ -281,22 +281,24 @@ params = {
 }
 doc = {
     'openapi': '3.1.0',
-    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.1.0-a2-ir',
+    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.1.1-a2-ir',
         'summary': 'Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.',
         'description': ('Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, '
             'X-Request-ID, CSRF cookie echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).\n\n'
             '* Every route except GET /governance/capabilities returns 503 FEATURE_UNAVAILABLE unless ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1.\n'
-            '* Every mutation is a maker REQUEST (202) — nothing changes until an independent eligible checker approves — with ONE exception (A2-IR): '
+            '* Maker requests return 202; approval/rejection/cancellation and step-up initiation return 200. Independent recovery is a distinct 200 operation: '
             'POST /staff/{staffId}/recovery-authorization, where one eligible Super Admin independently authorizes the recovery of ANOTHER recovery-restricted '
             'account (200, executed, decisionMode INDEPENDENT_AUTHORIZATION, no checker).\n'
-            '* Makers and checkers need: X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body.\n'
+            '* Maker requests, approve/reject and independent recovery require X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body. Cancel requires CSRF and If-Match only; step-up initiation requires CSRF and binding body.\n'
+            '* All A2 version mismatches use 409 RESOURCE_VERSION_STALE, not 412. Missing or unparsable required If-Match returns 428. A matching version but invalid or mismatched step-up grant returns 403 STEP_UP_INVALID. Approval target changes can close the request as STALE (409); do not retry that request.\n'
+            '* ROLE_CONFLICT is 422; APPROVAL_EXPIRED is 409 (not 410). Security-event categories are the eight values in the security/events category enum.\n'
             '* Self-requests (target = caller) → 403 FORBIDDEN with error.context.reason = "OWN_ACCOUNT" (and availableActions[*].reason = "OWN_ACCOUNT" on the staff record); makers cannot decide their own request; the affected staff member cannot decide.\n'
             '* Credentials (invitation link + enrolment PIN) are NEVER returned by this API; they are issued by the operator CLI.\n'
             '* Emergency recovery approval is NEVER possible through this API (offline Ed25519 recovery authority + operator CLI).\n'
             '* Responses never include password hashes, token/PIN/recovery-code digests, signatures, idempotency keys, session ids or audit hashes.\n'
             '* Parity with the controller is enforced by src/modules/admin/governance/admin-a2-openapi-parity.spec.ts.'),
         'license': {'name': 'Proprietary — Starfetch Invest Ltd', 'identifier': 'LicenseRef-Proprietary'}},
-    'servers': [{'url': 'https://starfetch-api.vercel.app/api/v1/admin', 'description': 'Production backend — admin module NOT deployed and disabled (flags default off)'}],
+    'servers': [{'url': 'https://starfetch-api.vercel.app/api/v1/admin', 'description': 'Production backend — A1 deployed with release gates disabled; A2 not deployed. Do not use for integration testing.'}],
     'tags': [{'name': n} for n in ['Governance', 'Staff directory', 'Staff requests', 'Recovery', 'Roles and permissions', 'Approval Center', 'Security monitoring']],
     'security': [{'bffSignature': [], 'bffKeyId': [], 'staffSession': []}],
     'paths': paths,

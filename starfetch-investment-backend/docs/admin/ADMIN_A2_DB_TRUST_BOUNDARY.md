@@ -1,5 +1,10 @@
 # Admin A2: Database Trust Boundary (MFA, step-up and second-person proofs)
 
+> **A2-FAS update (superseding §3–§4):** the boundary characterized below has been closed for the runtime and CLI
+> database credentials by migration `20261210120000_admin_a2_authz_evidence_boundary`. TB-02 and TB-03 are now refusal
+> regressions. Architecture, guarantees and residual risks: `ADMIN_A2_AUTHZ_BOUNDARY.md`. The text below is kept as the
+> A2-WS record of the problem.
+
 Status: **finding confirmed, documented, not closed in A2.** No schema change. Evidence:
 `test/admin-a2-db-trust-boundary.e2e-spec.ts` (TB-01…TB-03). It runs only under the restricted harness
 (`ADMIN_TEST_APP_DATABASE_URL`) and is skipped otherwise.

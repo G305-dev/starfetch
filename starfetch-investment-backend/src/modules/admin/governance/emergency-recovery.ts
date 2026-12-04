@@ -26,6 +26,7 @@ import { advisoryXactLock, lockStaff, lockStaffSet } from '../core/staff-locks';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { GovernanceExecutor, PreconditionFailed } from './governance-executor';
 import { countIndependentRecoveryAuthorizers } from './independent-recovery';
+import { AuthzEvidenceSealer, ts } from '../authz/authz-evidence';
 import { APPROVAL_ACTIONS, GOVERNANCE_ADVISORY_LOCK, GOVERNANCE_POLICY, IDENTITY_VERIFICATION_METHODS } from './governance.constants';
 import {
   AUTHORITY_STATEMENT_MAX_VALIDITY_SECONDS,
@@ -59,6 +60,8 @@ export interface EmergencyDeps {
   audit: { record(tx: Tx | PrismaClient, input: AdminAuditInput): Promise<void> };
   resolver: Pick<PermissionResolver, 'resolve'>;
   now: () => Date;
+  /** A2-FAS: the CLI verifies the authority signature, then seals the request / decision and the executor's effects. */
+  sealer: Pick<AuthzEvidenceSealer, 'seal'>;
 }
 
 export interface OperatorContext {
@@ -280,7 +283,7 @@ export async function approveWithAuthority(
         await close(deps, tx, req, 'STALE', now, ctx, 'TARGET_VERSION_CHANGED');
         return { fail: err('APPROVAL_STALE', 'The account changed after the request; it was closed as STALE.'), commit: true };
       }
-      const executor = new GovernanceExecutor(deps.audit as never);
+      const executor = new GovernanceExecutor(deps.audit as never, deps.sealer);
       try {
         await executor.precheck(tx, 'STAFF_RECOVERY_COMPLETE', target, req.payload as Record<string, unknown>, now);
       } catch (e) {
@@ -322,6 +325,16 @@ export async function approveWithAuthority(
           },
           decidedAt: approvedAt,
           executedAt: approvedAt,
+          // A2-FAS: the authority's Ed25519 signature over the statement was verified above (requireKey + verify).
+          authzEvidence: deps.sealer.seal('admin_approval_requests', 'U', req.id, {
+            status: 'APPROVED',
+            checkerKind: 'RECOVERY_AUTHORITY',
+            checkerStaffId: null,
+            checkerSessionId: null,
+            authorityKeyId: key.keyId,
+            authoritySignatureHash: sealDigest,
+            decidedAt: ts(approvedAt),
+          }),
         },
       });
       await deps.audit.record(tx, {
@@ -506,6 +519,23 @@ export async function requestWithAuthority(deps: EmergencyDeps, input: RequestIn
           authorityNotBefore: addSeconds(now, coolOffSeconds),
           expiresAt: addSeconds(now, GOVERNANCE_POLICY.emergencyRequestTtlSeconds),
           createdAt: now,
+          authzEvidence: deps.sealer.seal('admin_approval_requests', 'I', fields.requestId, {
+            action: 'STAFF_RECOVERY_COMPLETE',
+            targetType: 'staff_account',
+            targetId: target.id,
+            targetStaffId: target.id,
+            targetVersion: target.version,
+            payloadHash: expected.payloadDigest,
+            makerKind: 'RECOVERY_AUTHORITY',
+            makerStaffId: null,
+            makerSessionId: null,
+            makerAuthorityKeyId: key.keyId,
+            makerSignatureHash: sealDigest,
+            makerPermission: RECOVERY_SPEC.maker,
+            checkerPermission: RECOVERY_SPEC.checker,
+            emergency: true,
+            expiresAt: ts(addSeconds(now, GOVERNANCE_POLICY.emergencyRequestTtlSeconds)),
+          }),
         },
       });
       await deps.audit.record(tx, {

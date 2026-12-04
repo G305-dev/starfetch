@@ -95,6 +95,14 @@ rollback before use gives a `pg_dump -s` identical to A1 (3434 lines), restores 
 writes `ADMIN_SCHEMA_A2_ROLLED_BACK` to the audit chain (intact); second run refused; `migrate deploy` re-applies A2 and
 equals a fresh A2 schema.
 
+### 6.1 With the A2-FAS boundary installed
+
+`ADMIN_A2_ROLLBACK.sql` refuses while `20261210120000_admin_a2_authz_evidence_boundary` is the latest applied migration.
+Order: export the ledger (monitoring job) → `ADMIN_A2_AUTHZ_ROLLBACK.sql` (FAS → A2-WS, evidence archived in
+`admin_authz_archive_<ts>`) → the A2-WS version of `ADMIN_A2_DB_PRIVILEGES.sql` + VERIFY → only then `ADMIN_A2_ROLLBACK.sql` under its own
+preconditions. Details: `ADMIN_A2_DB_PRIVILEGES_RUNBOOK.md` §8.3. Verified on disposable synthetic databases
+(A1 → A2-WS → FAS → FAS rollback = A2-WS schema → A2 rollback = A1 schema, 3434 lines).
+
 ## 7. Database recovery (disaster)
 
 - **Before step 4 failed / partial:** the migration runs in one transaction; a failure leaves A1 intact. Fix and retry.
