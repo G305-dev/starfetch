@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -174,6 +174,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       env: { ...process.env, ADMIN_AUDITOR_DATABASE_URL: url },
       encoding: 'utf8',
       timeout: 120_000,
+      maxBuffer: 64 * 1024 * 1024, // incident summaries can be large (one finding per affected entry)
     });
     const line = r.stdout.trim().split('\n').pop() ?? '{}';
     type Finding = { finding: string; seq?: string; batch?: number; fields?: string[]; detail?: string };
@@ -192,9 +193,20 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       .map((l) => JSON.parse(l) as Record<string, string>);
   }
 
+  /**
+   * Ledger access as the fixture owner WITHOUT superuser rights: the owner holds no privilege in admin_authz and only
+   * reaches it through its non-inherited SET membership in the custody role (residual risk R1, as in production).
+   */
+  async function asCustody<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return t.prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE "starfetch_authz"`);
+      return fn(tx);
+    });
+  }
+
   async function ledgerSeqOf(rowId: string): Promise<string> {
-    const r = await q<{ seq: string }>(t.prisma, 'SELECT "seq" FROM "admin_authz"."evidence_ledger" WHERE "rowId" = $1 ORDER BY "seq" DESC LIMIT 1', rowId);
-    return r[0].seq;
+    const r = await asCustody((tx) => tx.$queryRawUnsafe<{ seq: bigint }[]>('SELECT "seq" FROM "admin_authz"."evidence_ledger" WHERE "rowId" = $1 ORDER BY "seq" DESC LIMIT 1', rowId));
+    return String(r[0].seq);
   }
 
   // ── TB-01 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -599,8 +611,10 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     await refusedWith(aud.$queryRawUnsafe(`SELECT * FROM "admin_authz"."evidence_ledger"`), DENIED);
     await refusedWith(aud.$queryRawUnsafe(`SELECT * FROM "admin_authz"."evidence_keys"`), DENIED);
     await refusedWith(rt.$executeRawUnsafe(`DELETE FROM "admin_authz"."evidence_ledger"`), DENIED);
-    // The sandbox fixture role is a SUPERUSER (privileges bypassed): the append-only trigger still refuses its DML. A
-    // superuser could disable that trigger — the documented residual risk that the external export/reconciliation covers.
+    // The documented fixture owner is NOSUPERUSER: it has no privilege in admin_authz (permission denied). Were it a
+    // superuser (privileges bypassed), the append-only trigger would still refuse its DML; a superuser could disable that
+    // trigger — the documented residual risk that the external export/reconciliation covers. Even as the custody role
+    // the ledger stays append-only:
     await refusedWith(t.prisma.$executeRawUnsafe(`UPDATE "admin_authz"."evidence_ledger" SET "dbUser" = 'x'`), /permission denied|AUTHZ_LEDGER_APPEND_ONLY/);
     await refusedWith(
       t.prisma.$transaction(async (tx) => {
@@ -729,16 +743,20 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
         { timeout: 180_000, maxWait: 10_000 },
       );
       await insertedP;
-      // Connection 2 (runtime role): takes seq k+1 and commits first.
-      await passwordReset(b.staffId, rb.ev, rb.id, rb.tokenHash, rb.expiresAt);
-      const seqB = await ledgerSeqOf(rb.id);
-      const first = runMonitor(dir, AUDITOR_URL);
-      expect([first.code, first.out.status, first.out.exported]).toEqual([0, 'CLEAN', 1]);
-      expect(exportedRecords(dir).map((r) => r.rowId)).toContain(rb.id);
-      expect(exportedRecords(dir).map((r) => r.rowId)).not.toContain(ra.id); // invisible: not committed yet
-      // The lower sequence number commits now.
-      release();
-      await held;
+      let seqB: string;
+      try {
+        // Connection 2 (runtime role): takes seq k+1 and commits first.
+        await passwordReset(b.staffId, rb.ev, rb.id, rb.tokenHash, rb.expiresAt);
+        seqB = await ledgerSeqOf(rb.id);
+        const first = runMonitor(dir, AUDITOR_URL);
+        expect([first.code, first.out.status, first.out.exported]).toEqual([0, 'CLEAN', 1]);
+        expect(exportedRecords(dir).map((r) => r.rowId)).toContain(rb.id);
+        expect(exportedRecords(dir).map((r) => r.rowId)).not.toContain(ra.id); // invisible: not committed yet
+      } finally {
+        // The lower sequence number commits now (always: a failed assertion must not leave the transaction open).
+        release();
+        await held;
+      }
       const seqA = await ledgerSeqOf(ra.id);
       expect(BigInt(seqA)).toBeLessThan(BigInt(seqB));
       const second = runMonitor(dir, AUDITOR_URL);
@@ -748,7 +766,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       const seqs = exportedRecords(dir).map((r) => r.seq);
       expect(new Set(seqs).size).toBe(seqs.length); // no duplicates
       expect(seqs).toEqual(expect.arrayContaining([seqA, seqB]));
-      const ledger = await q<{ n: string }>(t.prisma, 'SELECT count(*)::text AS n FROM "admin_authz"."evidence_ledger"');
+      const ledger = await asCustody((tx) => tx.$queryRawUnsafe<{ n: string }[]>('SELECT count(*)::text AS n FROM "admin_authz"."evidence_ledger"'));
       expect(String(seqs.length)).toBe(ledger[0].n); // the export is complete
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -775,11 +793,13 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       expect(runMonitor(dir, AUDITOR_URL, ['--full']).out.status).toBe('CLEAN');
       expect(runMonitor(dir, AUDITOR_URL).out.exported).toBe(0); // repeated run: idempotent
 
-      // Historical rewrite with owner DDL (append-only triggers disabled): entry `kept` is attributed to another role
+      // Historical rewrite by the owner acting through its SET membership in the custody role (append-only triggers
+      // disabled — residual risk R1): entry `kept` is attributed to another role
       // with a RECOMPUTED, consistent entryHash; entry `gone` is deleted together with its row. Both are internally
       // consistent afterwards — only the comparison with the independently exported records can see them.
-      saved = await t.prisma.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM ${LEDGER} WHERE "seq" IN ($1::bigint, $2::bigint) ORDER BY "seq"`, seqKept, seqGone);
+      saved = await asCustody((tx) => tx.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM ${LEDGER} WHERE "seq" IN ($1::bigint, $2::bigint) ORDER BY "seq"`, seqKept, seqGone));
       await t.prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL ROLE "starfetch_authz"`); // the owner acting through its custody membership (R1)
         await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
         await tx.$executeRawUnsafe(
           `UPDATE ${LEDGER} SET "dbUser" = 'starfetch_admin_cli',
@@ -790,7 +810,8 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
         );
         await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" = $1::bigint`, seqGone);
         await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} ENABLE TRIGGER USER`);
-        await tx.staffPasswordReset.delete({ where: { id: gone } });
+        await tx.$executeRawUnsafe(`RESET ROLE`);
+        await tx.staffPasswordReset.delete({ where: { id: gone } }); // the protected row: owner
       });
       const alert = runMonitor(dir, AUDITOR_URL, ['--full']);
       expect([alert.code, alert.out.status, alert.out.exported]).toEqual([2, 'FINDINGS', 0]);
@@ -801,8 +822,8 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
         ['EXPORTED_ENTRY_MISSING', seqGone, null],
       ]);
 
-      // Restore the ledger (owner DDL), then the job is clean again.
-      await t.prisma.$transaction(async (tx) => {
+      // Restore the ledger (owner via custody membership), then the job is clean again.
+      await asCustody(async (tx) => {
         await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
         await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" IN ($1::bigint, $2::bigint)`, seqKept, seqGone);
         await tx.$executeRawUnsafe(`INSERT INTO ${LEDGER} SELECT * FROM jsonb_populate_recordset(NULL::${LEDGER}, $1::jsonb)`, JSON.stringify(saved, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
@@ -857,7 +878,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     } finally {
       if (saved.length) {
         // A failed assertion above must not leave the shared test ledger rewritten.
-        await t.prisma.$transaction(async (tx) => {
+        await asCustody(async (tx) => {
           await tx.$executeRawUnsafe(`ALTER TABLE ${LEDGER} DISABLE TRIGGER USER`);
           await tx.$executeRawUnsafe(`DELETE FROM ${LEDGER} WHERE "seq" = ANY($1::bigint[])`, saved.map((r) => String(r.seq)));
           await tx.$executeRawUnsafe(`INSERT INTO ${LEDGER} SELECT * FROM jsonb_populate_recordset(NULL::${LEDGER}, $1::jsonb)`, JSON.stringify(saved, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));

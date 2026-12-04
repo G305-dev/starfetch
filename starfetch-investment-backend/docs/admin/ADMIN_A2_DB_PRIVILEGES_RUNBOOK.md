@@ -179,13 +179,34 @@ nothing. `ADMIN_A2_AUTHZ_PRIVILEGES.sql` refuses if any runtime, CLI or auditor 
 
 ### 8.2 Steps (staging first; production in the A2 change window)
 
-1. **Create the custody role with SQL** (as `neondb_owner`, never the Console):
+1. **Platform administrator: create the custody role with SQL** (never the Console) and delegate **non-inherited**
+   membership to the migration owner. This step needs a role with CREATEROLE; no superuser is needed anywhere.
    `CREATE ROLE starfetch_authz NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;`
+   * **Neon:** when `neondb_owner` is also the migration owner and creates the role itself, PostgreSQL 16+ gives it
+     `ADMIN OPTION, INHERIT FALSE, SET FALSE` automatically. Step 3 then grants the owner `SET` itself. Check that
+     `createrole_self_grant` is empty (`SHOW createrole_self_grant;`): an inherited self-grant is refused.
+   * **Owner without CREATEROLE** (self-hosted, local test databases): the administrator runs
+     `GRANT starfetch_authz TO <owner> WITH INHERIT FALSE, SET TRUE;` (recommended: no ADMIN OPTION).
 2. `prisma migrate deploy` (owner) — creates `admin_authz`, the guards and the 9 `authzEvidence` columns; lists the
    pre-existing rows in `admin_authz.legacy_rows`.
-3. `ADMIN_A2_DB_PRIVILEGES.sql` (§2 step 3), then
+3. `ADMIN_A2_DB_PRIVILEGES.sql` (§2 step 3), then, **connected as the owner** (an ordinary NOSUPERUSER NOCREATEROLE
+   NOBYPASSRLS role is enough):
    `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v app_role=starfetch_app -v cli_role=starfetch_admin_cli -v auditor_role=starfetch_admin_auditor -f docs/admin/sql/ADMIN_A2_AUTHZ_PRIVILEGES.sql`
-   (transfers ownership of `admin_authz` to the custody role).
+   It transfers ownership of `admin_authz` to the custody role in one transaction, in an order an ordinary owner can
+   execute:
+   1. the owner transfers the objects while it still has USAGE on the schema;
+   2. the owner transfers the schema last, with the custody role holding database CREATE for that statement only;
+   3. the custody role (via `SET LOCAL ROLE`) makes every grant inside `admin_authz`.
+
+   The A2-FAS version transferred the schema first, so an ordinary owner failed with `permission denied for schema
+   admin_authz`; a superuser hid this. The script refuses, changing nothing, when:
+   * the owner has no custody membership, or inherits it;
+   * any runtime, CLI or auditor role can become the custody role;
+   * the custody role has attributes or memberships;
+   * there is an unexpected object in `admin_authz`;
+   * the connection is not the database owner.
+
+   Rehearsed with a non-superuser owner: `evidence/linux/provisioning-non-superuser.txt`.
 4. Verify: `ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql` (same `-v`), expected
    `AUTHZ_PRIVILEGES_VERIFIED: custody role starfetch_authz, 9 guards enabled, runtime/CLI have no access to admin_authz, auditor has 3 read-only functions`.
 5. Install the evidence key: `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v kid=authz-v1 -f docs/admin/sql/ADMIN_A2_AUTHZ_KEY_INSTALL.sql`
@@ -200,4 +221,25 @@ nothing. `ADMIN_A2_AUTHZ_PRIVILEGES.sql` refuses if any runtime, CLI or auditor 
 job (export), then `ADMIN_A2_AUTHZ_ROLLBACK.sql` with `-v ledger_exported_through=<exportedThrough>` (FAS → A2-WS; the
 evidence is archived, not dropped), re-run the **A2-WS version** of `ADMIN_A2_DB_PRIVILEGES.sql` + VERIFY (from the WS
 package; the FAS version grants on the dropped `authzEvidence` columns and refuses), and only then, if ever needed and
-allowed by its own preconditions, `ADMIN_A2_ROLLBACK.sql`. Rehearsed in the sandbox: `evidence/linux/sql-authz-rollback.txt`.
+allowed by its own preconditions, `ADMIN_A2_ROLLBACK.sql`. Rehearsed in the sandbox: `evidence/linux/sql-authz-rollback.txt`;
+with a non-superuser owner: `evidence/linux/sql-authz-rollback-non-superuser.txt`.
+
+The archive schema `admin_authz_archive_<timestamp>` that the rollback leaves behind is owned by the **owner** role
+that ran it, not by the custody role. It still holds the retired evidence keys and the append-only ledger. Treat it like
+the owner credential (break-glass only, never in a runtime), keep it until the exported ledger copy has been verified
+and its retention requirement is met, then drop it in a change window.
+
+### 8.4 Databases provisioned with the A2-FAS version of the script
+
+Nothing has to be re-created, and the key must **not** be installed again. As the owner, run
+`ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql` (same `-v` as step 3).
+
+* `AUTHZ_PRIVILEGES_VERIFIED` → done. A database that was provisioned with a temporary superuser or admin ends up in the
+  same state as the corrected script produces.
+* `AUTHZ_PRIVILEGES_MISMATCH` with a list → re-run `ADMIN_A2_AUTHZ_PRIVILEGES.sql` as the owner. It is idempotent,
+  completes a half-transferred state, never touches `admin_authz.evidence_keys`, and needs the platform administrator's
+  membership delegation from step 1. Then VERIFY again.
+
+Then remove any temporary elevation used as a workaround (`ALTER ROLE <owner> NOSUPERUSER;`, or revoke the
+temporary admin membership). Local test databases created with the earlier Windows guide (owner `starfetch`) are
+reconciled in place with `ADMIN_A2_LOCAL_TEST_OWNER_TRANSFER.sql` (`ADMIN_A2_WINDOWS_LOCAL_VERIFICATION.md` §1R).

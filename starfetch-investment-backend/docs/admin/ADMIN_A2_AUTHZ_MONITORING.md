@@ -77,6 +77,10 @@ password digests or key material.
      `exportFindings`, `reconcileFindings`, `ledgerProblems`.
    * Export findings: `EXPORT_FILE_ALTERED`, `EXPORT_CHAIN_BROKEN`, `EXPORT_DUPLICATE_SEQ`, `EXPORT_TRUNCATED`,
      `EXPORTED_ENTRY_MISSING`, `EXPORTED_ENTRY_ALTERED`, `LATE_ENTRY_OUTSIDE_WINDOW`.
+   * The summary can be large during an incident: one finding per affected entry, e.g. ~290 KB after a whole
+     batch was removed. The job exits only after stdout has been flushed, so a scheduler reading a pipe always gets
+     one complete JSON line. Before the provisioning correction, `process.exit()` could cut a piped summary at 64 KB
+     (`evidence/linux/monitor-stdout-flush.txt`). Store or attach the full line; do not truncate it in logs.
 
 Findings about exported history repeat on every run until resolved. Two concurrent runs cannot both write the same
 batch: the second one fails (exit 1), and the next run proceeds normally.
@@ -89,18 +93,61 @@ needed now.
 
 * **Schedule:** every 15 minutes, plus a daily `--full` run. Any scheduler that is *not* the backend: a scheduled
   GitHub Actions workflow in a protected environment, or the platform's existing job runner.
+  * **One instance at a time, never overlapping.** Two concurrent runs read the same head and both try to write the
+    next batch number. In S3, `If-None-Match: *` makes the second write fail (exit 1, no damage). In a directory, the
+    exclusive create does the same. Either way the run is wasted and alerts. In GitHub Actions use
+    `concurrency: { group: admin-authz-monitor, cancel-in-progress: false }`; with cron use `flock -n`. Give each run
+    a hard timeout shorter than the interval (e.g. `timeout-minutes: 10`).
+  * **Frequency and the late window are independent.** `--late-window-seconds` (default 900 s) bounds how long a
+    backend/CLI evidence transaction may legitimately stay open. The check compares a late entry's `recordedAt` with
+    the snapshot time of the newest batch, not with the schedule, so a delayed or skipped run causes no false
+    positive. The schedule sets the detection latency (§5). Do not raise the window beyond what the longest
+    transaction needs (seconds in practice): a larger window lets a retroactive insert pass as a late commit.
+  * GitHub scheduled workflows can start late or be dropped under load. Alert when the last successful run is older
+    than 2× the interval, either from the summary timestamp or with a dead-man's-switch.
 * **Credential:** `ADMIN_AUDITOR_DATABASE_URL` stored only in that scheduler's secret store.
-* **Head anchor:** the scheduler stores each run's `exportHead` (`{batch, sha256}`) outside the destination, e.g. as a
-  workflow artifact or a repository/environment variable the backend cannot write. It passes that value to the next
-  run as `--expect-head <batch>:<sha256>`.
+* **Head anchor (`exportHead`):** every run prints `exportHead` (`{batch, sha256}`). The scheduler stores it
+  **outside the destination**, in a place the backend, its AWS role and the database owner cannot write, and passes it
+  to the next run as `--expect-head <batch>:<sha256>`.
+  * Options, in order of preference:
+    1. a GitHub Actions environment variable updated by the workflow itself, via a token scoped to that one
+       environment;
+    2. an object in a **second** Object Lock bucket or prefix written only by the monitoring role (one object per
+       run, `head-<timestamp>.json`, newest wins);
+    3. a protected-branch file updated by a bot.
+
+    A workflow artifact on its own is weak: it expires (90 days by default), and anyone with write access to the
+    workflow can delete it.
+  * Only advance the anchor after a run that exited **0**. After exit 2 keep the old anchor until the incident is
+    closed (runbook §2), so the next run still compares against the last known-good head.
   * The hash chain cannot show that the **newest** batches, or the whole destination, were removed; this anchor can
-    (`EXPORT_TRUNCATED`).
-  * With S3 Object Lock COMPLIANCE, deletion within the retention period is prevented anyway. With a plain
-    directory, the anchor is the only protection against truncation.
-* **Destination:** the existing AWS account (already used for KYC with GitHub OIDC): one S3 bucket created with Object
-  Lock enabled, default retention COMPLIANCE ≥ 400 days, versioning on; an IAM role assumable **only** by the monitoring
-  workflow via OIDC with `s3:PutObject`, `s3:ListBucket` on that bucket; the backend's role has **no** access. Cost: a
-  few KB per day.
+    (`EXPORT_TRUNCATED`). With S3 Object Lock COMPLIANCE, deletion within the retention period is prevented anyway. With
+    a plain directory, the anchor is the only protection against truncation.
+* **Destination:** the existing AWS account (already used for KYC with GitHub OIDC); no new AWS resources are created by
+  this package. To be set up by the platform owner: one S3 bucket created with Object Lock enabled and versioning on.
+  The job writes every object with explicit `COMPLIANCE` retention (`--retain-days`, default 400) and a SHA-256
+  checksum; S3 requires a checksum for uploads with retention.
+  * **IAM:** a role assumable **only** by the monitoring workflow via OIDC (trust policy bound to the repository and
+    the protected environment), with exactly:
+
+    | Action | Resource | Why |
+    |---|---|---|
+    | `s3:ListBucket` (optionally conditioned on `s3:prefix`) | `arn:aws:s3:::<bucket>` | list existing batches (`ListObjectsV2`) |
+    | `s3:GetObject` | `arn:aws:s3:::<bucket>/<prefix>*` | **read every batch back** (hashes, chain, compare with the database); without it every run fails with exit 1 |
+    | `s3:PutObject` | `arn:aws:s3:::<bucket>/<prefix>*` | write the new batch (`If-None-Match: *`) |
+    | `s3:PutObjectRetention` | `arn:aws:s3:::<bucket>/<prefix>*` | AWS requires it to set the per-object retention sent with each upload |
+
+    The role must **not** get `s3:DeleteObject*`, `s3:PutObjectLegalHold`, `s3:BypassGovernanceRetention`,
+    `s3:PutBucketObjectLockConfiguration`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration`. The backend's role
+    has **no** access to the bucket. If the bucket uses SSE-KMS, add `kms:GenerateDataKey` and `kms:Decrypt` on that
+    key only.
+  * **Retention:** COMPLIANCE ≥ 400 days on every object. A bucket default retention can be added as a safety net.
+    COMPLIANCE cannot be shortened or removed by anyone, including the root user: choose the period deliberately, and
+    test it first with a short-retention bucket. Optionally, add a bucket policy that denies
+    `s3:PutObjectRetention` with `s3:object-lock-remaining-retention-days` below 400. Do not add lifecycle rules that
+    expire current versions before the retention ends. Keep the evidence for at least as long as the longest
+    audit/regulatory requirement and the ledger archive (runbook §8.3).
+  * Cost: a few KB per day.
 * **Alerting:** a non-zero exit fails the workflow → notification to the security owner (David) and the platform owner.
   Exit 2 = **P1** (runbook §2). Exit 1 twice in a row = P2 (monitoring blind).
 * **Before a FAS rollback:**

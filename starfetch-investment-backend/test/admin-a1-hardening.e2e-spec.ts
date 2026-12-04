@@ -133,6 +133,12 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     // A real deadlock (gate: challenge → staff; app: staff → challenge) is
     // answered 409 CONFLICT, never 500, and nothing is half-applied. The gate
     // waits with a long deadlock_timeout so the APP backend is the victim.
+    // deadlock_timeout is a superuser-level parameter: a NOSUPERUSER fixture owner needs the platform administrator's
+    // `GRANT SET ON PARAMETER deadlock_timeout TO <owner>` (PostgreSQL 15+; ADMIN_A2_WINDOWS_LOCAL_VERIFICATION.md §1).
+    const [{ ok: canSetDeadlockTimeout }] = await gate.$queryRaw<Array<{ ok: boolean }>>`SELECT has_parameter_privilege('deadlock_timeout', 'SET') AS ok`;
+    if (!canSetDeadlockTimeout) {
+      throw new Error('K-01 fixture precondition: the fixture owner cannot SET deadlock_timeout. As the local platform administrator run: GRANT SET ON PARAMETER deadlock_timeout TO starfetch_test_role;');
+    }
     t.clock.nextTotpStep();
     const p2 = await passwordStep(s);
     const ch2 = await t.prisma.staffAuthChallenge.findUniqueOrThrow({ where: { tokenHash: sha256Hex(p2.challenge) } });

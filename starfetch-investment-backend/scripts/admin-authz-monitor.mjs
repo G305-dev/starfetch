@@ -226,14 +226,11 @@ export async function run(argv, env = process.env) {
 }
 
 const invokedDirectly = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1].replace(/\\/g, '/').replace(/^(?=[A-Za-z]:)/, '/')}`).href;
+// Exit only after the summary has been flushed: process.exit() right after a large write to a pipe can truncate it
+// (found with an incident-sized summary of ~290 KB; the scheduler must always receive one complete JSON line).
+const emit = (obj, code) => process.stdout.write(`${JSON.stringify(obj)}\n`, () => process.exit(code));
 if (invokedDirectly) {
   run(process.argv.slice(2))
-    .then((s) => {
-      process.stdout.write(`${JSON.stringify(s)}\n`);
-      process.exit(s.status === 'CLEAN' ? 0 : 2);
-    })
-    .catch((e) => {
-      process.stdout.write(`${JSON.stringify({ check: 'admin-authz-monitor', status: 'ERROR', error: String(e?.message ?? e).replace(/postgres(ql)?:\/\/\S+/g, '<url>') })}\n`);
-      process.exit(1);
-    });
+    .then((s) => emit(s, s.status === 'CLEAN' ? 0 : 2))
+    .catch((e) => emit({ check: 'admin-authz-monitor', status: 'ERROR', error: String(e?.message ?? e).replace(/postgres(ql)?:\/\/\S+/g, '<url>') }, 1));
 }

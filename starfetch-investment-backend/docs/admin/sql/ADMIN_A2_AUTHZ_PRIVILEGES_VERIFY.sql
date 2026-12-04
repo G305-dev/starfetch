@@ -1,5 +1,6 @@
 -- A2-FAS — read-only POSITIVE verification of the authorization-evidence boundary configuration. Run as the owner
--- (or any role that can read the catalogs) after ADMIN_A2_AUTHZ_PRIVILEGES.sql:
+-- (or any role that can read the catalogs) after ADMIN_A2_AUTHZ_PRIVILEGES.sql. Changes nothing (ends in ROLLBACK), so it
+-- is also the check for an already-provisioned database:
 --
 --   psql "$OWNER_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v app_role=starfetch_app \
 --     -v cli_role=starfetch_admin_cli -v auditor_role=starfetch_admin_auditor -f docs/admin/sql/ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql
@@ -11,6 +12,8 @@ SELECT set_config('starfetch.authz_role', :'authz_role', false),
        set_config('starfetch.cli_role', :'cli_role', false),
        set_config('starfetch.auditor_role', :'auditor_role', false) \gset sf_discard_
 BEGIN;
+-- Object privileges are checked by OID: a name like 'admin_authz.x' would need USAGE on admin_authz for the role running
+-- this check, which the (non-superuser) owner correctly does not have.
 DO $$
 DECLARE
   z text := current_setting('starfetch.authz_role');
@@ -44,21 +47,21 @@ BEGIN
     IF has_schema_privilege(who, 'admin_authz', 'USAGE') OR has_schema_privilege(who, 'admin_authz', 'CREATE') THEN
       diffs := diffs || format('%s has a privilege on schema admin_authz', who);
     END IF;
-    FOR r IN SELECT p.oid::regprocedure::text sig FROM pg_proc p WHERE p.pronamespace = 'admin_authz'::regnamespace LOOP
-      IF has_function_privilege(who, r.sig, 'EXECUTE') THEN diffs := diffs || format('%s can EXECUTE %s', who, r.sig); END IF;
+    FOR r IN SELECT p.oid, p.oid::regprocedure::text sig FROM pg_proc p WHERE p.pronamespace = 'admin_authz'::regnamespace LOOP
+      IF has_function_privilege(who, r.oid, 'EXECUTE') THEN diffs := diffs || format('%s can EXECUTE %s', who, r.sig); END IF;
     END LOOP;
   END LOOP;
   -- Every role except the custody role: no table privilege in admin_authz.
   FOREACH who IN ARRAY ARRAY[app_r, cli_r, aud_r, 'public'] LOOP
-    FOR r IN SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'admin_authz'::regnamespace AND c.relkind = 'r' LOOP
+    FOR r IN SELECT c.oid, c.relname FROM pg_class c WHERE c.relnamespace = 'admin_authz'::regnamespace AND c.relkind = 'r' LOOP
       FOREACH p IN ARRAY ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
-        IF has_table_privilege(who, format('admin_authz.%I', r.relname), p) THEN diffs := diffs || format('%s has %s on admin_authz.%s', who, p, r.relname); END IF;
+        IF has_table_privilege(who, r.oid, p) THEN diffs := diffs || format('%s has %s on admin_authz.%s', who, p, r.relname); END IF;
       END LOOP;
     END LOOP;
   END LOOP;
   -- Auditor: exactly the three read-only functions.
-  FOR r IN SELECT p.oid::regprocedure::text sig FROM pg_proc p WHERE p.pronamespace = 'admin_authz'::regnamespace LOOP
-    IF has_function_privilege(aud_r, r.sig, 'EXECUTE') <> (r.sig = ANY (auditor_fns)) THEN
+  FOR r IN SELECT p.oid, p.oid::regprocedure::text sig FROM pg_proc p WHERE p.pronamespace = 'admin_authz'::regnamespace LOOP
+    IF has_function_privilege(aud_r, r.oid, 'EXECUTE') <> (r.sig = ANY (auditor_fns)) THEN
       diffs := diffs || format('auditor EXECUTE on %s: expected %s', r.sig, (r.sig = ANY (auditor_fns))::text);
     END IF;
   END LOOP;
@@ -77,6 +80,19 @@ BEGIN
   -- No runtime-side role can assume the custody role.
   FOR r IN SELECT pg_get_userbyid(am.member) m FROM pg_auth_members am WHERE am.roleid = (SELECT oid FROM pg_roles WHERE rolname = z) LOOP
     IF r.m IN (app_r, cli_r, aud_r) THEN diffs := diffs || format('%s is a member of %s', r.m, z); END IF;
+  END LOOP;
+  -- A2 provisioning correction: no leftover CREATE on the database (granted only for the schema transfer), nobody
+  -- inherits the custody role, and its members (the owner) hold no privilege in admin_authz of their own.
+  IF has_database_privilege(z, current_database(), 'CREATE') THEN
+    diffs := diffs || format('%s has CREATE on database %s', z, current_database());
+  END IF;
+  FOR r IN SELECT DISTINCT pg_get_userbyid(am.member) m, bool_or(am.inherit_option) OVER (PARTITION BY am.member) i, mr.rolsuper s
+             FROM pg_auth_members am JOIN pg_roles mr ON mr.oid = am.member
+            WHERE am.roleid = (SELECT oid FROM pg_roles WHERE rolname = z) LOOP
+    IF r.i THEN diffs := diffs || format('%s inherits the rights of %s (membership must be INHERIT FALSE)', r.m, z); END IF;
+    IF NOT r.s AND NOT r.i AND (has_schema_privilege(r.m, 'admin_authz', 'USAGE') OR has_schema_privilege(r.m, 'admin_authz', 'CREATE')) THEN
+      diffs := diffs || format('custody member %s has its own privilege on schema admin_authz', r.m);
+    END IF;
   END LOOP;
   -- Guards installed and enabled (tgenabled 'O' = origin/local: fires for every normal session).
   FOREACH t IN ARRAY protected LOOP
