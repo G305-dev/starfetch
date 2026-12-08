@@ -24,6 +24,7 @@ import {
   setCookies,
   SignedAdminClient,
   totpNow,
+  testSealer,
 } from './utils/admin-test-kit';
 
 /**
@@ -35,7 +36,7 @@ import {
  * addresses, and no credential is ever transferred.
  */
 const A = '/api/v1/admin/auth';
-const OP = { operatorLabel: 'synthetic-operator', approvalReference: 'SYN-APPROVAL-001' };
+const OP = { operatorLabel: 'synthetic-operator', approvalReference: 'SYN-APPROVAL-001', sealer: testSealer };
 const IDS = [
   { email: 'sa-one@synthetic.test', displayName: 'Synthetic Super Admin One' },
   { email: 'sa-two@synthetic.test', displayName: 'Synthetic Super Admin Two' },

@@ -1,3 +1,4 @@
+import { openSync, closeSync, readFileSync, statSync, writeSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
 import { parseAdminRuntime } from '../modules/admin/config/admin-config.service';
 import {
@@ -9,8 +10,24 @@ import {
   reissueBootstrapInvitation,
   verifyAuditChain,
 } from '../modules/admin/cli/admin-cli.operations';
+import { IssuedCredentials, issueProvisionedCredentials, reissueProvisionedCredentials } from '../modules/admin/cli/admin-cli.governance';
+import { claimCredentialFiles, closeAll, credentialFileDeliverer, discard, invitationUrlBase } from '../modules/admin/cli/credential-delivery';
+import { AdminAuditService } from '../modules/admin/audit/admin-audit.service';
+import { systemClock } from '../modules/admin/core/admin-clock';
+import {
+  approveWithAuthority,
+  describeEmergencyRequest,
+  EmergencyDeps,
+  EmergencyRecoveryError,
+  prepareApprovalStatement,
+  prepareRequestStatement,
+  requestWithAuthority,
+} from '../modules/admin/governance/emergency-recovery';
+import { parseRecoveryAuthorityConfig } from '../modules/admin/governance/recovery-authority';
+import { PermissionResolver } from '../modules/admin/rbac/permission.resolver';
 import { mfaKeyRetirementCheck, mfaKeyUsage, mfaReencrypt } from '../modules/admin/cli/mfa-reencrypt.operations';
 import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher';
+import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
 
 /**
  * Starfetch admin operator CLI (Phase A1). Build, then:
@@ -27,10 +44,29 @@ import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher
  *   node dist/admin-cli/main.js purge-nonces
  *   node dist/admin-cli/main.js verify-audit-chain
  *
- * Mutating commands require the per-invocation operator flag and an approval
- * reference. Invitation tokens and PINs are printed ONCE to this terminal and
- * must be delivered to each person through two different channels. Nothing is
- * written to disk. Do not run against production without David's approval.
+ * Phase A2 (credentials for an APPROVED invitation / MFA reset / recovery; the API never returns them):
+ *   node dist/admin-cli/main.js staff-credentials-issue --i-am-the-authorized-operator --operator … --approval-ref … \
+ *     --email <email> --link-file <new path> --pin-file <new path>          (or --token-file instead of --link-file)
+ *   node dist/admin-cli/main.js staff-credentials-reissue … same flags … --reason "<why the first delivery failed>"
+ *   Writes the COMPLETE invitation URL (ADMIN_INVITATION_URL_BASE#invitation=<token>) and the enrolment PIN to two
+ *   NEW owner-only files in a private directory, inside the issuing transaction (any write failure rolls the issue
+ *   back). On Windows the ACL is set with icacls and verified. Nothing secret is printed.
+ *
+ * Phase A2 emergency recovery (A2-06; disabled unless ADMIN_EMERGENCY_RECOVERY_ENABLED=approved-v1):
+ *   recovery-authority-describe  --request-id <id>
+ *   recovery-authority-statement --request-id <id> --key-id <authority key> [--valid-hours 1-72] --out <new file>
+ *   recovery-authority-approve   --i-am-the-authorized-operator --operator … --approval-ref … --statement-file <f>
+ *                                --signature-file <f> --reason "<text>" --identity-verified-by-authority
+ *   Total lockout only (no staff member can make the request):
+ *   recovery-authority-request-statement --email <e> --recovery-record <id> --identity-method <M> --identity-ref <ref>
+ *                                --reason "<text>" --key-id <authority A> [--valid-hours] --out <new file>
+ *   recovery-authority-request   --i-am-the-authorized-operator --operator … --approval-ref … --statement-file <f>
+ *                                --signature-file <f> --email … --recovery-record … --identity-method … --identity-ref … --reason …
+ *
+ * Mutating commands require the per-invocation operator flag and an approval reference. The A1 bootstrap commands
+ * print their one-time tokens/PINs to this terminal once; the A2 credential commands never print secrets and write
+ * them only to the two owner-only files described above. Each person's two credentials go through two different
+ * channels. Do not run against production without David's approval.
  */
 
 type Args = { command: string; flags: Map<string, string[]> };
@@ -68,6 +104,12 @@ function requireOperator(args: Args): void {
   }
 }
 
+/** A2-FAS: the operator CLI seals its own governance effects with the authz evidence key (same key as the backend). */
+function sealerFromEnv(): AuthzEvidenceSealer {
+  const rt = enabledRuntime();
+  return new AuthzEvidenceSealer(rt.authzEvidenceKeyId, rt.authzEvidenceKey);
+}
+
 function hasherFromEnv(): RecoveryCodeHasher {
   return new RecoveryCodeHasher(enabledRuntime().recoveryCodeSecret);
 }
@@ -86,6 +128,50 @@ function enabledRuntime() {
   return rt;
 }
 
+function emergencyDeps(db: PrismaClient): EmergencyDeps {
+  return {
+    db,
+    authority: parseRecoveryAuthorityConfig(process.env),
+    audit: new AdminAuditService(db as never),
+    resolver: new PermissionResolver(db as never, systemClock),
+    now: () => new Date(),
+    // Lazy: read-only commands (describe / prepare) keep working without the enabled runtime.
+    sealer: { seal: (...a) => sealerFromEnv().seal(...a) },
+  };
+}
+
+function requestArgs(args: Args) {
+  return {
+    email: one(args, 'email'),
+    recoveryRecordId: one(args, 'recovery-record'),
+    identityMethod: one(args, 'identity-method'),
+    identityReference: one(args, 'identity-ref'),
+    reason: one(args, 'reason'),
+  };
+}
+
+/** Statements and signatures are small text files; refuse anything else. */
+function readSmallFile(path: string): string {
+  const st = statSync(path);
+  if (!st.isFile() || st.size > 4096) throw new AdminCliError('INVALID_ARGUMENT', `${path} is not a small text file.`);
+  return readFileSync(path, 'utf8');
+}
+
+/** Non-secret output (statements): exclusive create so nothing is overwritten. */
+function writeNewFile(path: string, content: string): void {
+  let fd: number;
+  try {
+    fd = openSync(path, 'wx', 0o644);
+  } catch (e) {
+    throw new AdminCliError('OUTPUT_FILE_EXISTS', `Cannot create ${path} (it must not exist yet): ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
+  }
+  try {
+    writeSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 async function run(args: Args, db: PrismaClient): Promise<void> {
   switch (args.command) {
     case 'bootstrap': {
@@ -98,6 +184,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
         operatorLabel: one(args, 'operator'),
         approvalReference: one(args, 'approval-ref'),
         identities: staff,
+        sealer: sealerFromEnv(),
       });
       console.log('Bootstrap invitations issued (Super Admin authority stays inactive until each person enrols MFA).');
       for (const s of r.staff) {
@@ -111,7 +198,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
     case 'approve-super-admin-definition': {
       requireOperator(args);
       enabledRuntime();
-      const r = await approveSuperAdminDefinition(db, { operatorLabel: one(args, 'operator'), approvalReference: one(args, 'approval-ref') });
+      const r = await approveSuperAdminDefinition(db, { operatorLabel: one(args, 'operator'), approvalReference: one(args, 'approval-ref'), sealer: sealerFromEnv() });
       console.log(
         `Super Admin definition v${r.version} APPROVED (copied as-is from baseline v${r.baselineVersion}; ${r.permissionCount} permissions; approvalId=${r.approvalId}). This command cannot run again.`,
       );
@@ -127,6 +214,81 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
       console.log(`Invitation re-issued for staffId=${r.staffId} (expires ${r.invitation.expiresAt.toISOString()}).`);
       console.log(`  CHANNEL A invitation token: ${r.invitation.invitationToken}`);
       console.log(`  CHANNEL B enrolment PIN: ${r.invitation.enrolmentPin}`);
+      return;
+    }
+    case 'staff-credentials-issue':
+    case 'staff-credentials-reissue': {
+      requireOperator(args);
+      enabledRuntime();
+      const reissue = args.command === 'staff-credentials-reissue';
+      const tokenOnly = args.flags.has('token-file');
+      if (tokenOnly === args.flags.has('link-file')) throw new AdminCliError('INVALID_ARGUMENT', 'Give exactly one of --link-file (complete invitation URL) or --token-file (token only).');
+      const firstPath = one(args, tokenOnly ? 'token-file' : 'link-file');
+      const pinPath = one(args, 'pin-file');
+      const base = tokenOnly ? null : invitationUrlBase(process.env.ADMIN_INVITATION_URL_BASE, process.env.NODE_ENV);
+      // Claim both files BEFORE anything is issued: private directory, exclusive create, owner-only ACL.
+      const files = claimCredentialFiles(firstPath, pinPath);
+      const deliver = credentialFileDeliverer(files, base);
+      const common = { email: one(args, 'email'), operatorLabel: one(args, 'operator'), issueReference: one(args, 'approval-ref'), deliveryMode: (tokenOnly ? 'TOKEN' : 'LINK') as 'LINK' | 'TOKEN' };
+      let r: IssuedCredentials & { reissueCount?: number };
+      try {
+        r = reissue
+          ? await reissueProvisionedCredentials(db, hasherFromEnv(), { ...common, reason: one(args, 'reason') }, deliver)
+          : await issueProvisionedCredentials(db, hasherFromEnv(), common, deliver);
+      } catch (e) {
+        discard(files); // nothing was committed: the ticket is unchanged and no credential exists
+        throw e;
+      }
+      closeAll(files);
+      console.log(`Credentials ${reissue ? `RE-ISSUED (#${r.reissueCount}; every earlier link and PIN for this person is void)` : 'issued'} for staffId=${r.staffId} (${r.purpose}, ticket ${r.ticketId}); invitation expires ${r.invitation.expiresAt.toISOString()}.`);
+      console.log(`  ${tokenOnly ? 'Invitation TOKEN only' : 'Invitation link'} -> ${files[0].path}`);
+      console.log(`  Enrolment PIN -> ${files[1].path}`);
+      console.log('  Deliver the two files through two DIFFERENT channels, then delete both (see the operator runbook).');
+      return;
+    }
+    case 'recovery-authority-describe': {
+      console.log(JSON.stringify(await describeEmergencyRequest(emergencyDeps(db), one(args, 'request-id')), null, 2));
+      return;
+    }
+    case 'recovery-authority-statement': {
+      const { statement, fields } = await prepareApprovalStatement(emergencyDeps(db), { requestId: one(args, 'request-id'), keyId: one(args, 'key-id'), validHours: optionalInt(args, 'valid-hours') });
+      writeNewFile(one(args, 'out'), statement);
+      console.log(`APPROVE statement for request ${fields.requestId} written to ${one(args, 'out')} (valid until ${fields.statementExpiresAt}). The authority reviews it and signs it OFFLINE.`);
+      return;
+    }
+    case 'recovery-authority-approve': {
+      requireOperator(args);
+      enabledRuntime();
+      const r = await approveWithAuthority(emergencyDeps(db), {
+        statement: readSmallFile(one(args, 'statement-file')),
+        signature: readSmallFile(one(args, 'signature-file')),
+        reason: one(args, 'reason'),
+        identityVerifiedByAuthority: args.flags.get('identity-verified-by-authority')?.[0] === 'true',
+        operator: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+      });
+      console.log(`Emergency recovery APPROVED by authority ${String(r.authorityId)} for staffId=${String(r.targetStaffId)} (request ${String(r.approvalRequestId)}).`);
+      console.log(`  All sessions, authenticators, recovery codes and earlier invitations are revoked. Credential ticket ${String(r.ticketId)} is OPEN:`);
+      console.log('  issue it with staff-credentials-issue; the person must set a NEW password and enrol a NEW authenticator.');
+      return;
+    }
+    case 'recovery-authority-request-statement': {
+      const { statement, fields } = await prepareRequestStatement(emergencyDeps(db), { ...requestArgs(args), keyId: one(args, 'key-id'), validHours: optionalInt(args, 'valid-hours') });
+      writeNewFile(one(args, 'out'), statement);
+      console.log(`REQUEST statement (request id ${fields.requestId}) written to ${one(args, 'out')} (valid until ${fields.statementExpiresAt}). Authority ${fields.keyId} signs it OFFLINE.`);
+      return;
+    }
+    case 'recovery-authority-request': {
+      requireOperator(args);
+      enabledRuntime();
+      const r = await requestWithAuthority(emergencyDeps(db), {
+        ...requestArgs(args),
+        statement: readSmallFile(one(args, 'statement-file')),
+        signature: readSmallFile(one(args, 'signature-file')),
+        operator: one(args, 'operator'),
+        approvalReference: one(args, 'approval-ref'),
+      });
+      console.log(`Emergency recovery REQUEST ${String(r.approvalRequestId)} recorded (maker: authority ${String(r.makerAuthority)}). Cool-off ends ${String(r.coolOffEndsAt)}; a DIFFERENT authority approves after that. Expires ${String(r.expiresAt)}.`);
       return;
     }
     case 'suspend': {
@@ -196,7 +358,12 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
       return;
     }
     default:
-      throw new AdminCliError('INVALID_ARGUMENT', 'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | suspend | mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain');
+      throw new AdminCliError(
+        'INVALID_ARGUMENT',
+        'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | staff-credentials-issue | staff-credentials-reissue | suspend | ' +
+          'recovery-authority-describe | recovery-authority-statement | recovery-authority-approve | recovery-authority-request-statement | recovery-authority-request | ' +
+          'mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain',
+      );
   }
 }
 
@@ -205,7 +372,7 @@ async function main(): Promise<void> {
   try {
     await run(parse(process.argv.slice(2)), db);
   } catch (e) {
-    if (e instanceof AdminCliError) {
+    if (e instanceof AdminCliError || e instanceof EmergencyRecoveryError) {
       console.error(`${e.code}: ${e.message}`);
       process.exitCode = 2;
     } else {

@@ -152,8 +152,8 @@ describe('Admin A1 timing study (H-12) — not part of the regular e2e run', () 
     const locked = await seed('locked');
     const invited = await seed('invited');
     const restricted = await seed('restricted');
-    await t.prisma.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
-    await t.prisma.staffAccount.update({ where: { id: invited.staffId }, data: { status: 'INVITED', passwordHash: null } });
+    await t.fx.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
+    await t.fx.staffAccount.update({ where: { id: invited.staffId }, data: { status: 'INVITED', passwordHash: null } });
     // Restricted through the real recovery path (H-07), so the state is exactly what production produces.
     const mfa = t.app.get(StaffMfaService);
     const codes = await t.prisma.$transaction((tx) => mfa.issueRecoveryCodes(tx, restricted.staffId, t.clock.now()));
@@ -178,7 +178,7 @@ describe('Admin A1 timing study (H-12) — not part of the regular e2e run', () 
     ];
     const resetLockout = async () => {
       await t.prisma.staffAccount.updateMany({ where: { id: { in: [active.staffId, restricted.staffId] } }, data: { lockedUntil: null } });
-      await t.prisma.staffAccount.update({ where: { id: locked.staffId }, data: { lockedUntil: new Date(t.clock.now().getTime() + 3_600_000) } });
+      await t.fx.staffAccount.update({ where: { id: locked.staffId }, data: { lockedUntil: new Date(t.clock.now().getTime() + 3_600_000) } });
     };
     const samples = new Map(categories.map(([k]) => [k, { ms: [] as number[], statuses: new Set<number>() }]));
     for (let round = 0; round < WARMUP + ROUNDS_LOGIN; round += 1) {
@@ -202,7 +202,7 @@ describe('Admin A1 timing study (H-12) — not part of the regular e2e run', () 
   it('password reset request: an ACTIVE account is not distinguishable from an unknown email', async () => {
     const active = await seedActiveStaff(t, 'timing-reset-active@synthetic.test');
     const suspended = await seedActiveStaff(t, 'timing-reset-suspended@synthetic.test');
-    await t.prisma.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
+    await t.fx.staffAccount.update({ where: { id: suspended.staffId }, data: { status: 'SUSPENDED', suspendedAt: t.clock.now() } });
     const reset = (email: string) => () => c.send('POST', `${A}/password/reset/request`, { body: { email } });
     const categories: Array<[string, () => request.Test]> = [
       ['unknown-email', reset('nobody-reset@synthetic.test')],

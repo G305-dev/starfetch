@@ -34,6 +34,8 @@ import {
   start,
   totpNow,
   waitForLockWaiters,
+  withTestGuardDisabled,
+  testSealer,
 } from './utils/admin-test-kit';
 
 /**
@@ -50,7 +52,7 @@ import {
  * gate is released. [REAL-PG]
  */
 const A = '/api/v1/admin/auth';
-const OP = { operatorLabel: 'Synthetic Operator', approvalReference: 'CHG-SYNTHETIC-0001' };
+const OP = { operatorLabel: 'Synthetic Operator', approvalReference: 'CHG-SYNTHETIC-0001', sealer: testSealer };
 const IDS = [
   { email: 'sa-one@synthetic.test', displayName: 'Synthetic Super Admin One' },
   { email: 'sa-two@synthetic.test', displayName: 'Synthetic Super Admin Two' },
@@ -131,6 +133,12 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     // A real deadlock (gate: challenge → staff; app: staff → challenge) is
     // answered 409 CONFLICT, never 500, and nothing is half-applied. The gate
     // waits with a long deadlock_timeout so the APP backend is the victim.
+    // deadlock_timeout is a superuser-level parameter: a NOSUPERUSER fixture owner needs the platform administrator's
+    // `GRANT SET ON PARAMETER deadlock_timeout TO <owner>` (PostgreSQL 15+; ADMIN_A2_WINDOWS_LOCAL_VERIFICATION.md §1).
+    const [{ ok: canSetDeadlockTimeout }] = await gate.$queryRaw<Array<{ ok: boolean }>>`SELECT has_parameter_privilege('deadlock_timeout', 'SET') AS ok`;
+    if (!canSetDeadlockTimeout) {
+      throw new Error('K-01 fixture precondition: the fixture owner cannot SET deadlock_timeout. As the local platform administrator run: GRANT SET ON PARAMETER deadlock_timeout TO starfetch_test_role;');
+    }
     t.clock.nextTotpStep();
     const p2 = await passwordStep(s);
     const ch2 = await t.prisma.staffAuthChallenge.findUniqueOrThrow({ where: { tokenHash: sha256Hex(p2.challenge) } });
@@ -259,7 +267,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     const s = await seedActiveStaff(t, email());
     const before = await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: s.staffId } });
     const resetToken = randomBytes(32).toString('base64url');
-    const reset = await t.prisma.staffPasswordReset.create({
+    const reset = await t.fx.staffPasswordReset.create({
       data: { staffAccountId: s.staffId, tokenHash: sha256Hex(resetToken), attempts: 2, expiresAt: new Date(t.clock.now().getTime() + 600_000), createdAt: t.clock.now() },
     });
     const send = () => start(c.send('POST', `${A}/password/reset/complete`, { body: { resetToken, newPassword: NEW_PASSWORD, code: wrongCode(s) } }));
@@ -485,7 +493,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     expect(await t.prisma.staffRoleDefinition.count({ where: { roleKey: 'SUPER_ADMIN', status: 'APPROVED' } })).toBe(1);
     // DB backstop: the partial unique index allows one bootstrap approval, ever.
     await refused(
-      t.prisma.staffRoleApproval.create({ data: { kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-SECOND', operatorLabel: 'Someone Else', approvedAt: t.clock.now() } }),
+      t.fx.staffRoleApproval.create({ data: { kind: 'BOOTSTRAP_SUPER_ADMIN_DEFINITION', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-SECOND', operatorLabel: 'Someone Else', approvedAt: t.clock.now() } }),
       /Unique constraint/,
     );
     // Approvals are insert-only.
@@ -499,9 +507,11 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     const base = [...ROLE_BASELINE_V1.SUPER_ADMIN];
     for (const k of SUPER_ADMIN_FORBIDDEN_PERMISSIONS) {
       await refused(
-        t.prisma.$transaction(async (tx) => {
+        t.fx.$transaction(async (tx) => {
+          // A2: synthetic approval (request-mirror guard bypassed in this rolled-back transaction only).
+          await tx.$executeRawUnsafe(`ALTER TABLE "staff_role_approvals" DISABLE TRIGGER "staff_role_approvals_a2_guard"`);
           const ap = await tx.staffRoleApproval.create({
-            data: { kind: 'A2_MAKER_CHECKER', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-R03', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: t.clock.now() },
+            data: { kind: 'A2_MAKER_CHECKER', roleKey: 'SUPER_ADMIN', approvalReference: 'CHG-R03', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
           });
           await tx.staffRoleDefinition.create({
             data: { roleKey: 'SUPER_ADMIN', version: 50, permissions: [...base, k], status: 'APPROVED', approvalId: ap.id, effectiveAt: t.clock.now() },
@@ -520,9 +530,11 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   });
 
   it('R-04 an approval must belong to the same role; only APPROVED rows may carry one; a not-yet-effective definition confers nothing until its time', async () => {
-    const ap = await t.prisma.staffRoleApproval.create({
-      data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-R04', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: t.clock.now() },
-    });
+    const ap = await withTestGuardDisabled(t.prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+      tx.staffRoleApproval.create({
+        data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-R04', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
+      }),
+    );
     await refused(
       t.prisma.staffRoleDefinition.create({ data: { roleKey: 'MARKETING', version: 9, permissions: ['campaigns.read'], status: 'APPROVED', approvalId: ap.id, effectiveAt: t.clock.now() } }),
       /must reference an approval record for the same role/,
@@ -538,7 +550,12 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
     // Maker = checker is refused (A2 precondition).
     const same = randomUUID();
     await refused(
-      t.prisma.staffRoleApproval.create({ data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-SELF', makerStaffId: same, checkerStaffId: same, approvedAt: t.clock.now() } }),
+      // A2: the request-mirror guard fires first (BEFORE trigger); bypass it so the maker≠checker CHECK itself is proven.
+      withTestGuardDisabled(t.prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+        tx.staffRoleApproval.create({
+          data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-SELF', makerStaffId: same, checkerStaffId: same, approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
+        }),
+      ),
       /staff_role_approvals_maker_checker/,
     );
     // Future effectiveAt: nothing now; the permissions appear once the clock passes it.
@@ -551,7 +568,9 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
 
   it('R-05 the newest approved version wins; revoked or pending assignments and roles without an approved definition contribute nothing', async () => {
     const s = await seedActiveStaff(t, email(), ['AUDITOR', 'FINANCE']);
-    await t.prisma.staffRoleAssignment.create({ data: { staffAccountId: s.staffId, roleKey: 'MARKETING', status: 'PENDING_APPROVAL', grantedApprovalId: randomUUID() } });
+    await withTestGuardDisabled(t.prisma, 'staff_role_assignments', 'staff_role_assignments_origin_guard', (tx) =>
+      tx.staffRoleAssignment.create({ data: { staffAccountId: s.staffId, roleKey: 'MARKETING', status: 'PENDING_APPROVAL', grantedApprovalId: randomUUID() } }),
+    );
     await approveRoleDefinitionForTest(t.prisma, 'MARKETING', { now: t.clock.now(), permissions: ['campaigns.read'] });
     await approveRoleDefinitionForTest(t.prisma, 'AUDITOR', { now: t.clock.now(), permissions: ['audit.read'] });
     const live = await loginStaff(t, c, s);
@@ -653,7 +672,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   async function extraFactor(staffId: string, status: 'PENDING' | 'REVOKED') {
     const id = randomUUID();
     const enc = new MfaSecretCipher({ current: K1, keys: keyring().keys }).encrypt(randomBytes(20), staffId, id);
-    await t.prisma.staffMfaFactor.create({
+    await t.fx.staffMfaFactor.create({
       data: {
         id,
         staffAccountId: staffId,
@@ -744,7 +763,7 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
   it('M-02 an undecryptable row is reported by id only, left untouched and audited FAILED; the source key stays non-retirable', async () => {
     const good = await seedActiveStaff(t, email());
     const bad = await seedActiveStaff(t, email());
-    await t.prisma.staffMfaFactor.update({ where: { id: bad.factorId }, data: { secretAuthTag: randomBytes(16).toString('base64') } });
+    await t.fx.staffMfaFactor.update({ where: { id: bad.factorId }, data: { secretAuthTag: randomBytes(16).toString('base64') } });
     const corrupt = await t.prisma.staffMfaFactor.findUniqueOrThrow({ where: { id: bad.factorId } });
     const dry = await mfaReencrypt(t.prisma, { keyring: keyring(), from: K1, to: K2, dryRun: true, ...RUN });
     expect(dry).toMatchObject({ scanned: 2, migrated: 0, failed: [bad.factorId] });

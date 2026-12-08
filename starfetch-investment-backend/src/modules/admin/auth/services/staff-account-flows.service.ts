@@ -12,6 +12,8 @@ import { ADMIN_ERROR, adminError, invalidCode } from '../../core/admin-errors';
 import { asConflict, isRecoveryRestricted, lockStaff } from '../../core/staff-locks';
 import { newOpaqueToken, randomDigits, sha256Hex } from '../../crypto/tokens';
 import { AdminRateLimiter } from '../../rate-limit/admin-rate-limiter.service';
+import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
+import { digest, ts } from '../../authz/authz-evidence';
 import { checkStaffPassword } from './password-policy';
 import { normalizeStaffEmail, RequestMeta } from './staff-auth.service';
 import { ADMIN_STAFF_MAILER, StaffMailer } from './staff-mailer';
@@ -52,6 +54,7 @@ export class StaffAccountFlowsService implements OnModuleDestroy {
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_STAFF_MAILER) private readonly mailer: StaffMailer,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
+    private readonly evidence: AuthzEvidenceService,
   ) {}
 
   /**
@@ -123,7 +126,14 @@ export class StaffAccountFlowsService implements OnModuleDestroy {
       });
       const moved = await tx.staffAccount.updateMany({
         where: { id: inv.staffAccountId, status: 'INVITED' },
-        data: { status: 'PENDING_MFA', passwordHash: hash, passwordChangedAt: now, version: { increment: 1 } },
+        data: {
+          status: 'PENDING_MFA',
+          passwordHash: hash,
+          passwordChangedAt: now,
+          version: { increment: 1 },
+          // A2-FAS: the invitation token was verified (findOpenInvitation) and the password checked against policy.
+          authzEvidence: this.evidence.seal('staff_accounts', 'U', inv.staffAccountId, { status: 'PENDING_MFA', passwordHash: digest(hash) }, { invitation: inv.id }),
+        },
       });
       if (accepted.count !== 1 || moved.count !== 1) throw invitationNotFound();
       await this.audit.record(tx, {
@@ -196,7 +206,17 @@ export class StaffAccountFlowsService implements OnModuleDestroy {
         where: { staffAccountId: staffId, consumedAt: null, revokedAt: null },
         data: { revokedAt: now },
       });
-      await tx.staffPasswordReset.create({ data: { staffAccountId: staffId, tokenHash: hash, expiresAt, createdAt: now } });
+      const resetId = randomUUID();
+      await tx.staffPasswordReset.create({
+        data: {
+          id: resetId,
+          staffAccountId: staffId,
+          tokenHash: hash,
+          expiresAt,
+          createdAt: now,
+          authzEvidence: this.evidence.seal('staff_password_resets', 'I', resetId, { staffAccountId: staffId, tokenHash: hash, expiresAt: ts(expiresAt) }),
+        },
+      });
       await this.audit.record(tx, {
         actorKind: 'STAFF',
         actorStaffId: staffId,
@@ -286,7 +306,13 @@ export class StaffAccountFlowsService implements OnModuleDestroy {
         if (consumed.count !== 1) throw resetNotFound();
         await tx.staffAccount.update({
           where: { id: reset.staffAccountId },
-          data: { passwordHash: hash, passwordChangedAt: now, version: { increment: 1 } },
+          data: {
+            passwordHash: hash,
+            passwordChangedAt: now,
+            version: { increment: 1 },
+            // A2-FAS: reset token + TOTP code verified above → evidence for the new password hash.
+            authzEvidence: this.evidence.seal('staff_accounts', 'U', reset.staffAccountId, { passwordHash: digest(hash) }, { reset: reset.id }),
+          },
         });
         await this.audit.record(tx, {
           actorKind: 'STAFF',

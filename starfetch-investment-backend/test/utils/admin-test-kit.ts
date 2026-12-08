@@ -21,6 +21,7 @@ import { sha256Hex } from '../../src/modules/admin/crypto/tokens';
 import { ADMIN_REDIS_CLIENT, AdminRedisLike } from '../../src/modules/admin/rate-limit/admin-rate-limiter.service';
 import { assertDestructiveTestDatabaseAllowed } from './e2e-db-guard';
 import { createTestApp, TestApp } from './test-app';
+import { AuthzEvidenceSealer, ClaimValue, digest, EvidenceTable } from '../../src/modules/admin/authz/authz-evidence';
 
 /**
  * Phase A1 admin e2e kit. Real AppModule + real PostgreSQL (starfetch_test).
@@ -39,6 +40,10 @@ export class MutableClock implements AdminClock {
   }
   now(): Date {
     return new Date(this.t);
+  }
+  /** Back to a fixed instant (suites that run DB-clock guards reset it per test so the clock never passes real time). */
+  set(ms: number): void {
+    this.t = ms;
   }
   advance(seconds: number): void {
     this.t += seconds * 1000;
@@ -90,6 +95,43 @@ export interface AdminEnv {
 
 const b64u = (b: Buffer) => b.toString('base64url');
 
+/**
+ * A2-FAS: the SYNTHETIC authorization-evidence key used by every e2e app. It is fixed (not random per app) because the
+ * database side of the boundary (admin_authz.evidence_keys) is provisioned once per test database: by the sandbox
+ * privilege setup under the restricted harness, or by `ensureTestEvidenceKey` (owner fixture) otherwise.
+ * Synthetic test material only — never a production value.
+ */
+export const TEST_AUTHZ_EVIDENCE_KEY_ID = 'authz-test-1';
+export const TEST_AUTHZ_EVIDENCE_KEY = Buffer.from('starfetch-synthetic-authz-evidence-key-0001', 'utf8');
+
+/**
+ * The test-side verifier: fixtures that create rows the boundary protects (seeded ACTIVE staff, synthetic role
+ * approvals) seal them exactly as the production verifier would. It is NOT a bypass: the guard still verifies every
+ * claim against the row, and suites that prove the boundary use a sealer with a key the database does not know.
+ */
+export const testSealer = new AuthzEvidenceSealer(TEST_AUTHZ_EVIDENCE_KEY_ID, TEST_AUTHZ_EVIDENCE_KEY);
+
+/**
+ * Installs the synthetic key in admin_authz.evidence_keys (idempotent). Works whether the custody role owns the schema
+ * (sandbox privilege setup: SET ROLE starfetch_authz, which the owner may do) or the migration owner still does (CI).
+ */
+export async function ensureTestEvidenceKey(prisma: PrismaService | PrismaClient): Promise<void> {
+  assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+  const insert = Prisma.sql`INSERT INTO "admin_authz"."evidence_keys" ("kid", "secret", "status")
+    VALUES (${TEST_AUTHZ_EVIDENCE_KEY_ID}, ${TEST_AUTHZ_EVIDENCE_KEY}, 'ACTIVE') ON CONFLICT ("kid") DO NOTHING`;
+  const custody = await prisma.$queryRaw<Array<{ owner: string; me: string }>>`
+    SELECT pg_get_userbyid(n.nspowner) AS owner, current_user AS me FROM pg_namespace n WHERE n.nspname = 'admin_authz'`;
+  if (!custody[0]) throw new Error('admin_authz schema missing: apply the A2-FAS migration first.');
+  if (custody[0].owner === custody[0].me) {
+    await prisma.$executeRaw(insert);
+    return;
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SET LOCAL ROLE "${custody[0].owner.replace(/"/g, '')}"`);
+    await tx.$executeRaw(insert);
+  });
+}
+
 export function makeAdminEnv(extraHmacKeys: Record<string, Buffer> = {}, opts: { mfaNextKey?: Buffer } = {}): AdminEnv {
   const hmacKey = randomBytes(32);
   const mfaKey = randomBytes(32);
@@ -110,6 +152,8 @@ export function makeAdminEnv(extraHmacKeys: Record<string, Buffer> = {}, opts: {
       ADMIN_RECOVERY_CODE_HMAC_SECRET: b64u(randomBytes(32)),
       ADMIN_CSRF_HMAC_SECRET: b64u(randomBytes(32)),
       ADMIN_RATE_LIMIT_HMAC_SECRET: b64u(randomBytes(32)),
+      ADMIN_AUTHZ_EVIDENCE_KEY_ID: TEST_AUTHZ_EVIDENCE_KEY_ID,
+      ADMIN_AUTHZ_EVIDENCE_KEY: b64u(TEST_AUTHZ_EVIDENCE_KEY),
       ADMIN_RATE_LIMIT_REDIS_REST_URL: 'https://admin-rl.synthetic.test',
       ADMIN_RATE_LIMIT_REDIS_REST_TOKEN: 'synthetic-admin-redis-token-0000',
       ADMIN_STAFF_EMAIL_POLICY: 'any-domain-invitation-only',
@@ -117,13 +161,22 @@ export function makeAdminEnv(extraHmacKeys: Record<string, Buffer> = {}, opts: {
   };
 }
 
-const ADMIN_ENV_NAMES = Object.keys(makeAdminEnv().env);
+const ADMIN_ENV_NAMES = [
+  ...Object.keys(makeAdminEnv().env),
+  // Phase A2 flags: always cleared before boot and restored afterwards (pass them via envOverrides).
+  'ADMIN_STAFF_GOVERNANCE_ENABLED',
+  'ADMIN_EMERGENCY_RECOVERY_ENABLED',
+  'ADMIN_RECOVERY_AUTHORITY_KEYS_JSON',
+  'ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS',
+];
 
 export interface AdminTestApp extends TestApp {
   clock: MutableClock;
   redis: FakeAdminRedis;
   staffMailer: CapturingStaffMailer;
   adminEnv: AdminEnv;
+  /** A2-FAS: owner fixture client that seals protected-table writes with the synthetic key (see sealingFixtureClient). */
+  fx: ReturnType<typeof sealingFixtureClient>;
 }
 
 /** Boots the app with the given admin env (or none = flags off). Restores process.env afterwards. */
@@ -145,13 +198,33 @@ export async function createAdminTestApp(adminEnv: AdminEnv | null, envOverrides
         { provide: ADMIN_STAFF_MAILER, useValue: staffMailer },
       ],
     });
-    return { ...t, clock, redis, staffMailer, adminEnv: adminEnv ?? makeAdminEnv() };
+    await ensureTestEvidenceKey(t.prisma);
+    return { ...t, clock, redis, staffMailer, adminEnv: adminEnv ?? makeAdminEnv(), fx: sealingFixtureClient(t.prisma) };
   } finally {
     for (const [n, v] of saved) {
       if (v === undefined) delete process.env[n];
       else process.env[n] = v;
     }
   }
+}
+
+/**
+ * Synthetic fixtures only (isolated test DB): run `fn` with ONE named A2 guard trigger disabled, in a single
+ * transaction (ALTER TABLE takes an ACCESS EXCLUSIVE lock, so no concurrent writer can slip past the guard).
+ * Production code paths never do this; the A2 e2e suites create these rows through real approvals.
+ */
+export async function withTestGuardDisabled<T>(prisma: PrismaService, table: string, trigger: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+  if (!/^[a-z_]+$/.test(table) || !/^[a-z0-9_]+$/.test(trigger)) throw new Error('Invalid guard identifier.');
+  // A2-FAS: the evidence guard (zz_authz_evidence_guard) is never the trigger disabled here; the fixture's writes are
+  // sealed with the synthetic key by the sealing client instead.
+  if (trigger === 'zz_authz_evidence_guard') throw new Error('Use a sealed fixture write, not a disabled evidence guard.');
+  return sealingFixtureClient(prisma).$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
+    const out = await fn(tx as unknown as Prisma.TransactionClient);
+    await tx.$executeRawUnsafe(`ALTER TABLE "${table}" ENABLE TRIGGER "${trigger}"`);
+    return out;
+  });
 }
 
 /** Identity-verified reset of the admin tables (seeded permissions/roles are kept). */
@@ -164,12 +237,17 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
     }
     const guarded: Array<[string, string]> = [
       ['admin_audit_events', 'admin_audit_events_append_only'],
-      ['staff_recovery_authorizations', 'staff_recovery_authorizations_immutable'],
+      ['staff_recovery_authorizations', 'staff_recovery_authorizations_guard'],
       ['admin_bootstrap_state', 'admin_bootstrap_state_guard'],
       // Hardening: recovery restriction guard, approved role definitions and their approvals.
       ['staff_accounts', 'staff_accounts_recovery_review_guard'],
       ['staff_role_definitions', 'staff_role_definitions_immutable'],
       ['staff_role_approvals', 'staff_role_approvals_immutable'],
+      // Phase A2: approval requests, credential tickets, assignment origin and final offboarding.
+      ['admin_approval_requests', 'admin_approval_requests_guard'],
+      ['staff_provisioning_tickets', 'staff_provisioning_tickets_guard'],
+      ['staff_role_assignments', 'staff_role_assignments_origin_guard'],
+      ['staff_accounts', 'staff_accounts_offboarded_final'],
     ];
     for (const [table, trigger] of guarded) await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
     await tx.staffAccount.updateMany({
@@ -186,9 +264,11 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
     await tx.staffSession.deleteMany();
     await tx.staffRecoveryCode.deleteMany();
     await tx.staffPasswordReset.deleteMany();
+    await tx.staffProvisioningTicket.deleteMany();
     await tx.staffInvitation.deleteMany();
     await tx.staffRoleAssignment.deleteMany();
     await tx.staffMfaFactor.deleteMany();
+    await tx.adminApprovalRequest.deleteMany();
     await tx.staffAccount.deleteMany();
     await tx.adminServiceNonce.deleteMany();
     await tx.adminBootstrapState.deleteMany();
@@ -323,15 +403,25 @@ export async function seedActiveStaff(t: AdminTestApp, email: string, roles: str
   const totpSecret = randomBytes(20);
   const factorId = randomUUID();
   const now = t.clock.now();
+  const staffId = randomUUID();
+  const normalizedEmail = email.trim().toLowerCase();
   const staff = await t.prisma.staffAccount.create({
     data: {
+      id: staffId,
       email,
-      normalizedEmail: email.trim().toLowerCase(),
+      normalizedEmail,
       displayName: `Synthetic ${email.split('@')[0]}`,
       passwordHash,
       status: 'ACTIVE',
       activatedAt: now,
       passwordChangedAt: now,
+      authzEvidence: testSealer.seal('staff_accounts', 'I', staffId, {
+        email,
+        normalizedEmail,
+        status: 'ACTIVE',
+        passwordHash: digest(passwordHash),
+        isBootstrapIdentity: false,
+      }),
     },
   });
   const cipher = new MfaSecretCipher({ current: 'mfa-test-1', keys: new Map([['mfa-test-1', t.adminEnv.mfaKey]]) });
@@ -348,19 +438,28 @@ export async function seedActiveStaff(t: AdminTestApp, email: string, roles: str
       keyVersion: enc.keyVersion,
       createdAt: now,
       confirmedAt: now,
+      authzEvidence: testSealer.seal('staff_mfa_factors', 'I', factorId, { staffAccountId: staff.id, type: 'TOTP', status: 'ACTIVE' }),
     },
   });
-  for (const roleKey of roles) {
-    await t.prisma.staffRoleAssignment.create({
-      data: {
-        staffAccountId: staff.id,
-        roleKey,
-        status: 'ACTIVE',
-        activatedAt: now,
-        ...(roleKey === 'SUPER_ADMIN' ? { bootstrap: true } : { grantedApprovalId: randomUUID() }),
-      },
-    });
-  }
+  await withTestGuardDisabled(t.prisma, 'staff_role_assignments', 'staff_role_assignments_origin_guard', async (tx) => {
+    for (const roleKey of roles) {
+      const id = randomUUID();
+      const bootstrap = roleKey === 'SUPER_ADMIN';
+      const grantedApprovalId = bootstrap ? null : randomUUID();
+      await tx.staffRoleAssignment.create({
+        data: {
+          id,
+          staffAccountId: staff.id,
+          roleKey,
+          status: 'ACTIVE',
+          activatedAt: now,
+          bootstrap,
+          grantedApprovalId,
+          authzEvidence: testSealer.seal('staff_role_assignments', 'I', id, { staffAccountId: staff.id, roleKey, status: 'ACTIVE', grantedApprovalId, bootstrap }),
+        },
+      });
+    }
+  });
   return { staffId: staff.id, email, password, totpSecret, factorId };
 }
 
@@ -379,9 +478,31 @@ export async function approveRoleDefinitionForTest(
 ): Promise<{ definitionId: string; approvalId: string; version: number }> {
   const baseline = await prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey, status: 'UNAPPROVED_BASELINE' }, orderBy: { version: 'asc' } });
   const latest = await prisma.staffRoleDefinition.findFirstOrThrow({ where: { roleKey }, orderBy: { version: 'desc' } });
-  const approval = await prisma.staffRoleApproval.create({
-    data: { kind: 'A2_MAKER_CHECKER', roleKey, approvalReference: 'CHG-SYNTHETIC-RBAC', makerStaffId: randomUUID(), checkerStaffId: randomUUID(), approvedAt: opts.now },
-  });
+  const approvalId = randomUUID();
+  const makerStaffId = randomUUID();
+  const checkerStaffId = randomUUID();
+  const approvalRequestId = randomUUID();
+  const approval = await withTestGuardDisabled(prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
+    tx.staffRoleApproval.create({
+      data: {
+        id: approvalId,
+        kind: 'A2_MAKER_CHECKER',
+        roleKey,
+        approvalReference: 'CHG-SYNTHETIC-RBAC',
+        makerStaffId,
+        checkerStaffId,
+        approvalRequestId,
+        approvedAt: opts.now,
+        authzEvidence: testSealer.seal('staff_role_approvals', 'I', approvalId, {
+          kind: 'A2_MAKER_CHECKER',
+          roleKey,
+          approvalRequestId,
+          makerStaffId,
+          checkerStaffId,
+        }),
+      },
+    }),
+  );
   const def = await prisma.staffRoleDefinition.create({
     data: {
       roleKey,
@@ -490,4 +611,161 @@ export function start(r: request.Test): Promise<request.Response> {
  */
 export async function drainAdminBackground(t: AdminTestApp): Promise<void> {
   await t.app.get(StaffAccountFlowsService).drainBackgroundWork();
+}
+
+// ── A2-FAS: sealing fixture client ─────────────────────────────────────────────────────────────────────────────────
+
+/** The evidence each protected model needs — mirrors the guards in 20261210120000_admin_a2_authz_evidence_boundary. */
+const EVIDENCE_SPEC: Record<string, { table: EvidenceTable; insert: string[]; ts: string[]; digest: string[] }> = {
+  StaffSession: {
+    table: 'staff_sessions',
+    insert: ['staffAccountId', 'tokenHash', 'factorId', 'amr', 'recoveryCodeUsed', 'mfaVerifiedAt', 'createdAt', 'absoluteExpiresAt', 'ipClassHash'],
+    ts: ['mfaVerifiedAt', 'createdAt', 'absoluteExpiresAt'],
+    digest: [],
+  },
+  StaffStepUpGrant: {
+    table: 'staff_step_up_grants',
+    insert: ['staffAccountId', 'sessionId', 'challengeId', 'tokenHash', 'operation', 'targetType', 'targetId', 'targetVersion', 'payloadHash', 'expiresAt', 'createdAt'],
+    ts: ['expiresAt', 'createdAt'],
+    digest: [],
+  },
+  AdminApprovalRequest: {
+    table: 'admin_approval_requests',
+    insert: ['action', 'targetType', 'targetId', 'targetStaffId', 'targetVersion', 'payloadHash', 'makerKind', 'makerStaffId', 'makerSessionId',
+      'makerAuthorityKeyId', 'makerSignatureHash', 'makerPermission', 'checkerPermission', 'emergency', 'expiresAt'],
+    ts: ['expiresAt', 'decidedAt'],
+    digest: [],
+  },
+  StaffRoleAssignment: { table: 'staff_role_assignments', insert: ['staffAccountId', 'roleKey', 'status', 'grantedApprovalId', 'bootstrap'], ts: [], digest: [] },
+  StaffRoleApproval: { table: 'staff_role_approvals', insert: ['kind', 'roleKey', 'approvalRequestId', 'makerStaffId', 'checkerStaffId'], ts: [], digest: [] },
+  StaffAccount: { table: 'staff_accounts', insert: ['email', 'normalizedEmail', 'status', 'passwordHash', 'isBootstrapIdentity'], ts: [], digest: ['passwordHash'] },
+  StaffMfaFactor: { table: 'staff_mfa_factors', insert: ['staffAccountId', 'type', 'status'], ts: [], digest: [] },
+  StaffPasswordReset: { table: 'staff_password_resets', insert: ['staffAccountId', 'tokenHash', 'expiresAt'], ts: ['expiresAt'], digest: [] },
+  StaffAuthChallenge: {
+    table: 'staff_auth_challenges',
+    insert: ['staffAccountId', 'purpose', 'tokenHash', 'ipClassHash', 'enrolmentFactorId', 'passwordVerifiedAt', 'expiresAt'],
+    ts: ['passwordVerifiedAt', 'expiresAt'],
+    digest: [],
+  },
+};
+
+function claimOf(spec: (typeof EVIDENCE_SPEC)[string], col: string, v: unknown): ClaimValue {
+  if (v === undefined || v === null) return null;
+  if (spec.ts.includes(col)) return v instanceof Date ? v.getTime() : new Date(v as string).getTime();
+  if (spec.digest.includes(col)) return digest(String(v));
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'bigint') return Number(v);
+  return v as ClaimValue;
+}
+
+/** Literal @default values (and now()/uuid()) from the Prisma datamodel, so a fixture's claim matches the stored row. */
+function fillDefaults(model: string, data: Record<string, unknown>, cols: string[]): void {
+  const m = Prisma.dmmf.datamodel.models.find((x) => x.name === model);
+  if (!m) return;
+  for (const col of ['id', 'createdAt', ...cols]) {
+    if (data[col] !== undefined) continue;
+    const f = m.fields.find((x) => x.name === col);
+    if (!f) continue;
+    const d = f.default as unknown;
+    if (d && typeof d === 'object' && 'name' in (d as object)) {
+      const fn = (d as { name: string }).name;
+      if (fn === 'uuid') data[col] = randomUUID();
+      else if (fn === 'now') data[col] = new Date();
+    } else if (d !== undefined) data[col] = d;
+    else if (!f.isRequired) data[col] = null;
+  }
+  // Database-generated ids (dbgenerated gen_random_uuid()) are made client-side so the claim can bind to them.
+  if (data.id === undefined) data.id = randomUUID();
+}
+
+/** A consumed step-up grant that a guard would accept as the x-binding (fixtures only; the guard re-checks it). */
+async function findGrant(base: PrismaClient | PrismaService, where: Prisma.StaffStepUpGrantWhereInput): Promise<string | undefined> {
+  const g = await base.staffStepUpGrant.findFirst({ where: { ...where, consumedAt: { not: null } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+  return g?.id;
+}
+
+/**
+ * Owner FIXTURE client that seals writes to the nine protected tables with the synthetic test key, the way the real
+ * verifier would after its checks. Suites that characterise OTHER guards (approval shapes, IR invariants, origin
+ * guards) keep their meaning: the evidence guard fires last (zz_), so their own guard still refuses first. Suites that
+ * prove the evidence boundary itself never use this client (they write through the runtime role, unsealed or with
+ * fabricated evidence). Only create/update are sealed; updateMany on a widening transition is refused, as in production.
+ */
+export function sealingFixtureClient(base: PrismaService | PrismaClient, sealer: Pick<AuthzEvidenceSealer, 'seal'> = testSealer) {
+  return (base as PrismaClient).$extends({
+    query: {
+      $allModels: {
+        async create({ model, args, query }) {
+          const spec = EVIDENCE_SPEC[model];
+          const data = args.data as Record<string, unknown>;
+          if (!spec || data.authzEvidence !== undefined) return query(args);
+          if (model === 'StaffMfaFactor' && (data.status ?? 'PENDING') === 'PENDING') return query(args);
+          if (model === 'StaffAuthChallenge' && data.purpose === 'STEP_UP') return query(args);
+          fillDefaults(model, data, spec.insert);
+          const c: Record<string, ClaimValue> = {};
+          for (const col of spec.insert) c[col] = claimOf(spec, col, data[col]);
+          let x: Record<string, string> | undefined;
+          if (model === 'AdminApprovalRequest' && data.makerKind === 'STAFF') {
+            const ops = [`governance.request.${String(data.action)}`, ...(data.action === 'STAFF_RECOVERY_COMPLETE' ? ['governance.recovery.authorize'] : [])];
+            const g = await findGrant(base, {
+              staffAccountId: data.makerStaffId as string,
+              sessionId: (data.makerSessionId as string | null) ?? undefined,
+              operation: { in: ops },
+              payloadHash: data.payloadHash as string,
+              targetVersion: data.targetVersion as number,
+              ...(data.action === 'STAFF_INVITE'
+                ? { targetType: 'staff_directory', targetId: 'invite' }
+                : { targetType: data.targetType as string, targetId: data.targetId as string }),
+            });
+            if (g) x = { makerGrant: g };
+          }
+          data.authzEvidence = sealer.seal(spec.table, 'I', String(data.id), c, x);
+          return query(args);
+        },
+        async update({ model, args, query }) {
+          const spec = EVIDENCE_SPEC[model];
+          const data = args.data as Record<string, unknown>;
+          if (!spec || data.authzEvidence !== undefined) return query(args);
+          const delegate = (base as unknown as Record<string, { findUnique(a: unknown): Promise<Record<string, unknown> | null> }>)[model[0].toLowerCase() + model.slice(1)];
+          const row = await delegate.findUnique({ where: args.where });
+          if (!row) return query(args);
+          const merged = { ...row, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v === null || typeof v !== 'object' || v instanceof Date || Array.isArray(v))) };
+          let cols: string[] = [];
+          let x: Record<string, string> | undefined;
+          if (model === 'StaffAccount') {
+            if (data.status !== undefined && data.status !== row.status && ['ACTIVE', 'PENDING_MFA'].includes(String(data.status))) cols.push('status');
+            if (data.passwordHash !== undefined && data.passwordHash !== null && data.passwordHash !== row.passwordHash) cols.push('passwordHash');
+            for (const k of ['email', 'normalizedEmail', 'isBootstrapIdentity']) if (data[k] !== undefined && data[k] !== row[k]) cols.push(k);
+          } else if (model === 'StaffMfaFactor' && data.status === 'ACTIVE' && row.status !== 'ACTIVE') {
+            cols = ['staffAccountId', 'status'];
+          } else if (model === 'StaffAuthChallenge' && data.purpose === 'LOGIN' && row.purpose !== 'LOGIN') {
+            cols = ['staffAccountId', 'purpose'];
+          } else if (model === 'AdminApprovalRequest' && data.status === 'APPROVED' && row.status !== 'APPROVED') {
+            cols = ['status', 'checkerKind', 'checkerStaffId', 'checkerSessionId', 'authorityKeyId', 'authoritySignatureHash', 'decidedAt'];
+            if (merged.checkerKind === 'STAFF') {
+              const g = await findGrant(base, {
+                staffAccountId: merged.checkerStaffId as string,
+                sessionId: (merged.checkerSessionId as string | null) ?? undefined,
+                operation: 'governance.approve',
+                targetType: 'admin_approval_request',
+                targetId: String(row.id),
+                targetVersion: row.version as number,
+              });
+              if (g) x = { checkerGrant: g };
+            }
+            if (merged.checkerKind === 'SINGLE_AUTHORIZER') {
+              const details = (data.decisionDetails ?? row.decisionDetails) as Record<string, unknown> | null;
+              const g = details && typeof details.authorizerStepUpGrantId === 'string' ? details.authorizerStepUpGrantId : undefined;
+              if (g) x = { authorizerGrant: g };
+            }
+          }
+          if (cols.length === 0) return query(args);
+          const c: Record<string, ClaimValue> = {};
+          for (const col of cols) c[col] = claimOf(spec, col, merged[col]);
+          data.authzEvidence = sealer.seal(spec.table, 'U', String(row.id), c, x);
+          return query(args);
+        },
+      },
+    },
+  });
 }

@@ -9,6 +9,8 @@ import {
 import { Response } from 'express';
 import { ERROR_CODES, errorCodeForStatus } from '../errors/error-codes';
 import { RequestWithId } from '../types/request-with-id';
+import { normalizeBodyParserError } from './body-parser-error.compat';
+import { normalizeMulterError } from './multer-error.compat';
 
 interface ErrorEnvelope {
   error: {
@@ -32,7 +34,10 @@ interface ErrorEnvelope {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(rawException: unknown, host: ArgumentsHost): void {
+    // Multer errors Nest 10 no longer recognises after the multer security upgrade (A2-13) → their legacy 4xx.
+    // Body-parser errors (plain http-errors) → their fixed 4xx (F-DEP-01); unknown errors are untouched.
+    const exception: unknown = normalizeMulterError(rawException) ?? normalizeBodyParserError(rawException) ?? rawException;
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<RequestWithId>();
