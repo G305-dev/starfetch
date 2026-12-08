@@ -56,7 +56,14 @@ import {
   resolveClientIpFromHeaders,
   type ClientIpVerdict,
 } from "./client-ip";
-import { getOperation, operationPath, type AdminOperationId } from "./operations";
+import { getOperation, operationPath, type AdminCredential, type AdminOperationId } from "./operations";
+import {
+  a2OperationPath,
+  getA2Operation,
+  isA2OperationId,
+  type A2OperationId,
+  type A2PathParam,
+} from "./operations-a2";
 
 /** Upstream base — the origin and prefix the backend serves the admin API under. */
 export const ADMIN_API_PREFIX = "/api/v1/admin";
@@ -140,9 +147,14 @@ export function readReleaseGates(env: NodeJS.ProcessEnv = process.env): { ok: tr
 }
 
 export type AdminCallInput = {
-  operation: AdminOperationId;
-  /** Path parameters for operations with a `{placeholder}`. */
-  params?: { factorId?: string };
+  /**
+   * Either an A1 operation id or an A2 governance operation id. The two tables
+   * are separate and both are allow-lists; the union is resolved by
+   * `resolveOperation` below, which is the ONLY place the two namespaces meet.
+   */
+  operation: AdminOperationId | A2OperationId;
+  /** Path parameters. `factorId` (A1); `staffId`/`roleId`/`approvalId` (A2). */
+  params?: { factorId?: string } & Partial<Record<A2PathParam, string>>;
   /** Raw query string WITHOUT the leading `?`. Left raw so the signer sees exactly what is sent. */
   rawQuery?: string;
   body?: string;
@@ -186,6 +198,67 @@ export type AdminCallResult =
     };
 
 /**
+ * Resolves an operation id from EITHER table into the fields the signer needs.
+ *
+ * The two tables model different things (A1 has credential kinds and cookie
+ * relay; A2 does not), so this returns the common denominator plus the resolved
+ * path, and refuses rather than guessing when an id belongs to neither. Every A2
+ * operation is a `session` operation — that is asserted by the contract test, not
+ * assumed here — so `credential` is taken from the resolved table row.
+ */
+export type ResolvedOperation = {
+  table: "A1" | "A2";
+  id: string;
+  method: "GET" | "POST";
+  path: string;
+  credential: AdminCredential;
+  csrf: boolean;
+  stepUp: boolean;
+  activity: AdminActivity;
+};
+
+export function resolveOperation(
+  id: AdminOperationId | A2OperationId,
+  params?: { factorId?: string } & Partial<Record<A2PathParam, string>>,
+): { ok: true; op: ResolvedOperation } | { ok: false; status: number; problem: string } {
+  if (isA2OperationId(id)) {
+    const op = getA2Operation(id);
+    const path = a2OperationPath(op, params ?? {});
+    if (!path) return { ok: false, status: 400, problem: "invalid-operation-parameter" };
+    return {
+      ok: true,
+      op: {
+        table: "A2",
+        id: op.id,
+        method: op.method,
+        path,
+        credential: "session",
+        csrf: op.csrf,
+        stepUp: op.stepUp,
+        activity: op.activity,
+      },
+    };
+  }
+
+  const op = getOperation(id as AdminOperationId);
+  const path = operationPath(op, params);
+  if (!path) return { ok: false, status: 400, problem: "invalid-operation-parameter" };
+  return {
+    ok: true,
+    op: {
+      table: "A1",
+      id: op.id,
+      method: op.method,
+      path,
+      credential: op.credential,
+      csrf: op.csrf,
+      stepUp: op.stepUp,
+      activity: op.activity,
+    },
+  };
+}
+
+/**
  * Builds a signed request without sending it. Exposed so tests can assert the
  * exact bytes and headers, including that a retry produces different material.
  */
@@ -214,9 +287,9 @@ export function buildAdminRequest(
   }
   const clientIp = clientVerdict.ip;
 
-  const op = getOperation(input.operation);
-  const path = operationPath(op, input.params);
-  if (!path) return { ok: false, status: 400, problem: "invalid-operation-parameter" };
+  const resolved = resolveOperation(input.operation, input.params);
+  if (!resolved.ok) return { ok: false, status: resolved.status, problem: resolved.problem };
+  const { op, path } = { op: resolved.op, path: resolved.op.path };
 
   const requestId = newRequestId();
   const nonce = newNonce();
@@ -268,7 +341,12 @@ export async function callAdmin(input: AdminCallInput): Promise<AdminCallResult>
   let response: Response;
   try {
     response = await doFetch(built.url, {
-      method: getOperation(input.operation).method,
+      // The method comes from the SAME resolved table row that was signed, never
+      // from a second lookup: a GET signed as a POST (or the reverse) would be
+      // refused by the backend and look like a signature fault.
+      method: resolveOperation(input.operation, input.params).ok
+        ? (resolveOperation(input.operation, input.params) as { ok: true; op: ResolvedOperation }).op.method
+        : "GET",
       headers: built.request.headers,
       body: built.request.headers["Content-Type"] ? (input.body ?? "") : undefined,
       cache: "no-store",

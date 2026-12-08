@@ -71,7 +71,11 @@
         "test:admin-a1-bff": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-bff-check.ts",
         "test:admin-a1-contract": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-contract-check.ts",
         "test:admin-a1-client-ip-activity": "node scripts/run-strict-tsx-check.cjs scripts/admin-a1-client-ip-activity-check.ts",
-        "test:admin-a1-bodyless": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-bodyless-check.ts"
+        "test:admin-a1-bodyless": "node scripts/run-strict-typescript-check.cjs scripts/admin-a1-bodyless-check.ts",
+        "test:admin-a2-contract": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a2-contract-check.ts",
+        "test:admin-a2-pipeline": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a2-pipeline-check.ts",
+        "test:admin-a2-preservation": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a2-preservation-check.ts",
+        "test:admin-a2": "npm run test:admin-a2-contract && npm run test:admin-a2-pipeline && npm run test:admin-a2-preservation"
     },
     "dependencies": {
         "@types/node": "22.13.10",
