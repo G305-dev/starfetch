@@ -17,6 +17,14 @@ import { PERMISSIONS } from "../admin-api/contracts";
  *   "integration-pending" the page renders honestly but has no approved backend
  *                         contract yet, so every action is disabled and it says so.
  *
+ * Approval Center, Staff & Permissions and Audit & Security are "live" as of Phase
+ * A2: they call the 1.1.1-a2-ir contract through the admin gateway and their actions
+ * are gated by the backend's own capabilities. Every other section keeps its status
+ * unchanged — Phase A3 has not started, and a "SOON" badge on the three A2 sections
+ * would contradict the pages themselves, which are now fully operational. The badge
+ * is derived from this status, so it disappears from those three and stays
+ * everywhere else.
+ *
  * A page marked "integration-pending" must never present an action as if it
  * worked. The sidebar shows the section (staff need to see the shape of the
  * portal), and the page itself is explicit about what is missing.
@@ -78,7 +86,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         href: "/admin/approvals",
         icon: "approvals",
         permission: PERMISSIONS.approvalsRead,
-        status: "integration-pending",
+        status: "live",
         description: "Centralized queue for every request awaiting independent approval.",
         briefSection: 10,
       },
@@ -248,7 +256,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         href: "/admin/staff",
         icon: "staff",
         permission: PERMISSIONS.staffRead,
-        status: "integration-pending",
+        status: "live",
         description: "Staff records, role assignment, sessions and offboarding.",
         briefSection: 16,
       },
@@ -258,7 +266,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         href: "/admin/audit-logs",
         icon: "audit",
         permission: PERMISSIONS.audit,
-        status: "integration-pending",
+        status: "live",
         description: "Read-only audit trail and security monitoring.",
         briefSection: 17,
       },

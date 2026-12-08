@@ -140,7 +140,26 @@ function main(): void {
   // === 5. Unfinished sections never claim to work ========================
   {
     const pending = ADMIN_NAV_ITEMS.filter((item) => item.status === "integration-pending");
-    assert(pending.length === 11, `expected 11 integration-pending sections, found ${pending.length}`);
+    /*
+     * 11 → 8 AT PHASE A2, AND THE THREE THAT CHANGED ARE NAMED.
+     *
+     * The count is asserted, but a bare count would pass just as happily if the wrong
+     * section went live. Phase A2 made exactly three sections live — Approvals, Staff
+     * and Audit — so both the count AND the identity of the live A2 sections are
+     * pinned. Every other section must still be pending: Phase A3 has not started.
+     */
+    const A2_LIVE = ["/admin/approvals", "/admin/staff", "/admin/audit-logs"];
+    const live = ADMIN_NAV_ITEMS.filter((item) => item.status === "live").map((item) => item.href);
+    for (const href of A2_LIVE) {
+      assert(live.includes(href), `${href} must be live at Phase A2`);
+    }
+    assert(
+      pending.length === 11 - A2_LIVE.length,
+      `expected ${11 - A2_LIVE.length} integration-pending sections after Phase A2 made 3 live, found ${pending.length}`,
+    );
+    for (const href of A2_LIVE) {
+      assert(!pending.some((item) => item.href === href), `${href} must no longer be marked integration-pending`);
+    }
     for (const item of pending) {
       const source = read(`app${item.href}/page.tsx`);
       // A pending section may present either the simple honest shell or a fully
@@ -341,7 +360,7 @@ function main(): void {
 
   console.log(
     "PASS — Admin consolidation contract: 18 sections with all seven pre-existing pages preserved; " +
-      "every page permission-gated and force-dynamic; the eleven unprepared sections say they cannot perform work and render no figures; " +
+      "every page permission-gated and force-dynamic; the eight still-unprepared sections say they cannot perform work and render no figures (three went live at Phase A2); " +
       "no demo credentials, mock records or hardcoded amounts; every legacy permission key keeps its wire value and prepare is separable from approve; " +
       "navigation is permission-filtered; proposed gateway routes are declared but hard-disabled with a distinct not-approved code; " +
       "the gateway keeps origin, CSRF, idempotency, version and size controls; " +

@@ -1,25 +1,39 @@
 import { ProtectedPage } from "@/components/admin/live/ProtectedPage";
-import { StaffSection } from "@/components/admin/prepared/StaffSection";
+import { StaffPermissionsLive } from "@/components/admin/a2/StaffPermissionsLive";
 import { PERMISSIONS } from "@/lib/admin-api/contracts";
+import { getSession } from "@/lib/admin-api/server";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Staff & Permissions — other staff members' records, roles and permissions.
+ * Staff & Permissions — PHASE A2, LIVE.
  *
- * This page is gated by `staff.read`. A staff member's OWN second factor is not
- * here, precisely because that permission would lock out the accounts that most
- * need enrolment: see `/admin/security`, which requires a session but no
- * portfolio permission.
+ * ONE screen, not two.
  *
- * The interface is prepared: search, filters, tables, detail panels and
- * confirmation dialogs. The backend contract is not approved, so every action is
- * inert and no staff record is invented.
+ * `StaffPermissionsLive` is the whole of this section: the directory, the record
+ * with its `availableActions`, the maker requests (each behind a real governance
+ * step-up), the role catalogue and role-definition changes, and the independent
+ * recovery authorization.
+ *
+ * The original prepared screen used to be rendered below it as a "reference only"
+ * block. That has been removed. Two interfaces on one page — one live and one
+ * inert — is not a reference, it is a compete; an operator had to work out which
+ * of the two was real, and the page said two different things about what the
+ * backend does. The original components remain in the source tree; they are simply
+ * not rendered here.
+ *
+ * Gating: `staff.read` via `ProtectedPage`, then, per action, the deployment
+ * capability (`capabilities.actions[ACTION].request`) AND the record's own
+ * `availableActions[ACTION].state`. The backend re-authorizes every operation
+ * regardless; neither of those checks is treated as authority.
  */
-export default function Page() {
+export default async function Page() {
+  const session = await getSession("passive");
   return (
     <ProtectedPage permission={PERMISSIONS.staffRead}>
-      <StaffSection contract="not-approved" />
+      <div className="space-y-8">
+        <StaffPermissionsLive />
+      </div>
     </ProtectedPage>
   );
 }
