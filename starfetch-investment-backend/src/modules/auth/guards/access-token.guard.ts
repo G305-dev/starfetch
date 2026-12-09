@@ -51,7 +51,7 @@ export class AccessTokenGuard implements CanActivate {
 
     const session = await this.prisma.authSession.findUnique({
       where: { id: principal.sessionId },
-      select: { userId: true, expiresAt: true, idleExpiresAt: true, revokedAt: true, user: { select: { role: true } } },
+      select: { userId: true, expiresAt: true, idleExpiresAt: true, revokedAt: true, user: { select: { role: true, investorDeactivation: { select: { id: true } } } } },
     });
     const now = Date.now();
     if (
@@ -63,7 +63,9 @@ export class AccessTokenGuard implements CanActivate {
       // Admin A1 item 14: the role claim must still equal the current DB role.
       // A role change (in either direction) invalidates outstanding tokens, so
       // a token can never carry authority the user no longer (or never) had.
-      session.user.role !== principal.role
+      session.user.role !== principal.role ||
+      // Admin A3: an approved deactivation ends every outstanding access token immediately.
+      Boolean(session.user.investorDeactivation)
     ) {
       throw UNAUTH('Authentication required.');
     }

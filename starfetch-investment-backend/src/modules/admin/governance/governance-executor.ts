@@ -50,6 +50,8 @@ export class PreconditionFailed extends Error {
     readonly status: number,
     message: string,
     readonly context?: Record<string, unknown>,
+    /** Phase A3: the reason recorded when this failure closes a request at decision time (default: code). */
+    readonly staleReason?: string,
   ) {
     super(message);
   }

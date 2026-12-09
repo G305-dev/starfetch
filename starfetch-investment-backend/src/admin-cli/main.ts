@@ -28,6 +28,7 @@ import { PermissionResolver } from '../modules/admin/rbac/permission.resolver';
 import { mfaKeyRetirementCheck, mfaKeyUsage, mfaReencrypt } from '../modules/admin/cli/mfa-reencrypt.operations';
 import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher';
 import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
+import { BackfillError, BackfillSummary, runAccountBackfill, verifyAccountBackfill } from '../modules/admin/investor-accounts/account-backfill';
 
 /**
  * Starfetch admin operator CLI (Phase A1). Build, then:
@@ -62,6 +63,15 @@ import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
  *                                --reason "<text>" --key-id <authority A> [--valid-hours] --out <new file>
  *   recovery-authority-request   --i-am-the-authorized-operator --operator … --approval-ref … --statement-file <f>
  *                                --signature-file <f> --email … --recovery-record … --identity-method … --identity-ref … --reason …
+ *
+ * Phase A3 investment-account backfill (run with the DATABASE OWNER credential — the runtime and CLI roles cannot write
+ * backfill runs — and the same authz evidence key as the backend):
+ *   investment-accounts-backfill --dry-run --operator … --approval-ref <change ref>          (same code, rolled back)
+ *   investment-accounts-backfill --i-am-the-authorized-operator --operator … --approval-ref <change ref>
+ *   investment-accounts-reconcile --i-am-the-authorized-operator --operator … --approval-ref <run ref>
+ *                                     (recurring provisioning run; same engine; needs a completed backfill)
+ *   investment-accounts-backfill-verify                         (read-only report incl. provisioning backlog; exit 3 if not ok)
+ *   Never activates an account; ambiguous ownership is quarantined; the run verifies itself before it commits.
  *
  * Mutating commands require the per-invocation operator flag and an approval reference. The A1 bootstrap commands
  * print their one-time tokens/PINs to this terminal once; the A2 credential commands never print secrets and write
@@ -170,6 +180,18 @@ function writeNewFile(path: string, content: string): void {
   } finally {
     closeSync(fd);
   }
+}
+
+function printBackfill(r: BackfillSummary): void {
+  console.log(`${r.dryRun ? 'DRY RUN (rolled back, nothing written)' : `${r.mode === 'RECONCILIATION' ? 'Reconciliation' : 'Backfill'} committed`} mode=${r.mode} run=${r.runId} change=${r.changeReference}`);
+  console.log(`  accounts created: INDIVIDUAL=${r.accountsCreated.INDIVIDUAL} JOINT=${r.accountsCreated.JOINT} CORPORATE=${r.accountsCreated.CORPORATE} (all PENDING_ACTIVATION)`);
+  console.log(`  portfolios linked: ${r.portfoliosLinked}; skipped: ${JSON.stringify(r.skipped)}`);
+  console.log(`  quarantined: ${JSON.stringify(r.quarantined)}`);
+  console.log(`  coverage: ${JSON.stringify(r.coverage)}`);
+  // Per currency: amounts in different currencies are never added together.
+  console.log(`  financial totals before=${JSON.stringify(r.before)} after=${JSON.stringify(r.after)}`);
+  console.log(`  verification: ${r.verification.ok ? 'OK' : `FAILED — ${r.verification.failures.join('; ')}`}`);
+  console.log(`  rollback reference: BACKFILL:${r.runId}`);
 }
 
 async function run(args: Args, db: PrismaClient): Promise<void> {
@@ -344,6 +366,39 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
       }
       return;
     }
+    case 'investment-accounts-backfill':
+    case 'investment-accounts-reconcile': {
+      // backfill  = the one-off initial run; reconcile = the recurring provisioning run (same engine and rules;
+      // refused until a backfill has completed). Both need the provisioning credential (or the DB owner); the runtime
+      // and admin CLI roles cannot record runs.
+      const mode = args.command === 'investment-accounts-reconcile' ? 'RECONCILIATION' : 'BACKFILL';
+      const dryRun = args.flags.get('dry-run')?.[0] === 'true';
+      if (!dryRun) requireOperator(args);
+      const privileged = await db.$queryRaw<Array<{ ok: boolean }>>`SELECT has_table_privilege('investment_account_backfill_runs', 'INSERT') AS ok`;
+      if (!privileged[0]?.ok) {
+        throw new AdminCliError(
+          'BACKFILL_REQUIRES_OWNER',
+          'Provisioning runs need the account-provisioning credential (or the database owner) in DATABASE_URL; this role cannot record backfill runs.',
+        );
+      }
+      try {
+        const r = await runAccountBackfill(db, { changeReference: one(args, 'approval-ref'), operator: one(args, 'operator'), dryRun, sealer: sealerFromEnv(), mode });
+        printBackfill(r);
+      } catch (e) {
+        if (e instanceof BackfillError) {
+          if (e.summary) printBackfill(e.summary);
+          throw new AdminCliError(e.code, `${e.message} (nothing was committed)`);
+        }
+        throw e;
+      }
+      return;
+    }
+    case 'investment-accounts-backfill-verify': {
+      const r = await verifyAccountBackfill(db);
+      console.log(JSON.stringify(r, null, 2));
+      if (!r.ok) process.exitCode = 3;
+      return;
+    }
     case 'purge-nonces': {
       console.log(`Expired nonces deleted: ${await purgeExpiredNonces(db)}`);
       return;
@@ -362,7 +417,8 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
         'INVALID_ARGUMENT',
         'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | staff-credentials-issue | staff-credentials-reissue | suspend | ' +
           'recovery-authority-describe | recovery-authority-statement | recovery-authority-approve | recovery-authority-request-statement | recovery-authority-request | ' +
-          'mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain',
+          'mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain | ' +
+          'investment-accounts-backfill | investment-accounts-reconcile | investment-accounts-backfill-verify',
       );
   }
 }

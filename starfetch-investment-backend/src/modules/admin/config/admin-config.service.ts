@@ -204,16 +204,27 @@ export function parseGovernanceEnabled(env: NodeJS.ProcessEnv): boolean {
   return env.ADMIN_STAFF_GOVERNANCE_ENABLED === ADMIN_ENABLED_VALUE;
 }
 
+/**
+ * Phase A3: Investor & Account Management and read-only Portfolio Management are a separate production operation and
+ * stay OFF unless ADMIN_INVESTOR_ACCOUNTS_ENABLED=approved-v1 (503 FEATURE_UNAVAILABLE {feature: INVESTOR_ACCOUNTS}).
+ * A3 decisions use the Approval Center, so ADMIN_STAFF_GOVERNANCE_ENABLED must be on as well.
+ */
+export function parseInvestorAccountsEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.ADMIN_INVESTOR_ACCOUNTS_ENABLED === ADMIN_ENABLED_VALUE;
+}
+
 @Injectable()
 export class AdminConfigService {
   private readonly logger = new Logger('AdminConfig');
   readonly runtime: AdminRuntime;
   readonly governanceEnabled: boolean;
+  readonly investorAccountsEnabled: boolean;
   readonly recoveryAuthority: RecoveryAuthorityConfig;
 
   constructor() {
     this.runtime = parseAdminRuntime(process.env);
     this.governanceEnabled = parseGovernanceEnabled(process.env);
+    this.investorAccountsEnabled = parseInvestorAccountsEnabled(process.env);
     this.recoveryAuthority = parseRecoveryAuthorityConfig(process.env);
     if (this.recoveryAuthority.state === 'disabled' && this.recoveryAuthority.problems.length > 0) {
       this.logger.error(`ADMIN_EMERGENCY_RECOVERY_MISCONFIGURED: emergency recovery stays disabled. Invalid: ${this.recoveryAuthority.problems.join(', ')}`);

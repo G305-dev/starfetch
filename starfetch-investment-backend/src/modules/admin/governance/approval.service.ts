@@ -74,6 +74,47 @@ export function requireReason(v: unknown, field = 'reason'): string {
   return t;
 }
 
+/**
+ * Phase A3: a non-staff approval target (investor, investment account, quarantine record). The SAME engine creates,
+ * decides, expires and audits these requests; the handler only supplies the target-specific parts. Registered by the
+ * owning feature module at start-up (no parallel approval engine, no second table).
+ */
+export interface ApprovalTargetHandler {
+  readonly actions: readonly string[];
+  /** Audit actions the handler's execute() records (with details.approvalRequestId) — shown in the request history. */
+  readonly auditActions?: readonly string[];
+  /** Feature state for the capabilities route (never throws). */
+  enabled?(): boolean;
+  /** Maker / checker permission and target type of an action. */
+  spec(action: string): { maker: string; checker: string; targetType: string };
+  /** Feature gate: throws (503) when the owning feature is off. Checked on create and on approve. */
+  assertEnabled(): void;
+  /** Locks the target row(s) FOR UPDATE (after the governance lock and staff rows) and returns the current version (null = not found). */
+  lock(tx: Tx, action: string, targetId: string): Promise<number | null>;
+  /** Re-checks every precondition; throws PreconditionFailed (on create → error, on approve → request closed STALE). */
+  precheck(tx: Tx, action: string, targetId: string, payload: Record<string, unknown>, now: Date): Promise<void>;
+  /** Runs the approved effects in the approving transaction and returns the execution summary. */
+  execute(tx: Tx, req: RequestRow, actor: { staffId: string; sessionId: string; requestId?: string }, now: Date): Promise<Record<string, unknown>>;
+  /** Safe, displayable label of the target (no PII beyond what the target's read permission already shows). */
+  label?(req: RequestRow): string | null;
+}
+
+/** Phase A3: a direct (non maker-checker) step-up operation owned by a feature module, e.g. bank-detail verification. */
+export interface StepUpOperationTarget {
+  permission: string;
+  targetType: string;
+  assertEnabled(): void;
+  version(tx: Tx, targetId: string): Promise<number | null>;
+}
+
+/** A new request for a handler-owned (A3) action. */
+export interface TargetedDraft {
+  action: string;
+  targetId: string;
+  payload: Record<string, unknown>;
+  reason: string;
+}
+
 /** Result of a transaction that must COMMIT a terminal state (expired / stale) and then report an error. */
 class CommitThenThrow {
   constructor(readonly error: HttpException) {}
@@ -96,6 +137,7 @@ class CommitThenThrow {
 @Injectable()
 export class ApprovalService {
   readonly executor: GovernanceExecutor;
+  private readonly handlers = new Map<string, ApprovalTargetHandler>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -143,6 +185,34 @@ export class ApprovalService {
       emergency: row.emergency,
       expiresAt: ts(row.expiresAt),
     }, { makerGrant });
+  }
+
+  /** Phase A3: registers a target handler for its actions (once, at module start-up). */
+  registerTargetHandler(h: ApprovalTargetHandler): void {
+    for (const a of h.actions) {
+      if (APPROVAL_ACTIONS[a as ApprovalAction] || (this.handlers.has(a) && this.handlers.get(a) !== h)) throw new Error(`Approval action ${a} is already registered`);
+      this.handlers.set(a, h);
+    }
+  }
+
+  handlerFor(action: string): ApprovalTargetHandler | undefined {
+    return this.handlers.get(action);
+  }
+
+  /** Registered handler actions, in registration order (capabilities). */
+  handlerActions(): string[] {
+    return [...this.handlers.keys()];
+  }
+
+  private readonly stepUpOps = new Map<string, StepUpOperationTarget>();
+
+  registerStepUpOperation(operation: string, target: StepUpOperationTarget): void {
+    if (this.stepUpOps.has(operation) && this.stepUpOps.get(operation) !== target) throw new Error(`Step-up operation ${operation} is already registered`);
+    this.stepUpOps.set(operation, target);
+  }
+
+  stepUpOperation(operation: string): StepUpOperationTarget | undefined {
+    return this.stepUpOps.get(operation);
   }
 
   // ── Create ────────────────────────────────────────────────────────────────
@@ -282,6 +352,123 @@ export class ApprovalService {
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         // Lost a race: same Idempotency-Key (replay) or another pending request for the same target.
+        const again = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
+        if (again) return again;
+        throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A request for this change is already pending.');
+      }
+      asConflict(e);
+    }
+    return this.view(result!, call.session.staffId);
+  }
+
+  /**
+   * Phase A3: creates a PENDING request for a handler-owned action with exactly the A2 rules — Idempotency-Key
+   * (replay / 422 reuse), If-Match = the target's current version, the maker's permission, the action preconditions
+   * (explicit blockers), one pending request per action and target, and the maker's fresh step-up
+   * (governance.request.<ACTION>, target type, target id, target version, body digest) consumed here and sealed
+   * into the row's verifier evidence.
+   */
+  async createTargeted(call: GovernanceCall, draft: TargetedDraft): Promise<Record<string, unknown>> {
+    const handler = this.handlers.get(draft.action);
+    if (!handler) throw validationFailed('Unknown action.');
+    handler.assertEnabled();
+    const spec = handler.spec(draft.action);
+    const key = call.idempotencyKey;
+    if (!key || !IDEMPOTENCY_RE.test(key)) {
+      throw adminError(HttpStatus.BAD_REQUEST, ADMIN_ERROR.IDEMPOTENCY_KEY_REQUIRED, 'An Idempotency-Key header (16–64 characters, A–Z a–z 0–9 _ -) is required.');
+    }
+    const replay = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
+    if (replay) return replay;
+    const ifMatch = parseIfMatch(call.ifMatch);
+    if (ifMatch === null) throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the current version is required.');
+    const now = this.clock.now();
+    let result: RequestRow;
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
+        const [maker] = await lockStaffSet(tx, [call.session.staffId]);
+        if (!maker || maker.status !== 'ACTIVE' || maker.recoveryReviewRequiredAt !== null) throw forbidden();
+        const perms = await this.resolver.resolve(call.session.staffId, tx);
+        if (!perms.permissions.includes(spec.maker)) throw forbidden('You do not have permission for this action.', { requiredPermission: spec.maker });
+        const targetVersion = await handler.lock(tx, draft.action, draft.targetId);
+        if (targetVersion === null) throw notFound('The target');
+        if (ifMatch !== targetVersion) throw resourceVersionStale(targetVersion);
+        try {
+          await handler.precheck(tx, draft.action, draft.targetId, draft.payload, now);
+        } catch (e) {
+          if (e instanceof PreconditionFailed) throw adminError(e.status, e.code, e.message, e.context);
+          throw e;
+        }
+        const pending = await tx.adminApprovalRequest.findFirst({
+          where: { status: 'PENDING', action: draft.action, targetType: spec.targetType, targetId: draft.targetId },
+          select: { id: true },
+        });
+        if (pending) throw this.alreadyPending(pending.id);
+        const makerGrant = await this.stepUp.consumeGrant(tx, call.session, call.stepUp, {
+          operation: `governance.request.${draft.action}`,
+          targetType: spec.targetType,
+          targetId: draft.targetId,
+          targetVersion,
+          payloadHash: call.contentSha256,
+        });
+        const id = randomUUID();
+        const expiresAt = addSeconds(now, GOVERNANCE_POLICY.requestTtlSeconds);
+        const row = await tx.adminApprovalRequest.create({
+          data: {
+            id,
+            action: draft.action,
+            targetType: spec.targetType,
+            targetId: draft.targetId,
+            targetStaffId: null,
+            targetVersion,
+            payload: draft.payload as Prisma.InputJsonValue,
+            payloadHash: call.contentSha256,
+            reason: draft.reason,
+            makerKind: 'STAFF',
+            makerStaffId: call.session.staffId,
+            makerSessionId: call.session.sessionId,
+            makerPermission: spec.maker,
+            checkerPermission: spec.checker,
+            idempotencyKey: key,
+            emergency: false,
+            authorityNotBefore: null,
+            expiresAt,
+            createdAt: now,
+            authzEvidence: this.sealCreate(
+              {
+                id,
+                action: draft.action,
+                targetType: spec.targetType,
+                targetId: draft.targetId,
+                targetStaffId: null,
+                targetVersion,
+                payloadHash: call.contentSha256,
+                makerStaffId: call.session.staffId,
+                makerSessionId: call.session.sessionId,
+                makerPermission: spec.maker,
+                checkerPermission: spec.checker,
+                emergency: false,
+                expiresAt,
+              },
+              makerGrant,
+            ),
+          },
+        });
+        await this.audit.record(tx, {
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_APPROVAL_REQUESTED',
+          targetType: spec.targetType,
+          targetId: draft.targetId,
+          outcome: 'SUCCESS',
+          requestId: call.meta.requestId,
+          details: { approvalRequestId: id, action: draft.action, targetVersion, emergency: false },
+        });
+        return row;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         const again = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
         if (again) return again;
         throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_ALREADY_PENDING, 'A request for this change is already pending.');
@@ -646,15 +833,25 @@ export class ApprovalService {
           return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'MAKER_NO_LONGER_AUTHORISED'));
         }
         const target = req.targetStaffId ? (locked.find((s) => s.id === req.targetStaffId) ?? null) : null;
-        const currentVersion =
-          req.action === 'STAFF_INVITE' ? 0 : req.action === 'ROLE_DEFINITION_CHANGE' ? await this.executor.latestRoleVersion(tx, req.targetId) : (target?.version ?? -1);
+        // Phase A3: a handler-owned target is locked and versioned by its handler (after the staff rows).
+        const handler = this.handlers.get(req.action);
+        if (handler) handler.assertEnabled();
+        const currentVersion = handler
+          ? ((await handler.lock(tx, req.action, req.targetId)) ?? -1)
+          : req.action === 'STAFF_INVITE'
+            ? 0
+            : req.action === 'ROLE_DEFINITION_CHANGE'
+              ? await this.executor.latestRoleVersion(tx, req.targetId)
+              : (target?.version ?? -1);
         if (currentVersion !== req.targetVersion) {
           return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'TARGET_VERSION_CHANGED'));
         }
         try {
-          await this.executor.precheck(tx, req.action as ApprovalAction, target, req.payload as Record<string, unknown>, now);
+          if (handler) await handler.precheck(tx, req.action, req.targetId, req.payload as Record<string, unknown>, now);
+          else await this.executor.precheck(tx, req.action as ApprovalAction, target, req.payload as Record<string, unknown>, now);
         } catch (e) {
-          if (e instanceof PreconditionFailed) return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, e.code));
+          // Phase A3: a blocked lifecycle action reports its first explicit blocker as the stale reason.
+          if (e instanceof PreconditionFailed) return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, e.staleReason ?? e.code));
           throw e;
         }
 
@@ -699,7 +896,9 @@ export class ApprovalService {
           requestId: call.meta.requestId,
           details: { approvalRequestId: req.id, action: req.action, checkerKind: 'STAFF' },
         });
-        const result = await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
+        const result = handler
+          ? await handler.execute(tx, req, { staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now)
+          : await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
         return tx.adminApprovalRequest.update({ where: { id: req.id }, data: { executionResult: result as Prisma.InputJsonValue } });
       });
     } catch (e) {
@@ -839,7 +1038,10 @@ export class ApprovalService {
     const row = await this.prisma.adminApprovalRequest.findUnique({ where: { id } });
     if (!row) throw notFound('The approval request');
     const history = await this.prisma.adminAuditEvent.findMany({
-      where: { action: { startsWith: 'STAFF_' }, details: { path: ['approvalRequestId'], equals: id } },
+      where: {
+        OR: [{ action: { startsWith: 'STAFF_' } }, { action: { in: [...(this.handlerFor(row.action)?.auditActions ?? [])] } }],
+        details: { path: ['approvalRequestId'], equals: id },
+      },
       orderBy: { sequence: 'asc' },
       select: { occurredAt: true, action: true, actorKind: true, actorStaffId: true, outcome: true, reasonCode: true },
       take: 50,
@@ -885,7 +1087,13 @@ export class ApprovalService {
       // pending); MAKER_CHECKER = a request that needs (or had) an independent checker or recovery authority.
       decisionMode,
       authorizer: independent ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : null,
-      target: { type: r.targetType, id: r.targetId, staffId: r.targetStaffId, displayName: name(r.targetStaffId), version: r.targetVersion },
+      target: {
+        type: r.targetType,
+        id: r.targetId,
+        staffId: r.targetStaffId,
+        displayName: r.targetStaffId ? name(r.targetStaffId) : (this.handlers.get(r.action)?.label?.(r) ?? null),
+        version: r.targetVersion,
+      },
       maker: r.makerKind === 'STAFF' ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : { kind: 'RECOVERY_AUTHORITY', authorityId: r.makerAuthorityKeyId },
       checker:
         r.checkerKind === 'STAFF'
@@ -922,7 +1130,31 @@ export class ApprovalService {
 /** Fields of the stored payload that are safe to show (no digests; identity references are free text ≤120). */
 export function safePayload(action: string, p: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const k of ['email', 'displayName', 'roleKeys', 'roleKey', 'permissions', 'added', 'removed', 'recoveryAuthorizationId', 'identityVerification']) {
+  for (const k of [
+    'email',
+    'displayName',
+    'roleKeys',
+    'roleKey',
+    'permissions',
+    'added',
+    'removed',
+    'recoveryAuthorizationId',
+    'identityVerification',
+    // Phase A3 (masked / reference values only; never a full account number)
+    'accountReference',
+    'ownerKind',
+    'change',
+    'fromStatus',
+    'toStatus',
+    'reasonCode',
+    'previousDisplayName',
+    'bankName',
+    'accountNumberMasked',
+    'source',
+    'resolution',
+    'linkAccountReference',
+    'subjectKind',
+  ]) {
     if (p[k] !== undefined) out[k] = p[k];
   }
   return { action, ...out };

@@ -660,7 +660,11 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       `SELECT c.relname AS rel, t.tgenabled::text AS en FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname = 'zz_authz_evidence_guard' ORDER BY 1`,
     );
     expect(rows.map((r) => r.rel)).toEqual([
-      'admin_approval_requests', 'staff_accounts', 'staff_auth_challenges', 'staff_mfa_factors', 'staff_password_resets',
+      'admin_approval_requests',
+      // Phase A3 extends the boundary to the investor-account tables (ADMIN_A3_AUTHZ_GUARDS.sql).
+      'bank_account_records', 'investment_account_backfill_runs', 'investment_account_quarantine', 'investment_accounts',
+      'investor_deactivations', 'portfolios',
+      'staff_accounts', 'staff_auth_challenges', 'staff_mfa_factors', 'staff_password_resets',
       'staff_role_approvals', 'staff_role_assignments', 'staff_sessions', 'staff_step_up_grants',
     ]);
     expect(rows.every((r) => r.en === 'O')).toBe(true);

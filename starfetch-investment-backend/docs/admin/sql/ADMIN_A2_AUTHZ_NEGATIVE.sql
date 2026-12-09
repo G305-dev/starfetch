@@ -50,7 +50,15 @@ INSERT INTO sf_neg VALUES
   ('Z31 auditor reads evidence keys', 'aud', 'grant', $s$SELECT count(*) FROM admin_authz.evidence_keys$s$),
   ('Z32 auditor reads ledger claims', 'aud', 'grant', $s$SELECT claim FROM admin_authz.evidence_ledger$s$),
   ('Z33 auditor calls the verifier directly', 'aud', 'grant', $s$SELECT admin_authz.accept_evidence('staff_accounts','I','x','{}'::jsonb,'{}','{}','{}','v1.k.e30.00')$s$),
-  ('Z34 auditor calls the HMAC primitive', 'aud', 'grant', $s$SELECT admin_authz.hmac_sha256('\x00'::bytea,'\x00'::bytea)$s$);
+  ('Z34 auditor calls the HMAC primitive', 'aud', 'grant', $s$SELECT admin_authz.hmac_sha256('\x00'::bytea,'\x00'::bytea)$s$),
+  -- Phase A3 (only when the A3 migration is applied): the runtime HAS the INSERT grant but cannot produce evidence --
+  ('B31 app creates an investment account (no evidence)', 'app', 'boundary', $s$INSERT INTO investment_accounts ("id","status","version") VALUES (gen_random_uuid(),'PENDING_ACTIVATION',1)$s$),
+  ('B32 app creates an investment account (fabricated evidence)', 'app', 'boundary', $s$INSERT INTO investment_accounts ("id","status","version","authzEvidence") VALUES (gen_random_uuid(),'PENDING_ACTIVATION',1,'v1.authz-test-1.eyJ2IjoxfQ.' || repeat('0', 64))$s$),
+  ('B33 app records bank details (no evidence)', 'app', 'boundary', $s$INSERT INTO bank_account_records ("id","status") VALUES (gen_random_uuid(),'PENDING_VERIFICATION')$s$),
+  ('B34 app records bank details (fabricated evidence)', 'app', 'boundary', $s$INSERT INTO bank_account_records ("id","status","authzEvidence") VALUES (gen_random_uuid(),'PENDING_VERIFICATION','v1.authz-test-1.eyJ2IjoxfQ.' || repeat('0', 64))$s$),
+  ('Z35 app disables an A3 evidence guard', 'app', 'grant', $s$ALTER TABLE investment_accounts DISABLE TRIGGER zz_authz_evidence_guard$s$);
+-- Phase A3 checks apply only once the A3 migration exists (the script stays valid for an A2-only database).
+DELETE FROM sf_neg WHERE id ~ '^(B3[1-4]|Z35) ' AND to_regclass('public.investment_accounts') IS NULL;
 
 DO $$
 DECLARE
