@@ -1,0 +1,97 @@
+name: Admin authorization evidence monitor
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: admin-authz-monitor-production
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: admin-authz-monitor-production
+    defaults:
+      run:
+        working-directory: starfetch-investment-backend
+    env:
+      MONITOR_BUCKET: ${{ vars.ADMIN_MONITOR_BUCKET }}
+      AWS_REGION: eu-west-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: starfetch-investment-backend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install prisma generate
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_MONITOR_ROLE_ARN }}
+          aws-region: eu-west-1
+          role-session-name: admin-authz-monitor
+      - name: Export, reconcile and preserve the last verified head
+        env:
+          ADMIN_AUDITOR_DATABASE_URL: ${{ secrets.ADMIN_AUDITOR_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${MONITOR_BUCKET:?Configure ADMIN_MONITOR_BUCKET}"
+          : "${ADMIN_AUDITOR_DATABASE_URL:?Configure the auditor secret}"
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          previous="$(aws s3api list-objects-v2 --bucket "$MONITOR_BUCKET" --prefix heads/ --output json |
+            jq -r '(.Contents // []) | map(.Key | select(test("^heads/head-[0-9]{10}\\.json$"))) | sort | last // empty')"
+          args=(--s3-bucket "$MONITOR_BUCKET" --s3-prefix ledger/ --retain-days 400 --full)
+
+          if [[ -n "$previous" ]]; then
+            aws s3api get-object --bucket "$MONITOR_BUCKET" --key "$previous" "$work/head.json" >/dev/null
+            anchor="$(jq -er 'select((.batch | type) == "number" and (.batch > 0) and (.batch == (.batch | floor)) and (.sha256 | test("^[0-9a-f]{64}$"))) | "\(.batch):\(.sha256)"' "$work/head.json")"
+            printf -v expected_key 'heads/head-%010d.json' "${anchor%%:*}"
+            [[ "$previous" == "$expected_key" ]] || { echo 'Stored head key mismatch'; exit 1; }
+            args+=(--expect-head "$anchor")
+          fi
+
+          # The repository is public. Keep complete evidence findings in the private bucket.
+          result=0
+          node scripts/admin-authz-monitor.mjs "${args[@]}" >"$work/summary.json" 2>"$work/monitor.err" || result=$?
+          if ! jq -e 'select(.check == "admin-authz-monitor") | select(.status == "CLEAN" or .status == "FINDINGS" or .status == "ERROR")' "$work/summary.json" >/dev/null 2>&1; then
+            echo 'Monitor did not return a valid summary'
+            exit 1
+          fi
+
+          retain_until="$(date -u -d '+400 days' +%Y-%m-%dT%H:%M:%SZ)"
+          report="reports/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          put_locked() {
+            aws s3api put-object --bucket "$MONITOR_BUCKET" --key "$1" --body "$2" \
+              --content-type application/json --if-none-match '*' --checksum-algorithm SHA256 \
+              --object-lock-mode COMPLIANCE --object-lock-retain-until-date "$retain_until" >/dev/null
+          }
+          put_locked "$report" "$work/summary.json"
+
+          if [[ "$result" -ne 0 ]] || ! jq -e '.status == "CLEAN" and .dbUser == "starfetch_admin_auditor" and .exportedEntries == .ledgerEntries' "$work/summary.json" >/dev/null; then
+            echo 'Authorization evidence monitor failed. Review the private S3 report.'
+            exit 1
+          fi
+
+          if jq -e '.exportHead != null' "$work/summary.json" >/dev/null; then
+            jq -e '.exportHead | select((.batch | type) == "number" and (.batch > 0) and (.batch == (.batch | floor)) and (.sha256 | test("^[0-9a-f]{64}$")))' "$work/summary.json" >"$work/next-head.json"
+            batch="$(jq -r '.batch' "$work/next-head.json")"
+            printf -v next_key 'heads/head-%010d.json' "$batch"
+            if [[ "$next_key" != "$previous" ]]; then
+              put_locked "$next_key" "$work/next-head.json"
+            fi
+          elif [[ -n "$previous" ]]; then
+            echo 'Previously verified export head disappeared'
+            exit 1
+          fi
+          echo 'Authorization evidence monitor CLEAN; protected report saved.'
