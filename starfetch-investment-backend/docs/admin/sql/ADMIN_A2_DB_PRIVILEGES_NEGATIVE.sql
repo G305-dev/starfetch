@@ -1,5 +1,5 @@
 -- =============================================================================
--- Starfetch A2 — NEGATIVE privilege verification. Run CONNECTED AS each runtime role:
+-- Starfetch A2 (+ Phase A3) — NEGATIVE privilege verification. Run CONNECTED AS each runtime role:
 --
 --   psql "$APP_DATABASE_URL"     -X -v ON_ERROR_STOP=1 -v as=app -f docs/admin/sql/ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql
 --   psql "$CLI_DATABASE_URL"     -X -v ON_ERROR_STOP=1 -v as=cli -f docs/admin/sql/ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql
@@ -79,7 +79,39 @@ INSERT INTO sf_neg VALUES
   ('D07 auditor reads investor users', 'aud', $s$SELECT count(*) FROM users$s$),
   ('D08 auditor updates tickets', 'aud', $s$UPDATE staff_provisioning_tickets SET "status" = 'CANCELLED'$s$),
   ('D09 auditor reads recovery codes', 'aud', $s$SELECT count(*) FROM staff_recovery_codes$s$),
-  ('D10 auditor CREATE TABLE in public', 'aud', $s$CREATE TABLE public.sf_priv_probe (x int)$s$);
+  ('D10 auditor CREATE TABLE in public', 'aud', $s$CREATE TABLE public.sf_priv_probe (x int)$s$),
+  -- Phase A3 (only when the A3 migration is applied; see the filter below) ---------------------------------------
+  ('E01 app DELETE investment accounts', 'app', $s$DELETE FROM investment_accounts$s$),
+  ('E02 app TRUNCATE investment accounts', 'app', $s$TRUNCATE investment_accounts$s$),
+  ('E03 app reassigns an account owner', 'app', $s$UPDATE investment_accounts SET "ownerUserId" = gen_random_uuid()$s$),
+  ('E04 app rewrites an account reference', 'app', $s$UPDATE investment_accounts SET "accountReference" = 'SFI-0000000000'$s$),
+  ('E05 app rewrites an account origin / backfill run', 'app', $s$UPDATE investment_accounts SET "origin" = 'BACKFILL', "backfillRunId" = gen_random_uuid()$s$),
+  ('E06 app records a backfill run', 'app', $s$INSERT INTO investment_account_backfill_runs ("id") VALUES (gen_random_uuid())$s$),
+  ('E07 app rewrites a backfill run summary', 'app', $s$UPDATE investment_account_backfill_runs SET "summary" = '{}'$s$),
+  ('E08 app DELETE backfill runs', 'app', $s$DELETE FROM investment_account_backfill_runs$s$),
+  ('E09 app creates a quarantine finding', 'app', $s$INSERT INTO investment_account_quarantine ("id") VALUES (gen_random_uuid())$s$),
+  ('E10 app rewrites quarantine financial totals', 'app', $s$UPDATE investment_account_quarantine SET "holdingsValueMinorSum" = 0$s$),
+  ('E11 app DELETE quarantine findings', 'app', $s$DELETE FROM investment_account_quarantine$s$),
+  ('E12 app reassigns a portfolio owner', 'app', $s$UPDATE portfolios SET "userId" = gen_random_uuid()$s$),
+  ('E13 app DELETE portfolios', 'app', $s$DELETE FROM portfolios$s$),
+  ('E14 app reverses an investor deactivation (UPDATE)', 'app', $s$UPDATE investor_deactivations SET "reasonCode" = 'OTHER'$s$),
+  ('E15 app DELETE investor deactivations', 'app', $s$DELETE FROM investor_deactivations$s$),
+  ('E16 app rewrites a masked bank account number', 'app', $s$UPDATE bank_account_records SET "accountNumberLast4" = '0000'$s$),
+  ('E17 app moves a bank record to another account', 'app', $s$UPDATE bank_account_records SET "investmentAccountId" = gen_random_uuid()$s$),
+  ('E18 app DELETE bank records', 'app', $s$DELETE FROM bank_account_records$s$),
+  ('E19 app TRUNCATE bank records', 'app', $s$TRUNCATE bank_account_records$s$),
+  ('E20 app DISABLE an A3 integrity trigger (must be owner)', 'app', $s$ALTER TABLE investment_accounts DISABLE TRIGGER investment_accounts_integrity$s$),
+  ('C31 cli reads investment accounts', 'cli', $s$SELECT count(*) FROM investment_accounts$s$),
+  ('C32 cli reads bank records', 'cli', $s$SELECT count(*) FROM bank_account_records$s$),
+  ('C33 cli reads investor deactivations', 'cli', $s$SELECT count(*) FROM investor_deactivations$s$),
+  ('C34 cli reads quarantine findings', 'cli', $s$SELECT count(*) FROM investment_account_quarantine$s$),
+  ('C35 cli records a backfill run (backfill needs the OWNER)', 'cli', $s$INSERT INTO investment_account_backfill_runs ("id") VALUES (gen_random_uuid())$s$),
+  ('D31 auditor reads investment accounts', 'aud', $s$SELECT count(*) FROM investment_accounts$s$),
+  ('D32 auditor reads bank records', 'aud', $s$SELECT count(*) FROM bank_account_records$s$),
+  ('D33 auditor reads investor deactivations', 'aud', $s$SELECT count(*) FROM investor_deactivations$s$),
+  ('D34 auditor reads backfill runs', 'aud', $s$SELECT count(*) FROM investment_account_backfill_runs$s$);
+-- Phase A3 checks apply only once the A3 migration exists (the script stays valid for an A2-only database).
+DELETE FROM sf_neg WHERE id ~ '^(E[0-9]|C3[0-9]|D3[0-9])' AND to_regclass('public.investment_accounts') IS NULL;
 
 DO $$
 DECLARE

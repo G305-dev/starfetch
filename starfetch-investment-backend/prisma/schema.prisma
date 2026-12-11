@@ -308,6 +308,9 @@ model User {
   corporateProfileRevisions   CorporateProfileRevision[] @relation("CorporateProfileRevisionActor")
   accountTypeRecoveryAudits   AccountTypeRecoveryAudit[]   @relation("AccountTypeRecoveryUser")
   portfolio                   Portfolio?
+  investmentAccount           InvestmentAccount?            @relation("InvestmentAccountIndividualOwner")
+  investorDeactivation        InvestorDeactivation?
+  investmentAccountQuarantine InvestmentAccountQuarantine[] @relation("QuarantineSubjectUser")
   emailVerificationChallenges EmailVerificationChallenge[]
   authSessions                AuthSession[]
   // Phase 3B Step 1 — joint account back-relations (no scalar columns added).
@@ -547,7 +550,7 @@ model IndividualKycProfileEvent {
 model Portfolio {
   id             String        @id @default(uuid()) @db.Uuid
   /// Individual owner — NOW NULLABLE (Phase 3B). Unique 1:1 rule preserved.
-  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId         String?       @unique @db.Uuid
   /// Joint account owner (Option B). Restricted delete: an account owning
   /// financial records cannot be removed at the database level.
@@ -557,6 +560,13 @@ model Portfolio {
   transactions   Transaction[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+
+  /// Phase A3 (M3): the account of record. Nullable, set once (backfill / approved quarantine resolution), RESTRICT.
+  investmentAccount   InvestmentAccount?            @relation(fields: [investmentAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  investmentAccountId String?                       @unique @db.Uuid
+  /// Phase A3: verifier evidence for the link (admin_authz guard).
+  authzEvidence       String?
+  quarantine          InvestmentAccountQuarantine[]
 
   @@map("portfolios")
 }
@@ -588,6 +598,8 @@ model JointAccount {
   invitations            JointAccountInvitation[]
   portfolio              Portfolio?
   onboardingApplications OnboardingApplication[]  @relation("OnboardingJointOwner")
+  investmentAccount      InvestmentAccount?            @relation("InvestmentAccountJointOwner")
+  quarantine             InvestmentAccountQuarantine[] @relation("QuarantineSubjectJoint")
 
   @@map("joint_accounts")
 }
@@ -651,7 +663,7 @@ model JointAccountInvitation {
 
 model Holding {
   id              String    @id @default(uuid()) @db.Uuid
-  portfolio       Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  portfolio       Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Restrict)
   portfolioId     String    @db.Uuid
   instrumentLabel String
   /// Nullable quantity (Decimal serialized as string in API output).
@@ -670,7 +682,7 @@ model Holding {
 
 model Transaction {
   id          String    @id @default(uuid()) @db.Uuid
-  portfolio   Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  portfolio   Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Restrict)
   portfolioId String    @db.Uuid
   /// Business vocabulary strings (e.g. type/status) are pinned by a later
   /// approved contract — deliberately free-form here.
@@ -765,6 +777,8 @@ model CorporateAccount {
   applications                 OnboardingApplication[]                  @relation("OnboardingCorporateOwner")
   verificationSubjectSnapshots ApplicationVerificationSubjectSnapshot[]
   draftCreations               CorporateDraftCreation[]
+  investmentAccount            InvestmentAccount?            @relation("InvestmentAccountCorporateOwner")
+  quarantine                   InvestmentAccountQuarantine[] @relation("QuarantineSubjectCorporate")
 
   @@map("corporate_accounts")
 }
@@ -2023,4 +2037,143 @@ model StaffProvisioningTicket {
 
   @@index([staffAccountId, createdAt])
   @@map("staff_provisioning_tickets")
+}
+
+// ── Phase A3 — Investor & Account Management (M3 account of record) ─────────────────────────────────────────────
+// Migration 20261213090000_admin_a3_investment_accounts. CHECKs, partial unique indexes, integrity triggers and the
+// zz_authz_evidence_guard triggers live in SQL (and docs/admin/sql/ADMIN_A3_AUTHZ_GUARDS.sql). Approval-request and
+// staff foreign keys are modelled as scalars (the database enforces them, RESTRICT).
+
+model InvestmentAccountBackfillRun {
+  id              String    @id @db.Uuid
+  changeReference String    @db.VarChar(64)
+  operator        String    @db.VarChar(120)
+  startedAt       DateTime  @db.Timestamptz(3)
+  completedAt     DateTime? @db.Timestamptz(3)
+  summary         Json?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence   String?
+
+  accounts   InvestmentAccount[]
+  quarantine InvestmentAccountQuarantine[]
+
+  @@map("investment_account_backfill_runs")
+}
+
+model InvestmentAccount {
+  id                      String    @id @db.Uuid
+  accountReference        String    @unique @db.VarChar(24)
+  ownerKind               String    @db.VarChar(12)
+  ownerUserId             String?   @unique @db.Uuid
+  ownerJointAccountId     String?   @unique @db.Uuid
+  ownerCorporateAccountId String?   @unique @db.Uuid
+  status                  String    @default("PENDING_ACTIVATION") @db.VarChar(24)
+  displayName             String?   @db.VarChar(120)
+  currency                String    @default("NGN") @db.Char(3)
+  origin                  String    @db.VarChar(24)
+  backfillRunId           String?   @db.Uuid
+  creationApprovalId      String?   @db.Uuid
+  kycClearedAt            DateTime? @db.Timestamptz(3)
+  activatedAt             DateTime? @db.Timestamptz(3)
+  activationApprovalId    String?   @db.Uuid
+  suspendedAt             DateTime? @db.Timestamptz(3)
+  suspensionApprovalId    String?   @db.Uuid
+  closedAt                DateTime? @db.Timestamptz(3)
+  closureApprovalId       String?   @db.Uuid
+  lastChangeApprovalId    String?   @db.Uuid
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence           String?
+
+  ownerUser             User?                         @relation("InvestmentAccountIndividualOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ownerJointAccount     JointAccount?                 @relation("InvestmentAccountJointOwner", fields: [ownerJointAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ownerCorporateAccount CorporateAccount?             @relation("InvestmentAccountCorporateOwner", fields: [ownerCorporateAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  backfillRun           InvestmentAccountBackfillRun? @relation(fields: [backfillRunId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  portfolio             Portfolio?
+  bankAccountRecords    BankAccountRecord[]
+  resolvedQuarantine    InvestmentAccountQuarantine[] @relation("QuarantineResolvedAccount")
+
+  @@index([status, createdAt])
+  @@map("investment_accounts")
+}
+
+model InvestmentAccountQuarantine {
+  id                         String    @id @db.Uuid
+  subjectKind                String    @db.VarChar(24)
+  portfolioId                String?   @db.Uuid
+  subjectUserId              String?   @db.Uuid
+  subjectJointAccountId      String?   @db.Uuid
+  subjectCorporateAccountId  String?   @db.Uuid
+  reasonCode                 String    @db.VarChar(48)
+  details                    Json      @default("{}")
+  holdingsCount              Int       @default(0)
+  holdingsValueMinorSum      Decimal   @default(0) @db.Decimal(38, 0)
+  transactionsCount          Int       @default(0)
+  transactionsAmountMinorSum Decimal   @default(0) @db.Decimal(38, 0)
+  totalsCurrency             String    @default("NONE") @db.VarChar(8)
+  totalsByCurrency           Json      @default("{}")
+  runId                      String    @db.Uuid
+  status                     String    @default("OPEN") @db.VarChar(24)
+  resolution                 String?   @db.VarChar(24)
+  resolvedAccountId          String?   @db.Uuid
+  resolutionApprovalId       String?   @db.Uuid
+  resolvedAt                 DateTime? @db.Timestamptz(3)
+  version                    Int       @default(1)
+  createdAt                  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence              String?
+
+  portfolio        Portfolio?                   @relation(fields: [portfolioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subjectUser      User?                        @relation("QuarantineSubjectUser", fields: [subjectUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subjectJoint     JointAccount?                @relation("QuarantineSubjectJoint", fields: [subjectJointAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subjectCorporate CorporateAccount?            @relation("QuarantineSubjectCorporate", fields: [subjectCorporateAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  run              InvestmentAccountBackfillRun @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolvedAccount  InvestmentAccount?           @relation("QuarantineResolvedAccount", fields: [resolvedAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([status, createdAt])
+  @@map("investment_account_quarantine")
+}
+
+model InvestorDeactivation {
+  id              String   @id @db.Uuid
+  userId          String   @unique @db.Uuid
+  approvalId      String   @unique @db.Uuid
+  reasonCode      String   @db.VarChar(32)
+  deactivatedAt   DateTime @db.Timestamptz(3)
+  sessionsRevoked Int      @default(0)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence   String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("investor_deactivations")
+}
+
+model BankAccountRecord {
+  id                     String    @id @db.Uuid
+  investmentAccountId    String    @db.Uuid
+  source                 String    @db.VarChar(24)
+  sourceRecordId         String    @db.Uuid
+  sourceVersion          Int
+  bankName               String    @db.VarChar(120)
+  accountNumberLast4     String    @db.Char(4)
+  status                 String    @default("PENDING_VERIFICATION") @db.VarChar(24)
+  changeApprovalId       String    @unique @db.Uuid
+  verifiedAt             DateTime? @db.Timestamptz(3)
+  verifiedByStaffId      String?   @db.Uuid
+  verificationMethod     String?   @db.VarChar(32)
+  verificationReference  String?   @db.VarChar(120)
+  verificationNote       String?   @db.VarChar(500)
+  supersededAt           DateTime? @db.Timestamptz(3)
+  supersededByApprovalId String?   @db.Uuid
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence          String?
+
+  investmentAccount InvestmentAccount @relation(fields: [investmentAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([investmentAccountId, createdAt])
+  @@map("bank_account_records")
 }

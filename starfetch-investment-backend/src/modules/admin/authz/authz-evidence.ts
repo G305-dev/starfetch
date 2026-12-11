@@ -23,13 +23,15 @@ import { sha256Hex } from '../crypto/tokens';
  *
  * Format: `v1.<kid>.<base64url(claim JSON)>.<hex HMAC>`. The database verifies the exact signed bytes; it never
  * re-serialises JSON, so no canonicalisation is needed. Claim values:
- *   - strings / numbers / booleans / null / string arrays compared with the row's jsonb value;
+ *   - strings / numbers / booleans / null / string arrays / JSON objects compared with the row's jsonb value;
  *   - timestamps as epoch milliseconds (`ts()`), compared after the trigger converts the column;
  *   - secrets-at-rest (password hash) as SHA-256 hex digests (`digest()`), so the ledger never stores them.
  */
 export const AUTHZ_EVIDENCE_DOMAIN = 'starfetch:admin:authz-evidence:v1';
 
-export type ClaimValue = string | number | boolean | null | string[];
+/** A JSON object claim (Phase A3: frozen jsonb findings such as quarantine details), compared with jsonb equality. */
+export type ClaimJson = string | number | boolean | null | ClaimJson[] | { [key: string]: ClaimJson };
+export type ClaimValue = string | number | boolean | null | string[] | { [key: string]: ClaimJson };
 
 export type EvidenceTable =
   | 'staff_sessions'
@@ -40,7 +42,14 @@ export type EvidenceTable =
   | 'staff_accounts'
   | 'staff_mfa_factors'
   | 'staff_password_resets'
-  | 'staff_auth_challenges';
+  | 'staff_auth_challenges'
+  // Phase A3 (ADMIN_A3_AUTHZ_GUARDS.sql)
+  | 'investment_account_backfill_runs'
+  | 'investment_accounts'
+  | 'investment_account_quarantine'
+  | 'investor_deactivations'
+  | 'bank_account_records'
+  | 'portfolios';
 
 export interface EvidenceClaim {
   v: 1;

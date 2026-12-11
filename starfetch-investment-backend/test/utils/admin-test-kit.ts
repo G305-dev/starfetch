@@ -19,6 +19,7 @@ import { MfaSecretCipher } from '../../src/modules/admin/crypto/mfa-secret.ciphe
 import { hotp, totpStep } from '../../src/modules/admin/crypto/totp';
 import { sha256Hex } from '../../src/modules/admin/crypto/tokens';
 import { ADMIN_REDIS_CLIENT, AdminRedisLike } from '../../src/modules/admin/rate-limit/admin-rate-limiter.service';
+import { cleanA3Tables } from './a3-cleanup';
 import { assertDestructiveTestDatabaseAllowed } from './e2e-db-guard';
 import { createTestApp, TestApp } from './test-app';
 import { AuthzEvidenceSealer, ClaimValue, digest, EvidenceTable } from '../../src/modules/admin/authz/authz-evidence';
@@ -168,6 +169,8 @@ const ADMIN_ENV_NAMES = [
   'ADMIN_EMERGENCY_RECOVERY_ENABLED',
   'ADMIN_RECOVERY_AUTHORITY_KEYS_JSON',
   'ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS',
+  // Phase A3 flag.
+  'ADMIN_INVESTOR_ACCOUNTS_ENABLED',
 ];
 
 export interface AdminTestApp extends TestApp {
@@ -180,7 +183,12 @@ export interface AdminTestApp extends TestApp {
 }
 
 /** Boots the app with the given admin env (or none = flags off). Restores process.env afterwards. */
-export async function createAdminTestApp(adminEnv: AdminEnv | null, envOverrides: Record<string, string | undefined> = {}): Promise<AdminTestApp> {
+export async function createAdminTestApp(
+  adminEnv: AdminEnv | null,
+  envOverrides: Record<string, string | undefined> = {},
+  /** Phase A3: extra provider overrides (e.g. a synthetic bank-details source). */
+  providerOverrides: Array<{ provide: unknown; useValue: unknown }> = [],
+): Promise<AdminTestApp> {
   const saved = new Map(ADMIN_ENV_NAMES.map((n) => [n, process.env[n]]));
   for (const n of ADMIN_ENV_NAMES) delete process.env[n];
   for (const [k, v] of Object.entries({ ...(adminEnv?.env ?? {}), ...envOverrides })) {
@@ -196,6 +204,7 @@ export async function createAdminTestApp(adminEnv: AdminEnv | null, envOverrides
         { provide: ADMIN_CLOCK, useValue: clock },
         { provide: ADMIN_REDIS_CLIENT, useValue: redis },
         { provide: ADMIN_STAFF_MAILER, useValue: staffMailer },
+        ...providerOverrides,
       ],
     });
     await ensureTestEvidenceKey(t.prisma);
@@ -249,6 +258,8 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
       ['staff_role_assignments', 'staff_role_assignments_origin_guard'],
       ['staff_accounts', 'staff_accounts_offboarded_final'],
     ];
+    // Phase A3: account-of-record rows reference approval requests and staff (RESTRICT) — emptied first.
+    await cleanA3Tables(tx);
     for (const [table, trigger] of guarded) await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
     await tx.staffAccount.updateMany({
       where: { recoveryReviewAuthorizationId: { not: null } },

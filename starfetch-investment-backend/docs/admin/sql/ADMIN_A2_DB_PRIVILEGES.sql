@@ -119,7 +119,15 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('onboarding_application_ruleset_bindings',     'SELECT, INSERT',         NULL, NULL),
   ('onboarding_application_ruleset_pins',         'SELECT',                 NULL, NULL),
   ('onboarding_applications',                     'SELECT, INSERT, UPDATE', NULL, NULL),
-  ('portfolios',                                  'SELECT',                 NULL, NULL),
+  -- Phase A3: the runtime may only LINK a portfolio (once, evidence-guarded); holdings/transactions stay read-only.
+  ('portfolios',                                  'SELECT, UPDATE ("investmentAccountId", "authzEvidence")', NULL, NULL),
+  -- Phase A3 (migration 20261213090000): account of record, lifecycle markers and the masked bank foundation.
+  -- Every write below is additionally refused by zz_authz_evidence_guard without verifier evidence (ADMIN_A3_AUTHZ_GUARDS.sql).
+  ('investment_accounts',                         'SELECT, INSERT, UPDATE ("status", "displayName", "kycClearedAt", "activatedAt", "activationApprovalId", "suspendedAt", "suspensionApprovalId", "closedAt", "closureApprovalId", "lastChangeApprovalId", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('investment_account_backfill_runs',            'SELECT',                 NULL, NULL),
+  ('investment_account_quarantine',               'SELECT, UPDATE ("status", "resolution", "resolvedAccountId", "resolutionApprovalId", "resolvedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('investor_deactivations',                      'SELECT, INSERT',         NULL, NULL),
+  ('bank_account_records',                        'SELECT, INSERT, UPDATE ("status", "verifiedAt", "verifiedByStaffId", "verificationMethod", "verificationReference", "verificationNote", "supersededAt", "supersededByApprovalId", "version", "updatedAt", "authzEvidence")', NULL, NULL),
   ('provider_verification_attempts',              'SELECT, INSERT',         NULL, NULL),
   ('provider_verification_evidence_events',       'SELECT, INSERT',         NULL, NULL),
   ('refresh_tokens',                              'SELECT, INSERT, UPDATE', NULL, NULL),
@@ -154,6 +162,12 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('_prisma_migrations',            NULL,                     NULL,                     NULL);
 
 -- 1. Preconditions (refuse before changing anything).
+-- Phase A3 rows apply only once the A3 migration exists (this script stays valid for an A2-only database). A present
+-- A3 table without its row would still be refused as unclassified below.
+DELETE FROM sf_priv_matrix WHERE tbl IN ('investment_accounts', 'investment_account_backfill_runs', 'investment_account_quarantine',
+  'investor_deactivations', 'bank_account_records') AND to_regclass(format('public.%I', tbl)) IS NULL;
+UPDATE sf_priv_matrix SET app = 'SELECT' WHERE tbl = 'portfolios' AND to_regclass('public.investment_accounts') IS NULL;
+
 DO $$
 DECLARE
   app_r text := current_setting('starfetch.app_role');

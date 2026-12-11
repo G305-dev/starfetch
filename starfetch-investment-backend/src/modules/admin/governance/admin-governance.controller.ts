@@ -140,10 +140,29 @@ export class AdminGovernanceController {
           stepUpOperation: GOVERNANCE_STEP_UP.recoveryAuthorize,
         };
       })(),
-      permissions: resolved.permissions.filter((p) => p.startsWith('staff.') || p.startsWith('approvals.') || p === 'security.monitor.read' || p === 'audit.read'),
-      actions: Object.fromEntries(
-        APPROVAL_ACTION_NAMES.map((a) => [a, { request: can(APPROVAL_ACTIONS[a].maker), decide: can(APPROVAL_ACTIONS[a].checker), makerPermission: APPROVAL_ACTIONS[a].maker, checkerPermission: APPROVAL_ACTIONS[a].checker }]),
+      // Phase A3 adds the investor/account/bank-detail/portfolio families (same allowlist idea: only governed families).
+      permissions: resolved.permissions.filter(
+        (p) =>
+          p.startsWith('staff.') ||
+          p.startsWith('approvals.') ||
+          p === 'security.monitor.read' ||
+          p === 'audit.read' ||
+          p === 'investors.read' ||
+          p.startsWith('investors.deactivate.') ||
+          p.startsWith('accounts.') ||
+          p.startsWith('bank-details.') ||
+          p === 'portfolios.read',
       ),
+      actions: Object.fromEntries([
+        ...APPROVAL_ACTION_NAMES.map((a) => [a, { request: can(APPROVAL_ACTIONS[a].maker), decide: can(APPROVAL_ACTIONS[a].checker), makerPermission: APPROVAL_ACTIONS[a].maker, checkerPermission: APPROVAL_ACTIONS[a].checker }]),
+        // Phase A3 handler-owned actions: also report whether the owning feature is enabled.
+        ...this.approvals.handlerActions().map((a) => {
+          const h = this.approvals.handlerFor(a)!;
+          const spec = h.spec(a);
+          const available = h.enabled ? h.enabled() : true;
+          return [a, { request: available && can(spec.maker), decide: available && can(spec.checker), makerPermission: spec.maker, checkerPermission: spec.checker, feature: available ? 'ENABLED' : 'UNAVAILABLE' }];
+        }),
+      ]),
     };
   }
 
@@ -181,6 +200,22 @@ export class AdminGovernanceController {
       if (targetType !== 'staff_account' || !/^[0-9a-f-]{36}$/i.test(targetId) || targetId === s.staffId) throw validationFailed('Step-up target is not valid for this operation.');
       if (independentAuthorizerGap(await this.resolver.resolve(s.staffId)) !== null) throw forbidden('You cannot authorize a recovery.');
       resolveVersion = async (tx) => (await tx.staffAccount.findUnique({ where: { id: targetId }, select: { version: true } }))?.version ?? null;
+    } else if (this.approvals.stepUpOperation(operation)) {
+      // Phase A3: a direct operation of a feature module (bank-detail verification), bound to its target and version.
+      const op = this.approvals.stepUpOperation(operation)!;
+      op.assertEnabled();
+      if (targetType !== op.targetType || !/^[0-9a-f-]{36}$/i.test(targetId)) throw validationFailed('Step-up target is not valid for this operation.');
+      if (!perms.includes(op.permission)) throw forbidden();
+      resolveVersion = async (tx) => op.version(tx, targetId);
+    } else if (operation.startsWith('governance.request.') && this.approvals.handlerFor(operation.slice('governance.request.'.length))) {
+      // Phase A3: a maker request for a handler-owned target (investor, investment account, quarantine record).
+      const action = operation.slice('governance.request.'.length);
+      const handler = this.approvals.handlerFor(action)!;
+      handler.assertEnabled();
+      const spec = handler.spec(action);
+      if (targetType !== spec.targetType || !/^[0-9a-f-]{36}$/i.test(targetId)) throw validationFailed('Step-up target is not valid for this operation.');
+      if (!perms.includes(spec.maker)) throw forbidden();
+      resolveVersion = async (tx) => handler.lock(tx, action, targetId);
     } else {
       const action = operation.startsWith('governance.request.') ? (operation.slice('governance.request.'.length) as ApprovalAction) : null;
       if (!action || !APPROVAL_ACTIONS[action]) throw validationFailed('Unknown governance operation.');
@@ -385,7 +420,7 @@ export class AdminGovernanceController {
     const mine = q1(q, 'mine');
     const decisionMode = q1(q, 'decisionMode');
     if (status && !(APPROVAL_STATUSES as readonly string[]).includes(status)) throw validationFailed('Unknown status filter.');
-    if (action && !(APPROVAL_ACTION_NAMES as readonly string[]).includes(action)) throw validationFailed('Unknown action filter.');
+    if (action && !(APPROVAL_ACTION_NAMES as readonly string[]).includes(action) && !this.approvals.handlerFor(action)) throw validationFailed('Unknown action filter.');
     if (targetStaffId && !/^[0-9a-f-]{36}$/i.test(targetStaffId)) throw validationFailed('targetStaffId must be a UUID.');
     if (mine && mine !== 'made' && mine !== 'decided') throw validationFailed('mine must be made or decided.');
     if (decisionMode && !(DECISION_MODES as readonly string[]).includes(decisionMode)) throw validationFailed('decisionMode must be MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.');

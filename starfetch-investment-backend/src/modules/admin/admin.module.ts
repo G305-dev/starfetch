@@ -24,9 +24,13 @@ import { AdminGovernanceController, GovernanceFeatureGuard } from './governance/
 import { ApprovalService } from './governance/approval.service';
 import { SecurityMonitorService } from './governance/security-monitor.service';
 import { StaffGovernanceService } from './governance/staff-governance.service';
+import { AdminInvestorAccountsController, InvestorAccountsFeatureGuard } from './investor-accounts/admin-investor-accounts.controller';
+import { A3_BANK_SOURCE, KmsBankSourceReader } from './investor-accounts/bank-source.reader';
+import { InvestorAccountApprovals } from './investor-accounts/investor-accounts.handler';
+import { InvestorAccountsService } from './investor-accounts/investor-accounts.service';
 
 /**
- * Admin backend foundation (Phase A1) and staff governance (Phase A2).
+ * Admin backend foundation (Phase A1), staff governance (Phase A2) and investor & account management (Phase A3).
  *
  * Self-contained: it registers NO global guard, pipe, filter or interceptor,
  * and nothing here runs for investor routes. With the default flags
@@ -35,7 +39,7 @@ import { StaffGovernanceService } from './governance/staff-governance.service';
  * byte-identical unknown-route 404 and no database or Redis call is made.
  */
 @Module({
-  controllers: [AdminAuthController, AdminGovernanceController],
+  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController],
   providers: [
     AdminConfigService,
     AuthzEvidenceService,
@@ -81,6 +85,11 @@ import { StaffGovernanceService } from './governance/staff-governance.service';
     ApprovalService,
     StaffGovernanceService,
     SecurityMonitorService,
+    // Phase A3: investor & account management, read-only portfolios (feature-flagged, ADMIN_INVESTOR_ACCOUNTS_ENABLED).
+    InvestorAccountsFeatureGuard,
+    { provide: A3_BANK_SOURCE, useClass: KmsBankSourceReader },
+    InvestorAccountApprovals,
+    InvestorAccountsService,
   ],
 })
 export class AdminModule {}

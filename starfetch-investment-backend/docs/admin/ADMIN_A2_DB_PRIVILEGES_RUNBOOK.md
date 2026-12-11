@@ -8,7 +8,7 @@
 |---|---|---|
 | `ADMIN_A2_DB_PRIVILEGES.sql` | owner | Revoke everything from PUBLIC and the three roles, then grant exactly the matrix. Idempotent, one transaction, refuses unsafe states |
 | `ADMIN_A2_DB_PRIVILEGES_VERIFY.sql` | owner | Read-only positive check: 67 tables × 7 privileges × 3 roles, plus the governance column grants, all **effective** (inherited included) |
-| `ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql` | **each runtime role** (`-v as=app\|cli\|aud`) | Every forbidden write must fail with 42501, inside a rolled-back transaction. Expected: app 31, cli 15, auditor 10 |
+| `ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql` | **each runtime role** (`-v as=app\|cli\|aud`) | Every forbidden write must fail with 42501, inside a rolled-back transaction. Expected: app 31, cli 15, auditor 10 (A2 only); **app 51, cli 20, auditor 14 once the Phase A3 migration is applied** |
 | `ADMIN_A2_ROLLBACK.sql` | owner | Schema rollback, allowed only before any A2 state exists (see `ADMIN_A2_UPGRADE_REHEARSAL.md`) |
 
 ## 1. Roles
@@ -79,6 +79,8 @@ old role. Do not try to "un-inherit" Neon's membership.
    psql "<starfetch_admin_auditor URL>" -X -v ON_ERROR_STOP=1 -v as=aud -f docs/admin/sql/ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql
    ```
    Expected: `DB_PRIVILEGES_NEGATIVE_OK: 31 …starfetch_app`, `15 …starfetch_admin_cli`, `10 …starfetch_admin_auditor`.
+   With the Phase A3 migration applied: `51 …starfetch_app`, `20 …starfetch_admin_cli`, `14 …starfetch_admin_auditor`
+   (checks E01–E20, C31–C35, D31–D34 run only when `investment_accounts` exists).
 6. **A2-FAS boundary (from migration `20261210120000_admin_a2_authz_evidence_boundary` on):** run §8 steps 2–5.
 7. **Deploy the backend** with `DATABASE_URL` = `starfetch_app` and `ADMIN_AUTHZ_EVIDENCE_KEY_ID` / `_KEY` set.
 
@@ -212,7 +214,7 @@ nothing. `ADMIN_A2_AUTHZ_PRIVILEGES.sql` refuses if any runtime, CLI or auditor 
 5. Install the evidence key: `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -v authz_role=starfetch_authz -v kid=authz-v1 -f docs/admin/sql/ADMIN_A2_AUTHZ_KEY_INSTALL.sql`
    (prompts for the key). Same id/key into the backend environment and `cli.env`.
 6. Negative check as each role (writes nothing): `ADMIN_A2_AUTHZ_NEGATIVE.sql` with `-v as=app|cli|aud`; expected
-   `AUTHZ_NEGATIVE_OK` with 19 / 4 / 4 refusals. The A2 `ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql` still gives 31 / 15 / 10.
+   `AUTHZ_NEGATIVE_OK` with 19 / 4 / 4 refusals (24 / 4 / 4 once the Phase A3 migration is applied: B31–B34, Z35). The A2 `ADMIN_A2_DB_PRIVILEGES_NEGATIVE.sql` still gives 31 / 15 / 10.
 7. Schedule the monitoring job with the auditor credential (`ADMIN_A2_AUTHZ_MONITORING.md`).
 
 ### 8.3 Rollback order

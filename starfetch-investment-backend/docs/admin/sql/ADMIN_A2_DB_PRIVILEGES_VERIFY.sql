@@ -39,6 +39,8 @@ INSERT INTO sf_expected VALUES
   ('joint_account_invitations','app','SIU'), ('joint_account_members','app','SI'), ('joint_accounts','app','SI'),
   ('onboarding_application_history','app','SI'), ('onboarding_application_ruleset_bindings','app','SI'),
   ('onboarding_application_ruleset_pins','app','S'), ('onboarding_applications','app','SIU'), ('portfolios','app','S'),
+  ('investment_accounts','app','SI'), ('investment_account_backfill_runs','app','S'), ('investment_account_quarantine','app','S'),
+  ('investor_deactivations','app','SI'), ('bank_account_records','app','SI'),
   ('provider_verification_attempts','app','SI'), ('provider_verification_evidence_events','app','SI'),
   ('refresh_tokens','app','SIU'), ('transactions','app','S'), ('users','app','SIU'),
   ('verification_check_definitions','app','SID'), ('verification_consent_events','app','SI'),
@@ -68,6 +70,10 @@ INSERT INTO sf_expected_cols VALUES
   ('admin_approval_requests','cli','UPDATE', ARRAY['status','version','checkerKind','authorityKeyId','authoritySignatureHash','decisionReason','decisionDetails','decidedAt','executedAt','executionResult','authzEvidence']),
   ('admin_approval_requests','aud','SELECT', ARRAY['id','action','targetType','targetId','targetStaffId','targetVersion','payload','payloadHash','reason','makerKind','makerStaffId','makerAuthorityKeyId','makerSignatureHash','makerPermission','checkerPermission','status','version','emergency','authorityNotBefore','checkerKind','checkerStaffId','authorityKeyId','authoritySignatureHash','decisionReason','decisionDetails','decidedAt','executedAt','executionResult','expiresAt','createdAt']),
   ('joint_accounts','app','UPDATE', ARRAY['membershipVersion']),
+  ('portfolios','app','UPDATE', ARRAY['investmentAccountId','authzEvidence']),
+  ('investment_accounts','app','UPDATE', ARRAY['status','displayName','kycClearedAt','activatedAt','activationApprovalId','suspendedAt','suspensionApprovalId','closedAt','closureApprovalId','lastChangeApprovalId','version','updatedAt','authzEvidence']),
+  ('investment_account_quarantine','app','UPDATE', ARRAY['status','resolution','resolvedAccountId','resolutionApprovalId','resolvedAt','version','updatedAt','authzEvidence']),
+  ('bank_account_records','app','UPDATE', ARRAY['status','verifiedAt','verifiedByStaffId','verificationMethod','verificationReference','verificationNote','supersededAt','supersededByApprovalId','version','updatedAt','authzEvidence']),
   ('staff_provisioning_tickets','app','INSERT', ARRAY['id','staffAccountId','purpose','approvalRequestId','status','expiresAt','createdAt']),
   ('staff_provisioning_tickets','app','UPDATE', ARRAY['status','cancelledAt','cancelReason']),
   ('staff_provisioning_tickets','cli','INSERT', ARRAY['id','staffAccountId','purpose','approvalRequestId','status','expiresAt','createdAt']),
@@ -107,11 +113,14 @@ BEGIN
       END LOOP;
     END LOOP;
     -- Column level on the governance tables: exactly the listed columns, no others.
-    FOR gt IN SELECT * FROM (VALUES ('admin_approval_requests'), ('staff_provisioning_tickets'), ('joint_accounts')) v(tbl) LOOP
+    FOR gt IN SELECT * FROM (VALUES ('admin_approval_requests'), ('staff_provisioning_tickets'), ('joint_accounts'), ('portfolios'),
+                               ('investment_accounts'), ('investment_account_quarantine'), ('bank_account_records')) v(tbl)
+               WHERE to_regclass(format('public.%I', v.tbl)) IS NOT NULL LOOP
       FOREACH p IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
         IF p = 'SELECT' AND rk <> 'aud' THEN CONTINUE; END IF;
-        IF p = 'SELECT' AND gt.tbl IN ('staff_provisioning_tickets', 'joint_accounts') THEN CONTINUE; END IF;
-        IF p = 'INSERT' AND gt.tbl = 'joint_accounts' THEN CONTINUE; END IF;  -- table-level INSERT, checked above
+        IF p = 'SELECT' AND gt.tbl <> 'admin_approval_requests' THEN CONTINUE; END IF;
+        -- table-level INSERT (or none), checked above
+        IF p = 'INSERT' AND gt.tbl IN ('joint_accounts', 'portfolios', 'investment_accounts', 'investment_account_quarantine', 'bank_account_records') THEN CONTINUE; END IF;
         FOR col IN SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = gt.tbl LOOP
           want := EXISTS (SELECT 1 FROM sf_expected_cols e WHERE e.tbl = gt.tbl AND e.who = rk AND e.priv = p AND col = ANY (e.cols));
           have := has_column_privilege(r, format('public.%I', gt.tbl), col, p);

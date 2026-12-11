@@ -11,6 +11,7 @@ import { FakeEmailProvider } from '../../src/modules/auth/email/fake-email.provi
 import { AccessTokenService } from '../../src/modules/auth/services/access-token.service';
 import { FakeJointInvitationMailer } from '../../src/modules/joint/email/fake-invitation-mailer';
 import { JOINT_INVITATION_MAILER } from '../../src/modules/joint/email/joint-invitation-mailer';
+import { cleanA3Tables } from './a3-cleanup';
 import { assertDestructiveTestDatabaseAllowed } from './e2e-db-guard';
 
 export const REFRESH_COOKIE = 'sf_refresh';
@@ -212,6 +213,9 @@ export async function cleanDatabase(prisma: PrismaService): Promise<void> {
     ) {
       throw new Error('Refusing cleanup: live PostgreSQL identity is not the designated isolated starfetch_test target.');
     }
+
+    // Phase A3: account-of-record rows reference users/portfolios/approvals (RESTRICT) — emptied first.
+    await cleanA3Tables(tx);
 
     // This helper is the only exception to the database TRUNCATE guards. It
     // runs solely after live DB identity verification inside this isolated test

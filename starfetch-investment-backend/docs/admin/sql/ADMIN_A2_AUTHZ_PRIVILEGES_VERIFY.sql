@@ -27,6 +27,23 @@ DECLARE
                             'staff_auth_challenges'];
   auditor_fns text[] := ARRAY['admin_authz.verify_ledger(bigint,bigint)', 'admin_authz.reconcile()', 'admin_authz.ledger_entries(bigint,integer)'];
 BEGIN
+  -- Phase A3: once its migration exists, the A3 tables are protected too (custody SELECT + custody guard).
+  IF to_regclass('public.investment_accounts') IS NOT NULL THEN
+    protected := protected || ARRAY['investment_account_backfill_runs', 'investment_accounts', 'investment_account_quarantine',
+                                    'investor_deactivations', 'bank_account_records', 'portfolios'];
+    FOR r IN SELECT c.relname, t.tgname, p.pronamespace::regnamespace::text nsp, t.tgenabled
+               FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+              WHERE c.relnamespace = 'public'::regnamespace AND t.tgname LIKE 'zz_authz_evidence_guard%'
+                AND c.relname IN ('investment_account_backfill_runs', 'investment_accounts', 'investment_account_quarantine',
+                                  'investor_deactivations', 'bank_account_records', 'portfolios') LOOP
+      IF r.nsp <> 'admin_authz' THEN
+        diffs := diffs || format('%s.%s still uses the fail-closed placeholder (run ADMIN_A3_AUTHZ_GUARDS.sql)', r.relname, r.tgname);
+      END IF;
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.portfolios'::regclass AND t.tgname = 'zz_authz_evidence_guard_insert' AND t.tgenabled = 'O') THEN
+      diffs := diffs || 'zz_authz_evidence_guard_insert missing or not enabled on portfolios'::text;
+    END IF;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = z AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb) THEN
     diffs := diffs || format('%s must exist as NOLOGIN without privileged attributes', z);
   END IF;
@@ -103,7 +120,7 @@ BEGIN
   IF array_length(diffs, 1) IS NOT NULL THEN
     RAISE EXCEPTION 'AUTHZ_PRIVILEGES_MISMATCH (% differences):%', array_length(diffs, 1), E'\n  - ' || array_to_string(diffs, E'\n  - ');
   END IF;
-  RAISE NOTICE 'AUTHZ_PRIVILEGES_VERIFIED: custody role %, 9 guards enabled, runtime/CLI have no access to admin_authz, auditor has 3 read-only functions', z;
+  RAISE NOTICE 'AUTHZ_PRIVILEGES_VERIFIED: custody role %, % guards enabled, runtime/CLI have no access to admin_authz, auditor has 3 read-only functions', z, array_length(protected, 1);
 END
 $$;
 ROLLBACK;

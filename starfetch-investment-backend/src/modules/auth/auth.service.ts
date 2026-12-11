@@ -169,7 +169,7 @@ export class AuthService {
     const normalizedEmail = normalizeEmail(dto.email);
     const user = await this.prisma.user.findUnique({
       where: { normalizedEmail },
-      include: { investorProfile: true, corporateApplicantProfile: true, jointMemberships: { select: { id: true } }, initiatedOnboardingApplications: { where: { kind: 'CORPORATE', ownerCorporateAccountId: { not: null } }, select: { id: true }, take: 100 } },
+      include: { investorProfile: true, corporateApplicantProfile: true, jointMemberships: { select: { id: true } }, initiatedOnboardingApplications: { where: { kind: 'CORPORATE', ownerCorporateAccountId: { not: null } }, select: { id: true }, take: 100 }, investorDeactivation: { select: { id: true } } },
     });
 
     // Identical public outcome for unknown email vs wrong password, with
@@ -179,7 +179,9 @@ export class AuthService {
     // user. Same generic 401 as a wrong password, decided after the
     // equalized Argon2 verification, so role is not an oracle either. Staff
     // authenticate only through /api/v1/admin/auth (password + MFA).
-    if (!user || !passwordOk || user.role !== UserRole.INVESTOR) {
+    // Admin A3: a deactivated investor (approved maker-checker deactivation) gets the same generic 401, decided after
+    // the equalized verification, so deactivation is not an oracle either.
+    if (!user || !passwordOk || user.role !== UserRole.INVESTOR || user.investorDeactivation) {
       throw new HttpException(
         { code: ERROR_CODES.INVALID_CREDENTIALS, message: 'We could not sign you in with those details.' },
         HttpStatus.UNAUTHORIZED,
@@ -225,8 +227,13 @@ export class AuthService {
     csrfHeader: string | undefined,
   ): Promise<RefreshResult> {
     const session = await this.sessions.rotate(rawRefresh, csrfCookie, csrfHeader);
-    const user = await this.prisma.user.findUnique({ where: { id: session.userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: session.userId }, include: { investorDeactivation: { select: { id: true } } } });
     if (!user) {
+      throw new HttpException(INVALID_SESSION, HttpStatus.UNAUTHORIZED);
+    }
+    // Admin A3: a deactivated investor never refreshes; the session (and the credential just rotated) is revoked.
+    if (user.investorDeactivation) {
+      await this.sessions.revoke(session.sessionId, 'INVESTOR_DEACTIVATED');
       throw new HttpException(INVALID_SESSION, HttpStatus.UNAUTHORIZED);
     }
     // Admin A1 item 14: refresh never mints a STAFF/ADMIN access token. The
