@@ -63,7 +63,7 @@ export type AuthResult<T> = AuthSuccess<T> | AuthFailure;
  * The cookie is the source of truth and the header is a copy of it. The value is
  * decoded because the server URL-encodes it when setting it, and an un-decoded
  * value would fail the double-submit comparison for any token containing an
- * escape â€” a failure that looks like a security rejection but is really an
+ * escape — a failure that looks like a security rejection but is really an
  * encoding bug.
  */
 export function readCsrfToken(): string | null {
@@ -141,7 +141,7 @@ async function call<T>(
     headers["Content-Type"] = "application/json";
     // Every mutation carries the double-submit token. If the cookie is absent the
     // header is omitted rather than sent empty, so the server's "missing" branch
-    // is what fires â€” an empty string is indistinguishable from a wrong one and
+    // is what fires — an empty string is indistinguishable from a wrong one and
     // would be reported as a mismatch.
     const csrf = readCsrfToken();
     if (csrf) headers["X-CSRF-Token"] = csrf;
@@ -234,7 +234,7 @@ export async function verifyRecoveryCode(code: string): Promise<RecoveryResult> 
   if (result.code === "RECOVERY_SECURITY_REVIEW_REQUIRED") {
     return { kind: "restricted", message: result.message };
   }
-  // An invalid code IS retryable â€” it means the code was wrong, not that the
+  // An invalid code IS retryable — it means the code was wrong, not that the
   // account is restricted.
   const retryable = result.code === "MFA_RECOVERY_CODE_INVALID" || result.code === "MFA_CHALLENGE_INVALID";
   return { kind: "failed", message: result.message, retryable };
@@ -390,13 +390,13 @@ export function revokeFactor(factorId: string, stepUpToken: string): Promise<Aut
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ invitation and reset (public)
 
 /**
- * INVITATION PREVIEW â€” the backend's ACTUAL response.
+ * INVITATION PREVIEW — the backend's ACTUAL response.
  *
  * `staff-account-flows.service.ts:106` returns exactly
  * `{ maskedEmail, displayName, expiresAt }`. An earlier draft of this type
  * declared `emailMasked`, `role` and `invitedByName`, none of which the backend
  * sends: it was a guess shaped like the endpoint's NAME rather than its body.
- * A guessed response field is not a harmless placeholder â€” it renders as
+ * A guessed response field is not a harmless placeholder — it renders as
  * `undefined` in the UI and reads like real data, so the three real fields are
  * the only ones declared and the panel shows only these.
  *

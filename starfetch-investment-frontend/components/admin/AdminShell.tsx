@@ -43,7 +43,21 @@ function Sidebar({session,close,logout}:{session:StaffSession;close?:()=>void;lo
   </div>
   <div className="mx-5 border-t border-white/25 py-5">
    <p className="truncate text-xs font-bold">{session.displayName}</p>
-   <p className="mt-1 text-[10px] text-white/70">{session.role} Â· Authenticated staff</p>
+   {/*
+       A2 PRODUCTION FIX 1 (sidebar half) — "Staff identity/role may use actual
+       resolved role only; otherwise neutral 'Authenticated staff'".
+
+       `session.role` is the SESSION CLASS — the literal union `'STAFF' | 'ADMIN'`
+       from `StaffSession` — not the staff member's resolved RBAC roles. The
+       directory's roles are `SUPER_ADMIN`, `OPERATIONS`, `COMPLIANCE`, … and none of
+       them reaches the sidebar. Rendering the session class here produced
+       "STAFF · Authenticated staff": a duplicated word that read like a role badge
+       but was not one, sitting next to a mojibake separator.
+
+       The sidebar therefore states only what it can prove. The resolved roles are on
+       the staff record itself, where they come from `GET /staff/{id}`.
+   */}
+   <p className="mt-1 text-[10px] text-white/70">Authenticated staff</p>
    {/* Account-level, not a section: reachable without any portfolio permission so
        a staff member can always manage their own second factor. */}
    <Link prefetch={false} href="/admin/security" onClick={close} className="mt-3 flex items-center gap-2 rounded-lg px-2 py-2 text-xs text-white/90 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><ShieldCheck size={15} aria-hidden="true"/> My security &amp; MFA</Link>

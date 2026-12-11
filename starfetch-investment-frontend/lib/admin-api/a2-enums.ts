@@ -24,11 +24,18 @@ export const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 /**
- * The twelve approval actions. Note what is NOT here: there is no
+ * The twelve A2 approval actions. Note what is NOT here: there is no
  * `STAFF_RECOVERY_REVIEW` and no `..._AUTHORIZE` action. An independent recovery
  * authorization is reported as `STAFF_RECOVERY_COMPLETE` with
- * `decisionMode: INDEPENDENT_AUTHORIZATION`, not as a separate action. Filtering
- * the Approval Center by action therefore uses this list only.
+ * `decisionMode: INDEPENDENT_AUTHORIZATION`, not as a separate action.
+ *
+ * ROUND 2: this list is A2's ONLY and must stay that way — it is asserted at exactly
+ * twelve by `test:admin-a2`. The queue's action FILTER is no longer built from it,
+ * because A3 adds seven more actions to the same shared queue; the filter uses
+ * `ALL_APPROVAL_ACTIONS` in `a3-enums.ts`, which is these twelve followed by A3's
+ * seven. Validation deliberately does NOT close `action` to either list: the backend
+ * is the authority on which actions exist, and a closed list here would make a future
+ * action render as a validation failure instead of a readable row.
  */
 export const APPROVAL_ACTIONS = [
   "STAFF_INVITE",

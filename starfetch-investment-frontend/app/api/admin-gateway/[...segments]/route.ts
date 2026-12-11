@@ -4,6 +4,7 @@ import type { Permission } from '@/lib/admin-api/contracts';
 import { matchProposedRoute } from '@/lib/admin/proposed-routes';
 import { readCsrfHeader, adminBffHostDenial, denyHeaders } from '@/lib/admin/host-policy';
 import { handleA2Request, matchA2Route } from '@/lib/admin-api/a2-bff';
+import { handleA3Request, matchA3Route } from '@/lib/admin-api/a3-bff';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
@@ -52,7 +53,20 @@ const routes: RouteDef[] = [
   { method: 'PATCH', pattern: /^\/investment-requests\/[a-f0-9-]{36}$/, permission: 'investments.prepare' },
   { method: 'GET', pattern: /^\/transactions(?:\/[a-f0-9-]{36})?$/, permission: 'transactions.read' },
   { method: 'POST', pattern: /^\/transaction-requests$/, permission: 'transactions.prepare' },
-  { method: 'GET', pattern: /^\/portfolios\/by-solution$/, permission: 'portfolios.read' },
+  /*
+   * `GET /portfolios/by-solution` WAS HERE, AND IS DELETED, NOT REPLACED.
+   *
+   * It was the provisional Portfolios call and the backend has never served it: the
+   * by-solution valuation aggregate belongs to the valuation/investments phase, so
+   * the route answered 404 with `CONTRACT_NOT_APPROVED`-style ambiguity — was it
+   * missing, or was the operator unapproved? A3 replaces it with
+   * `GET /portfolios` and `GET /portfolios/{id}`, which are real.
+   *
+   * Deleting the row rather than leaving it dormant matters: a dormant row is a
+   * route a future component can call and get a confusing 404 from. The A3 route
+   * map above now owns every `/portfolios` path, and `/portfolios/by-solution` is a
+   * 404 from the bottom of this function like any other unknown operation.
+   */
   { method: 'GET', pattern: /^\/settings\/summary$/, permission: 'settings.read' },
 ];
 function matchRoute(method: string, path: string): RouteDef | undefined { return routes.find(r => r.method === method && r.pattern.test(path)); }
@@ -85,6 +99,23 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
     return handleA2Request(req as unknown as Parameters<typeof handleA2Request>[0], { operation: a2.operation, path: a2.path }, segments);
   }
   if (a2.reason === 'malformed') return fail(404, 'RESOURCE_NOT_FOUND', 'Unknown operation');
+
+  /**
+   * ── PHASE A3 INVESTOR & ACCOUNT SURFACE ─────────────────────────────────
+   * A THIRD disjoint allow-list, consulted after A2 and before the A1 business
+   * list, for exactly the reason A2 sits there: A3 owns its own header
+   * requirements (including the contract's one OPTIONAL `If-Match`), its own query
+   * vocabularies and its own body allow-lists, none of which the
+   * method/pattern/permission triple below can express.
+   *
+   * All three lists are CLOSED. A path in none of them falls through to the 404 at
+   * the bottom of this function, and `upstream()` — which throws for every caller —
+   * remains the only thing this file can reach for a business path.
+   */
+  const a3 = matchA3Route(segments);
+  if (a3.ok) {
+    return handleA3Request(req as unknown as Parameters<typeof handleA3Request>[0], { operation: a3.operation, path: a3.path }, segments);
+  }
 
   const path = '/' + segments.join('/'); const route = matchRoute(method, path);
   if (!route) {
@@ -198,7 +229,7 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
       );
     }
     return NextResponse.json(json, { status: response.status, headers });
-  } catch {
+  } catch (error) {
     /*
      * TWO COMPLETELY DIFFERENT FAILURES WERE REPORTED AS ONE.
      *
@@ -213,6 +244,39 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
      * `retry-later` ⇒ uncertain, so the hold is applied and the operator is told the
      * outcome is unknown rather than that a feature is switched off.
      */
+    /*
+     * ── THE THROW THAT IS NOT AN OUTAGE (Round 8, item 4) ────────────────────
+     *
+     * `upstream()` in `lib/admin-api/server.ts` does not forward anything. It throws
+     *
+     *     ADMIN_OPERATION_NOT_APPROVED_FOR_A1
+     *
+     * because the A1 gateway only carries the SESSION read and the A2/A3 routers
+     * (`a2-bff.ts`, `a3-bff.ts`) carry the business operations. Every business path that
+     * reaches this catch-all is a path THIS PHASE DOES NOT SERVE — a definitive answer,
+     * decided here, with nothing sent anywhere.
+     *
+     * The catch below used to map every throw to 504 UPSTREAM_UNREACHABLE, which says the
+     * opposite: "we sent it and we do not know what happened." That has two consequences,
+     * both wrong:
+     *
+     *   • The operator is shown "Unable to load records" with a Retry for a feature that is
+     *     simply not built yet, so the screenshot of an unbuilt metric looks identical to a
+     *     screenshot of a dead backend. On the dashboard, four panels rendered as an outage
+     *     while three tiles on the same page rendered the correct "Not provided by this
+     *     phase" — because the tiles had no `notProvidedByPhase` classification for a 504.
+     *   • For a MUTATION it is a correctness bug, not a cosmetic one: a 504 classifies as
+     *     `retry-later` ⇒ UNCERTAIN, so the intent is held and the operator is invited to
+     *     retry, when the truth is that nothing was attempted and nothing will be.
+     *
+     * The distinction the A2 error module already draws is applied here: a named,
+     * self-inflicted "this phase does not serve it" is 503 FEATURE_UNAVAILABLE — which the
+     * portal renders as the unsupported-feature panel, with no number, no zero and no
+     * Retry. A genuinely unreachable backend keeps 504 and keeps its uncertainty.
+     */
+    if (error instanceof Error && error.message === 'ADMIN_OPERATION_NOT_APPROVED_FOR_A1') {
+      return fail(503, 'FEATURE_UNAVAILABLE', 'This operation is not part of the current admin phase.');
+    }
     return fail(504, 'UPSTREAM_UNREACHABLE', 'The admin backend did not answer. The outcome of this request is unknown.');
   }
 }

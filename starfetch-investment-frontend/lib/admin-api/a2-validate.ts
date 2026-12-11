@@ -724,3 +724,79 @@ export function validateRoleDefinitionEntry(value: unknown): Validated<Record<st
   }
   return ok(value);
 }
+
+// ---------------------------------------------------------------------------
+// A session's LIVENESS — the A2 production fix 2 predicate
+// ---------------------------------------------------------------------------
+
+/**
+ * Is this session row ACTIVE, ENDED, or UNKNOWN?
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * The staff record panel rendered every row `GET /staff/{id}/sessions` returned
+ * under a heading that said **"Live sessions"**. The backend returns a page that
+ * includes ENDED sessions — rows carrying `endedAt` and an `endReason` — so the
+ * panel showed historical rows as live, and showed them while
+ * `record.liveSessions` was `0`. Two statements on one screen contradicted each
+ * other and neither was marked as approximate.
+ *
+ * The fix cannot be "filter on `endedAt` and call the rest live", because a row with
+ * NO `endedAt` and NO expiry evidence is not thereby proven active — it is simply
+ * not marked ended. So there are three verdicts, and the UI renders three sections:
+ *
+ *   "ended"   — `endedAt` is set, or `endReason` is set. It ended. Not negotiable.
+ *   "active"  — no `endedAt`/`endReason` AND a `lastSeenAt` or `expiresAt` that has
+ *               not passed. The backend gave positive evidence of liveness.
+ *   "unknown" — none of the above. Rendered under its own heading, never under
+ *               "Live sessions", because the frontend cannot assert liveness the
+ *               record does not state.
+ *
+ * `now` is injected so the test is deterministic and never sleeps.
+ */
+export type SessionLiveness = "active" | "ended" | "unknown";
+
+export function sessionLiveness(
+  session: Record<string, unknown>,
+  now: Date = new Date(),
+): SessionLiveness {
+  const endedAt = session.endedAt;
+  const endReason = session.endReason;
+  if ((typeof endedAt === "string" && endedAt.length > 0) || (typeof endReason === "string" && endReason.length > 0)) {
+    return "ended";
+  }
+
+  /*
+   * Positive liveness evidence. `expiresAt` in the past means the session is over
+   * even if the backend has not yet written `endedAt`, and rendering it as live
+   * would be the same lie in the other direction.
+   */
+  const lastSeen = typeof session.lastSeenAt === "string" ? Date.parse(session.lastSeenAt) : NaN;
+  const expires = typeof session.expiresAt === "string" ? Date.parse(session.expiresAt) : NaN;
+  const seenRecently = Number.isFinite(lastSeen) && now.getTime() - lastSeen < 30 * 60 * 1000;
+  const notExpired = Number.isFinite(expires) && expires > now.getTime();
+
+  // `current: true` is the backend's own statement that this is the caller's live
+  // session, so it outranks the timing heuristics.
+  if (session.current === true) return "active";
+  if (notExpired || seenRecently) return "active";
+
+  return "unknown";
+}
+
+/** Splits a session page into the three truthful groups, preserving order. */
+export function partitionSessions<T extends Record<string, unknown>>(
+  items: T[],
+  now: Date = new Date(),
+): { active: T[]; ended: T[]; unknown: T[] } {
+  const active: T[] = [];
+  const ended: T[] = [];
+  const unknown: T[] = [];
+  for (const item of items) {
+    const verdict = sessionLiveness(item, now);
+    if (verdict === "active") active.push(item);
+    else if (verdict === "ended") ended.push(item);
+    else unknown.push(item);
+  }
+  return { active, ended, unknown };
+}

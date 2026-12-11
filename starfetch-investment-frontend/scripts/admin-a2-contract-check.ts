@@ -490,7 +490,29 @@ const contract = parseDocument(document);
     "governance.approve",
     "governance.reject",
   ];
-  for (const operation of stepUpBodies) {
+  /*
+   * ROUND 2: the target type is now chosen PER OPERATION, because the contract binds
+   * these three fixed operations to three different objects and the old loop posted
+   * `staff_account` for every one of them.
+   *
+   * `governance.approve` / `governance.reject` act on the APPROVAL REQUEST —
+   * `ADMIN_A2_GOVERNANCE_OPENAPI.yaml` line 1408: "Step-up operation
+   * `governance.approve` bound to the request id and version". `recovery.authorize`
+   * acts on the staff account (line 2019: "targetType staff_account"). The old
+   * assertion therefore required the validator to ACCEPT a binding the document
+   * forbids; the round 2 registry refused it, and the refusal was correct.
+   *
+   * This is a correction of a test that encoded a contract violation — not a
+   * weakening. The three entries below are strictly narrower than the single
+   * `staff_account` it replaced.
+   */
+  const fixedBindings: Array<[string, string]> = [
+    ["governance.recovery.authorize", "staff_account"],
+    ["governance.approve", "admin_approval_request"],
+    ["governance.reject", "admin_approval_request"],
+  ];
+  const makers = stepUpBodies.filter((o) => !fixedBindings.some(([f]) => f === o));
+  for (const operation of makers) {
     const problem = validateFields("governanceStepUp", {
       operation,
       targetType: "staff_account",
@@ -500,6 +522,31 @@ const contract = parseDocument(document);
     });
     assert(problem === null, `Step-up must accept the contract operation name ${operation}, got: ${problem}`);
   }
+  for (const [operation, targetType] of fixedBindings) {
+    const problem = validateFields("governanceStepUp", {
+      operation,
+      targetType,
+      targetId: "11111111-1111-4111-8111-111111111111",
+      targetVersion: 0,
+      payloadHash: "a".repeat(64),
+    });
+    assert(problem === null, `Step-up must accept ${operation} on its contracted target ${targetType}, got: ${problem}`);
+  }
+  /*
+   * And the pairing is now ENFORCED, which it was not before: an approval decision
+   * bound to a staff account is refused. This is a NEW assertion the old suite could
+   * not make, and it is the whole point of moving the vocabulary into one registry.
+   */
+  assert(
+    validateFields("governanceStepUp", {
+      operation: "governance.approve",
+      targetType: "staff_account",
+      targetId: "11111111-1111-4111-8111-111111111111",
+      targetVersion: 0,
+      payloadHash: "a".repeat(64),
+    }) !== null,
+    "an approval decision must not be bindable to a staff account",
+  );
   // And the shape is still closed: a plausible-looking but wrong name is refused.
   assert(
     validateFields("governanceStepUp", {

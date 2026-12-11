@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession, liveConfig } from "@/lib/admin-api/server";
 import type { Permission } from "@/lib/admin-api/contracts";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ViewerPermissionsProvider } from "@/components/admin/live/ViewerPermissions";
 import { AlertTriangle } from "lucide-react";
 
 /**
@@ -56,5 +57,15 @@ export async function ProtectedPage({
       </div>
     );
 
-  return <AdminShell session={session}>{children}</AdminShell>;
+  /*
+   * The session's permissions are handed to the client subtree (Round 6, item 4), so a
+   * surface can avoid a request the backend would refuse. This is a convenience for the
+   * operator and a saving on the audit trail — never a security boundary. The backend
+   * re-checks every request.
+   */
+  return (
+    <AdminShell session={session}>
+      <ViewerPermissionsProvider permissions={session.permissions}>{children}</ViewerPermissionsProvider>
+    </AdminShell>
+  );
 }

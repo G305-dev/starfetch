@@ -50,7 +50,14 @@ import { validateApproval, validatePage } from "@/lib/admin-api/a2-validate";
 import { checkApproved, checkRejected, checkCancelled } from "@/lib/admin-api/a2-mutation-results";
 import { reconcileUncertain, decisionAfterReconcile, cancellationAfterReconcile } from "@/lib/admin-api/a2-uncertainty";
 import type { Reservation } from "@/lib/admin-api/a2-intent-adapter";
-import { APPROVAL_ACTIONS, APPROVAL_STATUSES, DECISION_MODES } from "@/lib/admin-api/a2-enums";
+import { APPROVAL_STATUSES, DECISION_MODES } from "@/lib/admin-api/a2-enums";
+import {
+  ALL_APPROVAL_ACTIONS,
+  approvalActionLabel,
+  approvalStatusCopy,
+  targetTypeLabel,
+  isA3ApprovalActionName,
+} from "@/lib/admin-api/a3-enums";
 
 /** The handoff's blockedReason copy, verbatim. */
 function blockedCopy(reason: string | null | undefined, requiredPermission?: string): string {
@@ -700,8 +707,17 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
                   options: [{ value: "", label: "All modes" }, ...DECISION_MODES.map((m) => ({ value: m, label: m.replace(/_/g, " ") }))] },
                 { key: "status", label: "Status", value: status, set: setStatus,
                   options: [{ value: "", label: "All statuses" }, ...APPROVAL_STATUSES.map((s) => ({ value: s, label: s }))] },
+                /*
+                 * THE UNION, NOT A2's TWELVE.
+                 *
+                 * Round 1 built this list from `APPROVAL_ACTIONS`, so the seven A3
+                 * actions were absent: an A3 request showed in the queue but could
+                 * not be filtered for. `ALL_APPROVAL_ACTIONS` is A2's twelve followed
+                 * by A3's seven, and the labels come from one map so the old entries
+                 * keep their established wording.
+                 */
                 { key: "action", label: "Action", value: action, set: setAction,
-                  options: [{ value: "", label: "All actions" }, ...APPROVAL_ACTIONS.map((a) => ({ value: a, label: a.replace(/_/g, " ") }))] },
+                  options: [{ value: "", label: "All actions" }, ...ALL_APPROVAL_ACTIONS.map((a) => ({ value: a, label: approvalActionLabel(a) }))] },
                 { key: "mine", label: "Ownership", value: mine, set: setMine,
                   options: [{ value: "", label: "Anyone" }, { value: "made", label: "I made" }, { value: "decided", label: "I decided" }] },
               ] as const).map((filter) => (
@@ -752,7 +768,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
                               <p className="font-mono text-[11px] font-bold text-star-900">{row.id.slice(0, 8)}…</p>
                               {row.emergency && <StatusPill tone="danger">Emergency</StatusPill>}
                             </Td>
-                            <Td>{row.action.replace(/_/g, " ")}</Td>
+                            <Td>{approvalActionLabel(row.action)}</Td>
                             <Td>{row.target?.displayName ?? row.target?.staffId ?? row.target?.id ?? "—"}</Td>
                             <Td><DecisionModePill mode={row.decisionMode} /></Td>
                             <Td><ApprovalStatusPill status={row.status} /></Td>
@@ -961,7 +977,7 @@ function ApprovalDetailPanel({
     <Card>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-star-900">{approval.action.replace(/_/g, " ")}</h2>
+          <h2 className="text-base font-extrabold text-star-900">{approvalActionLabel(approval.action)}</h2>
           <p className="font-mono text-[11px] text-star-muted">{approval.id}</p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <ApprovalStatusPill status={approval.status} />
@@ -1023,7 +1039,12 @@ function ApprovalDetailPanel({
 
       <FieldGrid
         rows={[
-          ["Target", `${approval.target?.type ?? "record"} · ${approval.target?.displayName ?? approval.target?.staffId ?? approval.target?.id ?? "—"}`],
+          /*
+       * The target TYPE, labelled. For A3 this is `investor_user`,
+       * `investment_account` or `account_quarantine`; showing the raw snake_case told
+       * the operator nothing about what kind of record they were about to act on.
+       */
+      ["Target", `${targetTypeLabel(approval.target?.type ?? "")} · ${approval.target?.displayName ?? approval.target?.staffId ?? approval.target?.id ?? "—"}`],
           ["Made by", approval.maker?.displayName ?? "—"],
           ["Checker", independent ? "No checker (independent authorization)" : approval.checker?.displayName ?? "Not yet decided"],
           ["Reason", approval.reason ?? "—"],
@@ -1383,7 +1404,7 @@ function DecisionDialog({
         targetVersion={binding.targetVersion}
         bodyText={bodyText}
         summary={[
-          ["Request", approval.action.replace(/_/g, " ")],
+          ["Request", approvalActionLabel(approval.action)],
           ["Target", approval.target?.displayName ?? approval.target?.id ?? "—"],
           ["Decision", kind === "approve" ? "Approve" : "Reject"],
           ["Request version", String(approval.version)],
@@ -1547,7 +1568,7 @@ function CancelDialog({
 
         <FieldGrid
           rows={[
-            ["Request", approval.action.replace(/_/g, " ")],
+            ["Request", approvalActionLabel(approval.action)],
             ["Target", approval.target?.displayName ?? approval.target?.id ?? "—"],
             ["Request version", String(approval.version)],
           ]}

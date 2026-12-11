@@ -1,5 +1,5 @@
 /**
- * STAFF SESSION VALIDATION â€” A1 CONTRACT (22 fields, strict timestamps).
+ * STAFF SESSION VALIDATION — A1 CONTRACT (22 fields, strict timestamps).
  *
  * This supersedes the pre-A1 validator in `lib/admin-api/session.ts` for every
  * A1 path. That file remains because the ROUND 8 correction history and its
@@ -23,7 +23,7 @@
  *     on every request; the frontend applying the same rule means a session the
  *     backend would refuse to honour is not rendered here either.
  *
- *   - **Strict timestamps.** `YYYY-MM-DDTHH:mm:ss.sssZ` exactly â€” the format
+ *   - **Strict timestamps.** `YYYY-MM-DDTHH:mm:ss.sssZ` exactly — the format
  *     `Date.prototype.toISOString()` produces, which is what the backend's `utc()`
  *     returns. The old validator used `Date.parse`, which accepts a wide range of
  *     non-ISO spellings and, worse, is the surface the NaN-expiry bypass came
@@ -34,8 +34,8 @@
  *     session from the start and may never exceed 8 hours; `idleExpiresAt` may
  *     never exceed the absolute expiry; `sessionExpiresAt` is the backend's own
  *     minimum of the two and is what the UI displays. A response where idle is
- *     later than absolute is internally inconsistent â€” the backend computes one
- *     from the other â€” and is refused rather than silently re-derived.
+ *     later than absolute is internally inconsistent — the backend computes one
+ *     from the other — and is refused rather than silently re-derived.
  */
 
 export type A1SessionRejection =

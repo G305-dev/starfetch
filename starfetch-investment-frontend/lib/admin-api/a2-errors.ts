@@ -83,6 +83,22 @@ export type A2ErrorView = {
   /** True when the backend explicitly reported an idempotent replay. */
   idempotentReplay?: boolean;
   /**
+   * THE A3 ADDITION — 422 `ACCOUNT_ACTION_BLOCKED` carries `context.blockers`.
+   *
+   * The codes are PLAIN STRINGS on the wire (the confirmed contract discrepancy),
+   * not the `{code,message}` objects the provisional YAML shows. They are relayed
+   * here as strings and turned into sentences by `a3-enums.normalizeBlockers`, which
+   * also tolerates the object shape. Without this field a business-rule refusal
+   * would reach the operator as a generic conflict with its reason discarded.
+   */
+  blockers?: string[];
+  /**
+   * The HTTP status the gateway answered with. `status` above is a CONTEXT field
+   * (`context.status`, e.g. an account status) and is NOT the HTTP status — an
+   * earlier A3 draft confused the two and compared an account status to `403`.
+   */
+  httpStatus?: number;
+  /**
    * The backend's request correlation id, preserved so an operator can quote it.
    * Never rendered as an internal detail anywhere else; it is one opaque string.
    */
@@ -172,6 +188,24 @@ const COPY: Record<string, { message: string; kind: A2ErrorKind; action?: string
     action: "Start the action again from the beginning",
   },
 
+  /*
+   * ── A3 business rules ───────────────────────────────────────────────────
+   *
+   * `ACCOUNT_ACTION_BLOCKED` is 422 with `context.blockers`. The MESSAGE is
+   * deliberately generic because the specific reasons are rendered from the
+   * blockers by the component — putting the first blocker in the message would show
+   * one of three reasons and imply that was all of them.
+   *
+   * The bank-verifier independence rule already has its copy in
+   * `SELF_APPROVAL_FORBIDDEN` above (it is the same checker-independence rule A2
+   * writes as self-approval), so it is NOT duplicated here.
+   */
+  ACCOUNT_ACTION_BLOCKED: {
+    message: "The backend refused this action because a business rule is not met.",
+    kind: "conflict",
+    action: "Read the reasons below, resolve them, then reload the record",
+  },
+
   // ── Validation and business rules ────────────────────────────────────
   VALIDATION_FAILED: {
     message: "Some of the details are not valid.",
@@ -247,6 +281,25 @@ function readContext(payload: Record<string, unknown>): Partial<A2ErrorView> {
   if (typeof ctx.reason === "string" && ctx.reason.length <= 60) out.reason = ctx.reason;
   if (typeof ctx.staleReason === "string" && ctx.staleReason.length <= 200) out.staleReason = ctx.staleReason;
   if (typeof ctx.status === "string" && ctx.status.length <= 40) out.status = ctx.status;
+  /*
+   * A3 `context.blockers` — strings on the wire, objects in the provisional YAML.
+   * Both are reduced to their CODE here so the transport carries one shape; the
+   * human label is chosen in `a3-enums`, not in the error classifier.
+   */
+  if (Array.isArray(ctx.blockers)) {
+    const codes = ctx.blockers
+      .map((entry: unknown) => {
+        if (typeof entry === "string") return entry;
+        if (entry && typeof entry === "object") {
+          const code = (entry as { code?: unknown }).code;
+          return typeof code === "string" ? code : null;
+        }
+        return null;
+      })
+      .filter((code): code is string => typeof code === "string" && code.length > 0 && code.length <= 80)
+      .slice(0, 20);
+    if (codes.length) out.blockers = codes;
+  }
   if (typeof ctx.feature === "string" && /^[A-Z_]{3,60}$/.test(ctx.feature)) out.feature = ctx.feature;
   /*
    * THE NO_ELIGIBLE_CHECKER CONTEXT, READ AS THE CONTRACT DEFINES IT.
@@ -297,6 +350,7 @@ export function classifyA2Error(status: number, json: unknown, retryAfterSeconds
       code: rawCode,
       message: mapped.message,
       kind: mapped.kind,
+      httpStatus: status,
       ...(mapped.action ? { action: mapped.action } : {}),
       // A version-stale or step-up failure is retryable ONLY after the refresh or
       // re-authentication the action names, so this flag is about the same bytes.
@@ -345,6 +399,7 @@ export function classifyA2Error(status: number, json: unknown, retryAfterSeconds
   return {
     code: rawCode,
     message,
+    httpStatus: status,
     kind,
     ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
     ...context,

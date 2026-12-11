@@ -29,6 +29,7 @@ import type {
   StaffStatus,
 } from "./a2-enums";
 import type { A2RoleKey } from "./operations-a2";
+import type { GovernanceTargetType } from "./step-up-registry";
 
 /** The envelope every A2 response uses. */
 export type A2Envelope<T> = {
@@ -44,9 +45,17 @@ export type A2Envelope<T> = {
 
 /** ── availableActions ──────────────────────────────────────────────────── */
 
+/**
+ * One action's step-up binding.
+ *
+ * `targetType` is now the REGISTRY's union rather than the four A2 literals. The
+ * narrowing that matters is not this type but `validateStepUpBinding`, which checks
+ * the operation/target-type PAIR — a legal type on the wrong operation is refused.
+ * Widening the type without the pairing check would have been the unsafe fix.
+ */
 export type ActionStepUp = {
   operation: string;
-  targetType: "staff_account" | "staff_role" | "staff_directory" | "admin_approval_request";
+  targetType: GovernanceTargetType;
   targetId: string;
   targetVersion: number;
 };

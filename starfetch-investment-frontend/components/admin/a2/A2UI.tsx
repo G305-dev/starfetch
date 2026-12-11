@@ -50,6 +50,7 @@ import {
 } from "@/lib/admin-api/a2-intent-adapter";
 import type { AvailableAction } from "@/lib/admin-api/a2-contracts";
 import { ACTION_STATES } from "@/lib/admin-api/a2-enums";
+import type { GovernanceTargetType } from "@/lib/admin-api/step-up-registry";
 
 // ---------------------------------------------------------------------------
 // Status and state pills
@@ -344,7 +345,13 @@ export function StepUpDialog({
   open: boolean;
   title: string;
   operation: string;
-  targetType: "staff_account" | "staff_role" | "staff_directory" | "admin_approval_request";
+  /*
+   * The REGISTRY union. Round 1 typed this to the four A2 literals, which is why
+   * every A3 caller had to coerce (`as never`) and why the defect was invisible to
+   * the compiler. The security boundary is `validateStepUpBinding`'s PAIRING check,
+   * not this annotation.
+   */
+  targetType: GovernanceTargetType;
   targetId: string;
   targetVersion: number;
   /** The EXACT body the mutation will send. Hashed here, sent unchanged by the caller. */

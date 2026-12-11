@@ -125,15 +125,43 @@ const exists = (path: string) => existsSync(join(ROOT, path));
     );
   }
 
-  // Pages that are STILL prepared must remain inert and must not have lost their screen.
-  const stillPrepared: Array<[string, string, string]> = [
-    ["app/admin/security/page.tsx", "StaffSecurity", "components/admin/prepared/StaffSecurity.tsx"],
-  ];
-  for (const [page, component, file] of stillPrepared) {
-    assert(exists(file), `${file} must still exist — deleting a prepared screen is a redesign by subtraction`);
-    const source = read(page);
-    assert(source.includes(component), `${page} must still render ${component} as a reference`);
-    assert(/contract="not-approved"/.test(source), `${page} must still pass contract="not-approved" to the prepared screen`);
+  /*
+   * PHASE A3 AMENDMENT — THE MY-SECURITY SCAFFOLD IS NO LONGER RENDERED.
+   *
+   * Until A3 this block asserted that `app/admin/security/page.tsx` still rendered
+   * the prepared `StaffSecurity` screen with `contract="not-approved"`.
+   *
+   * A3's production fix 3 requires that rendering REMOVED: it put a second, inert
+   * enrolment wizard underneath the live self-service panel, which is the defect
+   * the 9 December review named. Both requirements cannot hold at once, so the ONE
+   * that is still true is asserted instead, and the one that was superseded is
+   * replaced by a stronger pair of assertions:
+   *
+   *   1. the prepared FILE still exists (superseded is not deleted — unchanged), and
+   *   2. the LIVE surface is the ONLY thing the page renders (new, and the actual
+   *      requirement).
+   *
+   * The general rule this block used to enforce — "a live page must not still
+   * declare its contract unapproved" — is asserted for every admin page above and
+   * still hold: no admin page carries `contract="not-approved"` in executable code.
+   */
+  const securityPrepared = "components/admin/prepared/StaffSecurity.tsx";
+  assert(exists(securityPrepared), `${securityPrepared} must still exist — superseded is not the same as deleted`);
+  {
+    const source = read("app/admin/security/page.tsx");
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    assert(
+      !/<StaffSecurity/.test(code),
+      "app/admin/security/page.tsx must not RENDER the obsolete prepared enrolment scaffold (A2 fix 3)",
+    );
+    assert(
+      /PersonalSecurityLive/.test(code),
+      "app/admin/security/page.tsx must render the live self-service surface",
+    );
+    assert(
+      !/contract="not-approved"/.test(code),
+      "app/admin/security/page.tsx must not declare its contract unapproved",
+    );
   }
 
   // Every prepared component must still be on disk, whether or not a page uses it now.
@@ -177,7 +205,26 @@ const exists = (path: string) => existsSync(join(ROOT, path));
     //
     // `.env.example` gains the A2 harness variables and nothing else; §6 asserts it
     // still carries no secret.
-    !/^(app\/admin\/|app\/api\/admin-(auth|gateway)\/|components\/admin\/|lib\/admin-api\/|lib\/admin\/|scripts\/admin-|scripts\/run-a2-|docs\/admin\/|tests\/a2\/|package\.json$|\.env\.example$)/.test(path),
+    //
+    // `fixtures/contracts/` holds the SUPPLIED A3 OpenAPI, committed verbatim so the
+    // contract test reads the real document instead of a hand-copied route list and
+    // does not depend on a backend checkout existing. It ships a document the brief
+    // already references; it is not a backend change.
+    //
+    // `scripts/lib/` holds the two helpers that make that possible — the dependency-
+    // free YAML reader and the contract comparator. They are NEW files, they are
+    // read-only with respect to the app, and nothing in `components/` or `lib/`
+    // imports them, so they cannot affect what a staff member sees.
+    //
+    // `tests/a3/` is the SAME CASE ONE PHASE LATER, and for the same reason stated
+    // directly above: it is the A3 behavioural suite, it lives outside the admin surface
+    // by necessity, and it IS part of the A3 deliverable — "a change set that could not
+    // include it could not include the tests the phase is judged on". These are test
+    // files only; nothing under `components/`, `lib/` or `app/` imports them, so they
+    // cannot affect what a staff member sees. Adding this alternative does NOT widen what
+    // the check permits anywhere else: every path must still match one of the listed
+    // prefixes, and the forbidden-area loop below still runs unchanged.
+    !/^(app\/admin\/|app\/api\/admin-(auth|gateway)\/|components\/admin\/|lib\/admin-api\/|lib\/admin\/|scripts\/admin-|scripts\/run-a2-|scripts\/lib\/|fixtures\/contracts\/|docs\/admin\/|tests\/a2\/|tests\/a3\/|package\.json$|\.env\.example$)/.test(path),
   );
   assert(forbidden.length === 0, `Files outside the admin surface were modified: ${forbidden.join(", ")}`);
 
@@ -252,15 +299,47 @@ const exists = (path: string) => existsSync(join(ROOT, path));
   const lockDiff = execFileSync("git", ["diff", "HEAD", "--", "package-lock.json"], { cwd: ROOT, encoding: "utf8" }).trim();
   assert(lockDiff === "", "package-lock.json must be byte-identical — no dependency changed");
 
-  // And the only package.json change is the four scripts.
+  // And the only package.json changes are the A2 scripts and the A3 gate script.
   const onlyScripts = execFileSync("git", ["diff", "--unified=0", "HEAD", "--", "package.json"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
     .filter((line) => /^[+-]/.test(line) && !/^[+-]{3}/.test(line));
   for (const line of onlyScripts) {
     // The one allowed edit to an existing line is the trailing comma added to the
     // last A1 script so the new A2 entries can follow it.
+    /*
+     * PHASE A3 BROADENS THIS BY EXACTLY ONE SCRIPT.
+     *
+     * The check exists to prove "no new dependency, no upgrade, no downgrade" — the
+     * dependency sections are compared separately above, and the lockfile byte-for-byte.
+     * A new test SCRIPT is not a dependency, so the A3 gate is allowed here by the same
+     * logic that already allows the A2 ones. It is matched by its full name rather than
+     * by a prefix so no other script can ride along.
+     */
+    /*
+     * PHASE A3 ROUND 7 adds ONE more: `test:admin-a2:behavior`, the runner for the A2
+     * behavioural suites (tests/a2). The Windows guide told reviewers to run
+     * `npm run test:admin-a2:behavior` and NO SUCH SCRIPT EXISTED — the command would fail
+     * for anyone following the guide. The script is the fix; it is a runner, not a
+     * dependency, and it is matched by the `test:admin-a2` pattern already here.
+     *
+     * The A2 SUITES themselves have always been runnable via `node tests/a2/run-all.mjs`;
+     * what was missing was the npm alias the guide named.
+     *
+     * PHASE A3 ROUND 4 adds TWO more scripts, both test runners and neither a dependency:
+     *
+     *   test:admin-a3:behavior  the A3 behavioural suites (tests/a3)
+     *   test:admin-a3:all       the gate plus those suites, for a one-command run
+     *
+     * They are matched by their full text for the same reason the A3 gate line is: a
+     * prefix match would let any script ride along. The `test:admin-a3` line itself is
+     * deliberately left BYTE-IDENTICAL — Round 4 originally appended `&& npm run …` to it
+     * and this check caught it, which is the check working as intended.
+     */
     const allowed =
       /test:admin-a2/.test(line) ||
+      /^[+-]\s*"test:admin-a3": "node scripts\/run-a2-strict-typescript-check\.cjs scripts\/admin-a3-contract-and-pipeline-check\.ts",?$/.test(line) ||
+      /^[+-]\s*"test:admin-a3:behavior": "node tests\/a3\/run-all\.mjs",?$/.test(line) ||
+      /^[+-]\s*"test:admin-a3:all": "npm run test:admin-a3 && npm run test:admin-a3:behavior",?$/.test(line) ||
       /^[+-]\s*"test:admin-a1-bodyless": "node scripts\/run-strict-typescript-check\.cjs scripts\/admin-a1-bodyless-check\.ts",?$/.test(line);
     assert(allowed, `Unexpected package.json change: ${line.trim()}`);
   }
