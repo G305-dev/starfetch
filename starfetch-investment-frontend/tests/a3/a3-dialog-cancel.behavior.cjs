@@ -279,13 +279,21 @@ function buttonLabelled(tree, text) {
  *
  * The wait is bounded so a genuine failure still fails, and it reports how long it waited.
  */
-async function waitForCodeField(tree, maxRounds = 200) {
-  for (let i = 0; i < maxRounds; i += 1) {
-    const inputs = codeInput(tree);
-    if (inputs.length > 0) return inputs[0];
-    await settle(1);
+async function waitUntil(ready, timeoutMs = 5000) {
+  // WebCrypto's digest runs outside the microtask queue. A fixed count
+  // of immediate turns can finish before the first digest on Windows.
+  const deadline = performance.now() + timeoutMs;
+  while (!ready() && performance.now() < deadline) {
+    await TR.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
   }
-  return null;
+  return ready();
+}
+
+async function waitForCodeField(tree) {
+  await waitUntil(() => codeInput(tree).length > 0);
+  return codeInput(tree)[0] ?? null;
 }
 
 /** Type a code and click Authorise, the way the operator does. */
@@ -350,6 +358,7 @@ async function main() {
     });
     await settle();
 
+    await waitUntil(() => net.started.length >= 1 && codeInput(treeA).length > 0);
     if (net.started.length !== 1 || codeInput(treeA).length !== 1) dumpDiagnostics(treeA, net);
     check("A started a challenge", net.started.length === 1, net.started.length);
     check("A's code field rendered", codeInput(treeA).length === 1, codeInput(treeA).length);
@@ -399,9 +408,7 @@ async function main() {
      * after `treeB` mounts reports "1" whenever B's promise chain has not flushed yet, which
      * is a race in the harness and not a behaviour of the dialog. Wait for it, bounded.
      */
-    for (let i = 0; i < 200 && net.started.length < 2; i += 1) {
-      await settle(1);
-    }
+    await waitUntil(() => net.started.length >= 2);
     check("B started its own challenge", net.started.length === 2, net.started.length);
     const bField = await waitForCodeField(treeB);
     check("B's code field rendered", Boolean(bField), String(Boolean(bField)));
@@ -634,6 +641,7 @@ async function main() {
     await settle();
     await settle();
 
+    await waitUntil(() => net.started.length >= 2 && codeInput(tree).length > 0);
     check("B opened with its own challenge", net.started.length === 2, net.started.length);
     check(
       "B's challenge was bound to B's target, not A's",
@@ -750,9 +758,7 @@ async function main() {
      * only the first — a flake that reports "1" and says nothing about the behaviour. The
      * assertion is about what DOES happen, so it waits a bounded time for it.
      */
-    for (let i = 0; i < 40 && net.started.length < 2; i += 1) {
-      await settle(1);
-    }
+    await waitUntil(() => net.started.length >= 2);
     check("the target change started a fresh challenge", net.started.length === 2, net.started.length);
 
     await TR.act(async () => {

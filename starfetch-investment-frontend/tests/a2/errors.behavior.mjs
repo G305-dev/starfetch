@@ -1,6 +1,13 @@
-import { execSync } from "node:child_process";
-execSync("npx --yes esbuild lib/admin-api/a2-errors.ts --format=esm --bundle --loader:.ts=ts --outfile=/tmp/a2e.mjs --log-level=error");
-const { classifyA2Error } = await import("/tmp/a2e.mjs");
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+const require = createRequire(import.meta.url);
+const ROOT = process.env.A2_COMPILED_ROOT;
+if (!ROOT) {
+  console.error("A2_COMPILED_ROOT is not set; run this through tests/a2/run-all.mjs");
+  process.exit(1);
+}
+const { classifyA2Error } = require(join(ROOT, "a2-errors.js"));
 const r=[];const t=(n,c)=>r.push([c?"PASS":"FAIL",n]);
 
 // The exact defect: a stale version must be a REFETCH, carrying currentVersion.
