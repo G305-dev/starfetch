@@ -1,8 +1,13 @@
-import { readFileSync } from "node:fs";
-// Compile the validator standalone so this is a real execution, not a grep.
-import { execSync } from "node:child_process";
-execSync("npx --yes esbuild lib/admin-api/a2-validate.ts --format=esm --bundle --loader:.ts=ts --outfile=/tmp/a2v.mjs --log-level=error");
-const v = await import("/tmp/a2v.mjs");
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+const require = createRequire(import.meta.url);
+const ROOT = process.env.A2_COMPILED_ROOT;
+if (!ROOT) {
+  console.error("A2_COMPILED_ROOT is not set; run this through tests/a2/run-all.mjs");
+  process.exit(1);
+}
+const v = require(join(ROOT, "a2-validate.js"));
 
 const ok = { governance:'ENABLED', emergencyRecovery:'ENABLED', permissions:[],
   actions:{ STAFF_INVITE:{request:true,decide:true} }, independentRecoveryAuthorization:{allowed:true,reason:null} };

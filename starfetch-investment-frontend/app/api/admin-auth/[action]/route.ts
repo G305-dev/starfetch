@@ -6,7 +6,7 @@ import type { AdminOperationId } from "@/lib/admin-api/operations";
 export const dynamic = "force-dynamic";
 
 /**
- * ADMIN AUTH BFF â€” the only route that talks to the staff authentication backend.
+ * ADMIN AUTH BFF — the only route that talks to the staff authentication backend.
  *
  * This file is now a CLOSED MAP from a browser-facing action name to one of the
  * backend's 22 A1 operations, plus the generic request pipeline in
@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
  *  - **One session-establishing operation.** `mfa-verify` is the only action whose
  *    operation may set a session cookie, and that is enforced in the operation
  *    TABLE (`establishesSession`), not by a condition here. `login` cannot, and
- *    neither can `mfa-recovery` â€” a valid recovery code restricts the account
+ *    neither can `mfa-recovery` — a valid recovery code restricts the account
  *    instead of signing it in (D-20/H-07).
  *
  *  - **Credential requirement per action.** Enforced by the operation table: the
@@ -90,7 +90,7 @@ const isAction = (value: string): value is ActionName => Object.prototype.hasOwn
  *
  * Derived from the operation table at module load rather than written by hand, so
  * a method can never disagree with the table. If the table said `POST` and this
- * file said `GET`, the pipeline's own method check would answer 405 â€” but the
+ * file said `GET`, the pipeline's own method check would answer 405 — but the
  * derived set means the disagreement cannot arise at all.
  */
 const GET_OPERATIONS: ReadonlySet<AdminOperationId> = new Set(["session", "sessions", "mfaStatus", "mfaFactors", "recoveryCodesRemaining"]);

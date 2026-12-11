@@ -64,6 +64,13 @@ import {
   type A2OperationId,
   type A2PathParam,
 } from "./operations-a2";
+import {
+  a3OperationPath,
+  getA3Operation,
+  isA3OperationId,
+  type A3OperationId,
+  type A3PathParam,
+} from "./operations-a3";
 
 /** Upstream base — the origin and prefix the backend serves the admin API under. */
 export const ADMIN_API_PREFIX = "/api/v1/admin";
@@ -148,13 +155,21 @@ export function readReleaseGates(env: NodeJS.ProcessEnv = process.env): { ok: tr
 
 export type AdminCallInput = {
   /**
-   * Either an A1 operation id or an A2 governance operation id. The two tables
-   * are separate and both are allow-lists; the union is resolved by
-   * `resolveOperation` below, which is the ONLY place the two namespaces meet.
+   * An A1, A2 or A3 operation id. THE THREE TABLES ARE SEPARATE AND ALL THREE ARE
+   * ALLOW-LISTS; the union is resolved by `resolveOperation` below, which is the
+   * ONLY place the namespaces meet.
+   *
+   * A3 is a third table rather than more A2 rows because its path parameters and
+   * query vocabularies differ, and because `A2_OPERATION_COUNT` is pinned at 30
+   * precisely so that a phase cannot quietly grow it. `resolveOperation` gained a
+   * branch, not a fallback.
    */
-  operation: AdminOperationId | A2OperationId;
-  /** Path parameters. `factorId` (A1); `staffId`/`roleId`/`approvalId` (A2). */
-  params?: { factorId?: string } & Partial<Record<A2PathParam, string>>;
+  operation: AdminOperationId | A2OperationId | A3OperationId;
+  /**
+   * Path parameters. `factorId` (A1); `staffId`/`roleKey`/`approvalId` (A2);
+   * `investorId`/`accountId`/`bankDetailsId`/`quarantineId`/`portfolioId` (A3).
+   */
+  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>>;
   /** Raw query string WITHOUT the leading `?`. Left raw so the signer sees exactly what is sent. */
   rawQuery?: string;
   body?: string;
@@ -207,7 +222,7 @@ export type AdminCallResult =
  * assumed here — so `credential` is taken from the resolved table row.
  */
 export type ResolvedOperation = {
-  table: "A1" | "A2";
+  table: "A1" | "A2" | "A3";
   id: string;
   method: "GET" | "POST";
   path: string;
@@ -218,8 +233,8 @@ export type ResolvedOperation = {
 };
 
 export function resolveOperation(
-  id: AdminOperationId | A2OperationId,
-  params?: { factorId?: string } & Partial<Record<A2PathParam, string>>,
+  id: AdminOperationId | A2OperationId | A3OperationId,
+  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>>,
 ): { ok: true; op: ResolvedOperation } | { ok: false; status: number; problem: string } {
   if (isA2OperationId(id)) {
     const op = getA2Operation(id);
@@ -229,6 +244,35 @@ export function resolveOperation(
       ok: true,
       op: {
         table: "A2",
+        id: op.id,
+        method: op.method,
+        path,
+        credential: "session",
+        csrf: op.csrf,
+        stepUp: op.stepUp,
+        activity: op.activity,
+      },
+    };
+  }
+
+  /**
+   * ── PHASE A3 ─────────────────────────────────────────────────────────────
+   * Checked BEFORE the A1 fallback, and it MUST be: the fallback calls
+   * `getOperation(id as AdminOperationId)`, which THROWS for an id that is not an
+   * A1 operation. An A3 id reaching that line would be an unhandled exception in
+   * the gateway rather than a 400, so the order here is load-bearing.
+   *
+   * Every A3 operation is a `session` operation — the table has no credential
+   * column because there is nothing to vary, and the contract test asserts it.
+   */
+  if (isA3OperationId(id)) {
+    const op = getA3Operation(id);
+    const path = a3OperationPath(op, params ?? {});
+    if (!path) return { ok: false, status: 400, problem: "invalid-operation-parameter" };
+    return {
+      ok: true,
+      op: {
+        table: "A3",
         id: op.id,
         method: op.method,
         path,

@@ -35,6 +35,7 @@
  */
 
 import { classifyA2Error, type A2ErrorView } from "./a2-errors";
+import type { GovernanceTargetType } from "./step-up-registry";
 
 /** The gateway base. One prefix, so a path can never escape to an investor API. */
 const GATEWAY = "/api/admin-gateway";
@@ -80,9 +81,16 @@ export function serializeBody(fields: Record<string, unknown>): string {
   return JSON.stringify(fields);
 }
 
+/**
+ * The step-up binding.
+ *
+ * `targetType` is the registry union (A1+A2+A3). This type is what removed the
+ * `as never` at the A3 call site: the coercion existed only because the type was
+ * narrower than the contract.
+ */
 export type StepUpBinding = {
   operation: string;
-  targetType: "staff_account" | "staff_role" | "staff_directory" | "admin_approval_request";
+  targetType: GovernanceTargetType;
   targetId: string;
   targetVersion: number;
 };

@@ -103,7 +103,14 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         icon: "users",
         permission: PERMISSIONS.investors,
         status: "live",
-        description: "Manage registered investor accounts and invitations.",
+        /**
+         * A3 REWROTE THIS LINE. It said "Manage registered investor accounts and
+         * invitations", which describes the prepared A2 surface rather than what the
+         * section now does: the live investor registry, the per-account lifecycle and
+         * bank-details review, and the account-quarantine queue. Invitations are NOT
+         * part of the A3 contract and are no longer claimable here.
+         */
+        description: "Investor registry, account lifecycle, bank details and the quarantine queue.",
         briefSection: 2,
       },
       {
@@ -159,7 +166,15 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         icon: "portfolios",
         permission: PERMISSIONS.portfolios,
         status: "live",
-        description: "Investment-solution totals from the valuation service.",
+        /**
+         * A3 REWROTE THIS LINE TOO. "Investment-solution totals from the valuation
+         * service" described a section that grouped portfolios by investment solution
+         * (`/portfolios/by-solution`, removed with this phase) and implied live
+         * valuation. The section is now READ-ONLY holdings and transactions at book
+         * value as recorded; there is no valuation service behind it and no total
+         * across currencies.
+         */
+        description: "Read-only holdings and transactions at book value as recorded.",
         briefSection: 6,
       },
       {

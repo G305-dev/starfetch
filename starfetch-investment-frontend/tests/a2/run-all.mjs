@@ -46,9 +46,12 @@ const SUITES = [
   "mutation-settlement.behavior.mjs",
   "reservation-lifecycle.behavior.mjs",
   "capability-gating.behavior.mjs",
+  "a3-intent-ledger.behavior.mjs",
+  "a3-race.behavior.mjs",
+  "a3-session-groups.behavior.mjs",
 ];
 
-const MODULES = ["a2-validate.ts", "a2-errors.ts", "a2-idempotency.ts", "a2-race.ts", "a2-intent-adapter.ts", "a2-mutation-results.ts", "a2-enums.ts", "a2-uncertainty.ts"];
+const MODULES = ["a2-validate.ts", "a2-errors.ts", "a2-idempotency.ts", "a2-race.ts", "a2-intent-adapter.ts", "a2-mutation-results.ts", "a2-enums.ts", "a2-uncertainty.ts", "a3-intent-ledger.ts", "a3-race.ts", "session-groups.ts", "step-up-registry.ts"];
 
 const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
 if (!existsSync(tsc)) {

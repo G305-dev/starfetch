@@ -37,6 +37,9 @@ import { secondary, input, Card, Th, Td, StatusPill } from "@/components/admin/p
 import { A2ErrorNotice, A2Section, CapabilityUnavailable, SkeletonRows, SuccessNotice } from "./A2UI";
 import { send, A2ApiError } from "@/lib/admin-api/a2-client";
 import { classifyA2Error, type A2ErrorView } from "@/lib/admin-api/a2-errors";
+import { describeActor } from "@/lib/admin-api/actor";
+import { useViewerPermissions } from "@/components/admin/live/ViewerPermissions";
+import { resolveStaffNames } from "@/lib/admin-api/a3-actor-directory";
 import type { SecuritySummary } from "@/lib/admin-api/a2-contracts";
 import { SECURITY_CATEGORIES, SECURITY_OUTCOMES, type SecurityCategory } from "@/lib/admin-api/a2-enums";
 import { validateSecuritySummary } from "@/lib/admin-api/a2-validate";
@@ -103,6 +106,28 @@ export function AuditSecurityLive() {
   const [events, setEvents] = useState<EventPage | null>(null);
   const [eventState, setEventState] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
   const [eventError, setEventError] = useState<A2ErrorView | null>(null);
+
+  /*
+   * ── THE AUTHORIZED STAFF DIRECTORY (Round 5, item 4) ──────────────────────
+   *
+   * `actorStaffId` is a UUID. David's rule says to resolve it through the authorized
+   * staff directory WHEN THE VIEWER MAY, and otherwise show "Staff (identity
+   * unavailable)". Round 4 never performed the lookup, so every staff actor rendered
+   * as unavailable even for a viewer entitled to see names.
+   *
+   * ── THE PERMISSION IS CHECKED FIRST (Round 6, item 4) ─────────────────────
+   *
+   * `viewerPermissions` is the session's own list, handed down by `ProtectedPage`. The
+   * resolver refuses to ask when it does not contain `staff.read`, so a viewer without the
+   * permission generates ZERO directory requests — not one that is refused.
+   *
+   * `directoryDenied` remains as the BACKSTOP for a session whose permission list is stale
+   * (the permission was revoked after the page was rendered). In that one case the backend
+   * answers 403 and the resolver reports it; the sticky flag stops a retry per render.
+   */
+  const viewerPermissions = useViewerPermissions();
+  const [staffNames, setStaffNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [directoryDenied, setDirectoryDenied] = useState(false);
 
   const refresh = useCallback(() => setRevision((n) => n + 1), []);
 
@@ -172,6 +197,47 @@ export function AuditSecurityLive() {
   const rows = events?.items ?? events?.events ?? [];
   const total = events?.total ?? rows.length;
   const pageSize = events?.pageSize ?? 25;
+
+  /*
+   * Resolve the staff actors on THIS page, once per set of ids.
+   *
+   * The dependency is the joined id list rather than the row array: a refetch that
+   * returns the same actors must not trigger a second directory call, and the array
+   * identity changes on every render. Only STAFF rows with a UUID are requested —
+   * asking for ids we cannot render would waste the lookup and, worse, would fetch
+   * staff records for rows whose kind we have not established.
+   */
+  const staffActorIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const row of rows as Array<Record<string, unknown>>) {
+      const kind = typeof row.actorKind === "string" ? row.actorKind.trim().toUpperCase() : "";
+      const id = typeof row.actorStaffId === "string" ? row.actorStaffId.trim() : "";
+      if (kind === "STAFF" && id) ids.push(id);
+    }
+    return Array.from(new Set(ids)).sort();
+  }, [rows]);
+  const staffActorKey = staffActorIds.join(",");
+
+  useEffect(() => {
+    if (directoryDenied || staffActorIds.length === 0) return;
+    let cancelled = false;
+    resolveStaffNames(staffActorIds, { viewerPermissions })
+      .then((resolution) => {
+        if (cancelled) return;
+        setStaffNames(resolution.names);
+        if (!resolution.authorized) setDirectoryDenied(true);
+      })
+      .catch(() => {
+        /*
+         * The resolver already converts failures into an empty result; this catch exists
+         * so a thrown error can never escape an effect. No name is the correct outcome:
+         * the label degrades to "Staff (identity unavailable)", which is true.
+         */
+      });
+    return () => { cancelled = true; };
+    // `staffActorKey` is the identity of the set; `staffActorIds` is derived from it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staffActorKey, directoryDenied, viewerPermissions]);
 
   return (
     <div className="space-y-5">
@@ -316,6 +382,20 @@ export function AuditSecurityLive() {
                 No security events match the filters.
               </p>
             ) : (
+              /*
+               * A SEVEN-COLUMN TABLE ON A 360px SCREEN.
+               *
+               * It scrolls horizontally, which is correct — squeezing seven columns
+               * into a phone would be unreadable. But a scroll container with no
+               * affordance looks like a truncated table, and the column a reviewer
+               * most needs is the last one: WHO acted. On small screens the reader
+               * had no way to know the actor was off to the right, so the hint is
+               * shown only where the overflow actually bites.
+               */
+              <>
+              <p className="mb-1 text-[10px] text-star-muted sm:hidden">
+                Scroll the table sideways to see the actor and action columns.
+              </p>
               <div className="overflow-x-auto rounded-lg border border-star-200">
                 <table className="w-full min-w-[48rem] border-collapse">
                   <thead>
@@ -335,13 +415,14 @@ export function AuditSecurityLive() {
                           <span className="font-bold">{row.category ? CATEGORY_LABEL[row.category as SecurityCategory] ?? row.category : "—"}</span>
                         </Td>
                         <Td>{row.outcome ? <StatusPill tone={outcomeTone(row.outcome)}>{row.outcome}</StatusPill> : "—"}</Td>
-                        <Td>{row.staffDisplayName ?? (row.staffId ? row.staffId.slice(0, 8) + "…" : "System")}</Td>
+                        <Td><ActorCell row={row} staffNames={staffNames} /></Td>
                         <Td>{row.action ?? row.detail ?? "—"}</Td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              </>
             )}
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-star-200 pt-3 text-xs text-star-muted">
@@ -355,5 +436,83 @@ export function AuditSecurityLive() {
         )}
       </A2Section>
     </div>
+  );
+}
+
+/**
+ * ── A2 PRODUCTION FIX 5: THE ACTOR COLUMN ─────────────────────────────────
+ *
+ * THE DEFECT: this cell was `row.staffDisplayName ?? (row.staffId ? id : "System")`.
+ * Every event the backend recorded without a staff identity — an anonymous failed
+ * sign-in, a system job, a CLI operation — was therefore labelled **"System"**. That
+ * is an IDENTITY ASSERTION the frontend has no basis for: the contract carries
+ * `staffId` and `staffDisplayName` and says nothing that justifies collapsing
+ * "no staff member is attached" into "the system did it".
+ *
+ * THE GAP IS CLOSED. `actorKind` (STAFF | SYSTEM | CLI | BFF) and `actorStaffId` are
+ * in the backend audit row, so this cell no longer has to infer anything. The mapping
+ * lives in `lib/admin-api/actor.ts` — one tested function — rather than being spread
+ * across pages, because "who did this" is the question every A3 decision is audited
+ * against and it must answer identically everywhere.
+ *
+ * The rules it enforces, which this cell must not re-implement:
+ *
+ *   STAFF with an authorized resolvable identity  → that identity
+ *   STAFF without one                             → "Staff (identity unavailable)"
+ *   SYSTEM → "System"   CLI → "Operator / CLI"   BFF → "Gateway (BFF)"
+ *   unknown or missing actorKind                  → "Unknown actor"
+ *
+ * Nothing is guessed. `targetId` is never used — it names the object acted upon, not
+ * the person. A MISSING actorKind is no longer inferred to be STAFF merely because a
+ * staff id is present: that inference (added in Round 3, removed in Round 4) turned an
+ * unattributable row into a person. And `staffDisplayName` is no longer read at all,
+ * because David has confirmed it is not supplied on security events.
+ */
+function ActorCell({ row, staffNames }: { row: EventRow; staffNames: ReadonlyMap<string, string> }) {
+  /*
+   * THE AUTHORIZED LOOKUP, OR NOTHING.
+   *
+   * `staffNames` is populated only by `resolveStaffNames`, which reads the staff
+   * directory through the closed A2 route map and returns no entry at all when the
+   * viewer lacks `staff.read` or the row does not resolve. Either way this is `null`
+   * and the label becomes "Staff (identity unavailable)" — never a guess.
+   */
+  const rawId = (row as { actorStaffId?: unknown }).actorStaffId;
+  const resolvedStaffName =
+    typeof rawId === "string" ? staffNames.get(rawId.trim().toLowerCase()) ?? null : null;
+
+  const descriptor = describeActor({
+    actorKind: (row as { actorKind?: unknown }).actorKind,
+    /*
+     * `actorStaffId` ONLY — deliberately NOT falling back to `staffId`.
+     *
+     * The brief forbids substituting an unrelated staff id for `actorStaffId`, and a
+     * `staffId` on an audit row can name the SUBJECT of the event (the staff member whose
+     * account was changed) rather than the actor. Falling back to it would label a
+     * deactivation as having been performed by the person who was deactivated. A row
+     * without `actorStaffId` simply shows "Staff (identity unavailable)" when its kind is
+     * STAFF, which is the truthful reading.
+     */
+    actorStaffId: (row as { actorStaffId?: unknown }).actorStaffId,
+    /*
+     * `staffDisplayName` IS NO LONGER READ.
+     *
+     * David has confirmed it is not currently supplied on security events, so using it
+     * was unfounded. Worse, Round 3 promoted a KINDLESS row to STAFF on the strength of
+     * it — an inference the brief forbids. A staff name may only come from an authorized
+     * directory resolution, supplied below, and that resolution is never performed here.
+     */
+    resolvedStaffName,
+  });
+
+  return (
+    <span title={descriptor.reference ?? descriptor.label}>
+      <span className={descriptor.identityUnavailable || descriptor.kind === "UNKNOWN" ? "text-star-muted" : "font-bold text-star-900"}>
+        {descriptor.label}
+      </span>{" "}
+      {descriptor.reference && (
+        <span className="font-mono text-[10px] text-star-muted">{descriptor.reference}</span>
+      )}
+    </span>
   );
 }

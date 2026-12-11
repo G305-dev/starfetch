@@ -54,6 +54,7 @@ import { send, A2ApiError } from "@/lib/admin-api/a2-client";
 import { classifyA2Error, blockedIntentView, type A2ErrorView } from "@/lib/admin-api/a2-errors";
 import { checkRequestAccepted } from "@/lib/admin-api/a2-mutation-results";
 import { validateRoleHistory } from "@/lib/admin-api/a2-validate";
+import { alreadyAnnounced, deriveStaffLifecycle, markAnnounced, type StaffLifecycle } from "@/lib/admin-api/a2-recovery";
 import { serializeA2Body } from "@/lib/admin-api/a2-body-shared";
 import { createRaceGuard, type RaceGuard } from "@/lib/admin-api/a2-race";
 import type {
@@ -81,8 +82,12 @@ import {
   validateSessionRow,
   validateStaffListRow,
   validateStaffRecord,
+  partitionSessions,
 } from "@/lib/admin-api/a2-validate";
 import { IDENTITY_VERIFICATION_METHODS, STAFF_STATUSES, type ApprovalAction, type IdentityVerificationMethod } from "@/lib/admin-api/a2-enums";
+
+/** The sessions page cap. Stated in the UI, because a truncated list read as complete is a false claim. */
+const SESSION_PAGE_SIZE = 10;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1118,11 +1123,7 @@ export function StaffPermissionsLive() {
                             </Td>
                             <Td><StaffStatusPill status={row.status} /></Td>
                             <Td>
-                              <div className="flex flex-wrap gap-1">
-                                {(row.roles ?? []).map((r) => (
-                                  <StatusPill key={String(r)} tone="neutral">{String(r).replace(/_/g, " ")}</StatusPill>
-                                ))}
-                              </div>
+                              <RolePills roles={row.roles} />
                             </Td>
                             <Td>
                               {/* THE LIST SPELLING. A restricted account is never
@@ -1317,7 +1318,8 @@ function StaffRecordPanel({
   const [sessionState, setSessionState] = useState<"loading" | "ready" | "denied" | "error">("loading");
   const [sessionError, setSessionError] = useState<A2ErrorView | null>(null);
   const [sessionPage, setSessionPage] = useState(1);
-  const SESSION_PAGE_SIZE = 10;
+  // SESSION_PAGE_SIZE is module-level: the session panel's cap note is rendered
+  // by SessionGroups, which lives outside this component.
 
   const loadPermissions = useCallback((staffId: string) => {
     const ticket = guard.current.claim("staffEffectivePermissions", staffId);
@@ -1408,7 +1410,18 @@ function StaffRecordPanel({
   if (!record) return null;
 
   const restricted = record.recovery.restricted;
+  /**
+   * `authorized` stays for the independent-authorization gate below; the BANNER no
+   * longer branches on it, because "authorized" is only one of seven stages and
+   * deciding what to say from a single boolean was the defect.
+   */
   const authorized = restricted && record.recovery.status === "APPROVED";
+  /*
+   * `LifecyclePanel` owns the announce-once bookkeeping (in an effect, not during
+   * render), keyed on the AUTHORIZATION id so a later, different recovery announces
+   * again while a refetch of the same one does not.
+   */
+  const lifecycle = deriveStaffLifecycle(record);
   const independent = record.availableActions?.STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION;
   // TWO conditions, both from the backend: the deployment says the caller MAY
   // authorize independently, and the target's own action state says it is AVAILABLE
@@ -1427,32 +1440,21 @@ function StaffRecordPanel({
    * version of this line did, and what the evidence run caught on screen. A row
    * whose role object has no `roleKey` is dropped rather than rendered as a blank.
    */
-  const roleKeys: string[] = (record.roles ?? [])
-    .map((role) =>
-      typeof role === "string" ? role : typeof role.roleKey === "string" ? role.roleKey : "",
-    )
-    .filter((key) => key.length > 0);
+  const roleKeys: string[] = normalizeRoles(record.roles);
 
   return (
     <div className="space-y-5">
-      {/* ── Recovery banner ─────────────────────────────────────────────── */}
-      {restricted && (
-        <div className={`rounded-xl border p-4 ${authorized ? "border-star-200 bg-star-50" : "border-red-200 bg-red-50"}`}>
-          <div className="flex items-start gap-2">
-            <ShieldAlert size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${authorized ? "text-star-700" : "text-red-700"}`} />
-            <div>
-              <p className={`text-sm font-extrabold ${authorized ? "text-star-900" : "text-red-900"}`}>
-                {authorized ? "Recovery authorized – waiting for new password and authenticator" : "Recovery review required – sign-in blocked"}
-              </p>
-              <p className="mt-1 text-xs leading-5 text-star-muted">
-                {authorized
-                  ? "Credentials are issued by the operator. The restriction clears once the new password and authenticator are in place."
-                  : "This account cannot sign in until a recovery is completed. One eligible Super Admin may authorize it independently, or another staff member may approve a recovery request."}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── Lifecycle ───────────────────────────────────────────────────
+        Replaces the two-branch "recovery review required / recovery authorized"
+        banner that A2 shipped. That pair collapsed INVITED, ENROLMENT, SUSPENDED and
+        OFFBOARDED into an ACTIVE-looking record, and re-announced an authorized
+        recovery on every refetch. `deriveStaffLifecycle` writes the whole chain from
+        authoritative fields, and `announceAuthorization` is true only the first time
+        this tab sees that authorization id. No credential is ever rendered here. */}
+      <LifecyclePanel
+        lifecycle={lifecycle}
+        authorizationId={record.recovery.restricted && record.recovery.status === "APPROVED" ? record.recovery.recoveryAuthorizationId : null}
+      />
 
       <Card>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -1644,8 +1646,8 @@ function StaffRecordPanel({
 
         {/* ── Live sessions: paginated, with every state ── */}
         <A2Section
-          title="Live sessions"
-          description="No tokens are ever returned by the API."
+          title="Sessions"
+          description="Live and ended sessions are shown separately, as the backend records them. No tokens are ever returned by the API."
           actions={
             sessionState === "ready" && sessions && (sessions.total ?? 0) > SESSION_PAGE_SIZE ? (
               <div className="flex items-center gap-2 text-[11px] text-star-muted">
@@ -1682,22 +1684,7 @@ function StaffRecordPanel({
           {sessionState === "error" && sessionError && (
             <A2ErrorNotice view={sessionError} onRefetch={() => record && loadSessions(record.id, sessionPage)} />
           )}
-          {sessionState === "ready" && sessions && (
-            <ul className="space-y-1.5">
-              {sessions.items.map((s, i) => (
-                <li key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#f6f9f4] px-3 py-2 text-[11px]">
-                  <span className="font-bold text-star-900">{s.current ? "This session" : "Session"}</span>
-                  <span className="text-star-muted">
-                    {s.userAgentFamily ?? "Unknown device"} · {s.ipClass ?? "unknown network"} ·{" "}
-                    {s.createdAt ? new Date(s.createdAt).toLocaleString("en-NG") : "unknown start"}
-                  </span>
-                </li>
-              ))}
-              {sessions.items.length === 0 && (
-                <li className="text-xs text-star-muted">No live sessions.</li>
-              )}
-            </ul>
-          )}
+          {sessionState === "ready" && sessions && <SessionGroups sessions={sessions} />}
         </A2Section>
 
         {/* ── Staff activity history (GET /staff/{id}/history) ── */}
@@ -1718,16 +1705,10 @@ function StaffRecordPanel({
  * than shown as garbage.
  */
 function roleLabel(roles: unknown[]): string {
-  return roles
-    .map((role) => {
-      if (typeof role === "string") return role;
-      if (role && typeof role === "object") {
-        const key = (role as { roleKey?: unknown }).roleKey;
-        if (typeof key === "string") return key;
-      }
-      return "";
-    })
-    .filter((key) => key.length > 0)
+  // Routed through the SAME normaliser as the directory and the record panel, so
+  // the three cannot drift apart again — which is exactly how the list came to
+  // print `[object Object]` while the detail was already correct.
+  return normalizeRoles(roles)
     .map((key) => key.replace(/_/g, " "))
     .join(", ");
 }
@@ -3455,5 +3436,295 @@ function StaffHistory({ staffId, guard }: { staffId: string; guard: RaceGuard })
         </ul>
       )}
     </A2Section>
+  );
+}
+
+/**
+ * ── A2 PRODUCTION FIX 1: ROLE LABELS ──────────────────────────────────────
+ *
+ * THE DEFECT: the directory rendered `String(r)` for each role. The staff LIST types
+ * `roles` as bare strings, but the backend returns ROLE OBJECTS there (and always
+ * has on the detail), so `String({roleKey:'SUPER_ADMIN',…})` printed the literal
+ * text **[object Object]** in a production screenshot.
+ *
+ * THE FIX IS ONE NORMALISER, NOT FOUR
+ * -----------------------------------
+ * The record panel already had a partial fix (`roleKeys`) and the effective-
+ * permissions panel had another (`roleLabel`), which is how the list came to be
+ * missed. All three now go through `normalizeRoles`, which accepts every shape the
+ * contract can legitimately produce and DROPS anything else rather than rendering
+ * garbage:
+ *
+ *   'SUPER_ADMIN'                        → the key
+ *   { roleKey: 'SUPER_ADMIN', … }        → the key
+ *   { key: 'SUPER_ADMIN' }               → the key  (tolerated: not in the schema,
+ *                                          but a rename to `key` must not silently
+ *                                          blank the column)
+ *   { role: 'SUPER_ADMIN' }              → the key  (same)
+ *   anything else                        → dropped
+ *
+ * A role is never INFERRED from a permission name: the contract's role keys are a
+ * closed set and a permission list is not role evidence. `SUPER ADMIN` is the
+ * display form — the raw key stays in the `title` so a support conversation can
+ * quote it.
+ */
+function normalizeRoles(roles: unknown): string[] {
+  if (!Array.isArray(roles)) return [];
+  const out: string[] = [];
+  for (const role of roles) {
+    let key: unknown = null;
+    if (typeof role === "string") key = role;
+    else if (role && typeof role === "object" && !Array.isArray(role)) {
+      const candidate = role as Record<string, unknown>;
+      key = candidate.roleKey ?? candidate.key ?? candidate.role ?? null;
+    }
+    if (typeof key !== "string") continue;
+    const trimmed = key.trim();
+    if (!trimmed || trimmed.length > 64) continue;
+    if (!out.includes(trimmed)) out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Role pills for the directory.
+ *
+ * An EMPTY list is rendered as "No roles" rather than nothing at all: an empty cell
+ * reads as a rendering failure, and a staff member genuinely holding no roles is a
+ * fact the reviewer must be able to see. An unrecognised-but-well-formed key is
+ * still shown (de-underscored), because hiding a role the backend granted would be
+ * worse than showing one this build does not have a pretty name for.
+ */
+function RolePills({ roles }: { roles: unknown }) {
+  const keys = normalizeRoles(roles);
+  if (keys.length === 0) return <span className="text-[11px] text-star-muted">No roles</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {keys.map((key) => (
+        <span key={key} title={key}>
+          <StatusPill tone="neutral">{key.replace(/_/g, " ")}</StatusPill>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * ── A2 PRODUCTION FIX 2: THE SESSION PANEL ────────────────────────────────
+ *
+ * THE DEFECT: every row the endpoint returned was rendered under "Live sessions",
+ * including rows with `endedAt` and `endReason`. A staff member whose live count was
+ * 0 still appeared to have sessions, and a reviewer reading the panel could not tell
+ * a current session from one revoked last month.
+ *
+ * THE FIX: three deliberately separate groups, each with its own heading, its own
+ * empty state and its own cap, driven by `partitionSessions` (which never guesses —
+ * see `sessionLiveness` in `a2-validate.ts`):
+ *
+ *   Active now   — positive evidence of liveness only. Empty state: "No live
+ *                  sessions."  This is the group the old heading claimed.
+ *   Ended        — `endedAt`/`endReason` present, with the reason and the time.
+ *   Not marked   — neither evidence nor end marker: shown under a heading that says
+ *                  the record does not state liveness, rather than being promoted
+ *                  into "Active".
+ *
+ * The page total (`sessions.total`) is shown as the ENDPOINT's count, not as a live
+ * count, because the backend paginates both kinds together. The per-page cap is
+ * stated so an operator does not read a truncated list as a complete one.
+ */
+function SessionGroups({ sessions }: { sessions: SessionPage }) {
+  const groups = partitionSessions(sessions.items as unknown as Array<Record<string, unknown>>);
+  const active = groups.active as unknown as SessionRow[];
+  const ended = groups.ended as unknown as SessionRow[];
+  const unknown = groups.unknown as unknown as SessionRow[];
+
+  return (
+    <div className="space-y-4">
+      <SessionGroup
+        title="Active now"
+        empty="No live sessions. Every session on this account has ended."
+        rows={active}
+        renderLive
+      />
+      {ended.length > 0 && (
+        <SessionGroup
+          title="Ended sessions"
+          empty=""
+          rows={ended}
+        />
+      )}
+      {unknown.length > 0 && (
+        <SessionGroup
+          title="Sessions with no recorded state"
+          empty=""
+          rows={unknown}
+          note="The backend returned these rows without an end marker or an expiry, so this page cannot say whether they are live. They are NOT counted as active."
+        />
+      )}
+      <p className="text-[10px] text-star-muted">
+        This page shows at most {SESSION_PAGE_SIZE} rows of the endpoint's {sessions.total} recorded sessions, live and
+        ended together. Use the pager above to see the rest.
+      </p>
+    </div>
+  );
+}
+
+type SessionRow = {
+  current?: boolean;
+  createdAt?: string;
+  endedAt?: string | null;
+  endReason?: string | null;
+  expiresAt?: string | null;
+  lastSeenAt?: string | null;
+  ipClass?: string;
+  userAgentFamily?: string;
+  [k: string]: unknown;
+};
+
+function SessionGroup({
+  title,
+  empty,
+  rows,
+  renderLive = false,
+  note,
+}: {
+  title: string;
+  empty: string;
+  rows: SessionRow[];
+  renderLive?: boolean;
+  note?: string;
+}) {
+  if (rows.length === 0 && !empty) return null;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-star-muted">{title}</h3>
+        <span className="text-[10px] text-star-muted">{rows.length}</span>
+      </div>
+      {note && <p className="mb-1.5 text-[11px] leading-4 text-star-muted">{note}</p>}
+      {rows.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-star-200 px-3 py-2 text-[11px] text-star-muted">{empty}</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {rows.map((session, index) => (
+            <li
+              key={`${session.createdAt ?? "t"}-${index}`}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#f6f9f4] px-3 py-2 text-[11px]"
+            >
+              <span className="font-bold text-star-900">
+                {session.current ? "This session" : renderLive ? "Session" : "Session"}
+              </span>
+              <span className="text-star-muted">
+                {session.userAgentFamily ?? "Unknown device"} · {session.ipClass ?? "unknown network"} ·{" "}
+                {session.createdAt ? new Date(session.createdAt).toLocaleString("en-NG") : "unknown start"}
+                {/* An ENDED row states WHEN and WHY. A live row states neither,
+                    because the backend did not. */}
+                {session.endedAt && <> · ended {new Date(session.endedAt).toLocaleString("en-NG")}</>}
+                {session.endReason && <> · {session.endReason.replace(/_/g, " ").toLowerCase()}</>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle panel (A2 defect 7)
+// ---------------------------------------------------------------------------
+
+/**
+ * THE CREDENTIAL LIFECYCLE, STATED ONCE AND TRUTHFULLY.
+ *
+ * Renders the derived stage, the INVITED → ENROLMENT → ACTIVE chain with each step's
+ * state, who acts next, and — only the first time this tab sees that authorization id
+ * — a one-off confirmation that the recovery was authorized.
+ *
+ * It renders NO credential. On the RECOVERY_AUTHORIZED stage the panel says the
+ * operator issues the ticket; it does not offer a link, a PIN, a password or a
+ * copyable token, because the backend does not return one and inventing the affordance
+ * would imply it could.
+ */
+function LifecyclePanel({ lifecycle, authorizationId }: { lifecycle: StaffLifecycle; authorizationId: string | null }) {
+  const [announced, setAnnounced] = useState(false);
+
+  /*
+   * ANNOUNCE ONCE, IN AN EFFECT — NOT DURING RENDER.
+   *
+   * `deriveStaffLifecycle` decides from backend fields alone that an authorized
+   * recovery exists. Whether THIS TAB has already shown the confirmation is separate
+   * state: the module-level announcement set records it after paint, keyed on the
+   * authorization id, so a refetch of the same record — which happens on every reload,
+   * every step-up and every settled mutation — cannot repeat the banner. A DIFFERENT
+   * recovery id announces again, which is correct: it is a new decision.
+   *
+   * Writing to a module-level set during render would also be a React violation, and
+   * would double-fire under StrictMode.
+   */
+  useEffect(() => {
+    if (!lifecycle.announceAuthorization || !authorizationId) {
+      setAnnounced(false);
+      return;
+    }
+    if (!alreadyAnnounced(authorizationId)) {
+      markAnnounced(authorizationId);
+      setAnnounced(true);
+    }
+  }, [lifecycle.announceAuthorization, authorizationId]);
+
+  const toneClasses: Record<StaffLifecycle["tone"], string> = {
+    positive: "border-star-200 bg-star-50",
+    info: "border-sky-200 bg-sky-50",
+    caution: "border-amber-200 bg-amber-50",
+    danger: "border-red-200 bg-red-50",
+    neutral: "border-star-200 bg-white",
+  };
+  const stepTone: Record<string, string> = {
+    done: "bg-star-700 text-white",
+    current: "bg-amber-500 text-white",
+    pending: "bg-star-100 text-star-muted",
+    blocked: "bg-red-200 text-red-900",
+  };
+
+  return (
+    <div className={`rounded-xl border p-4 ${toneClasses[lifecycle.tone]}`}>
+      <div className="flex items-start gap-2">
+        <ShieldAlert
+          size={16}
+          aria-hidden="true"
+          className={`mt-0.5 shrink-0 ${lifecycle.tone === "danger" ? "text-red-700" : lifecycle.tone === "caution" ? "text-amber-700" : "text-star-700"}`}
+        />
+        <div className="min-w-0">
+          <p className="text-sm font-extrabold text-star-900">{lifecycle.label}</p>
+          <p className="mt-1 text-xs leading-5 text-star-900">{lifecycle.headline}</p>
+          <p className="mt-1 text-xs leading-5 text-star-muted">{lifecycle.detail}</p>
+
+          {/* The chain: INVITED → ENROLMENT → ACTIVE, each with its true state. */}
+          <ol className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Account lifecycle">
+            {lifecycle.steps.map((step, index) => (
+              <li key={step.key} className="flex items-center gap-1.5">
+                <span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide ${stepTone[step.state]}`}>
+                  {step.label}
+                  <span className="sr-only"> — {step.state}</span>
+                </span>
+                {index < lifecycle.steps.length - 1 && <span aria-hidden="true" className="text-star-muted">→</span>}
+              </li>
+            ))}
+          </ol>
+
+          <p className="mt-2 text-[11px] leading-4 text-star-muted">
+            <strong className="text-star-900">Next step:</strong> {lifecycle.nextStep}
+          </p>
+
+          {announced && (
+            <p role="status" className="mt-2 rounded-lg border border-star-300 bg-white p-2 text-[11px] font-bold leading-4 text-star-900">
+              This recovery is now authorized. Nothing was issued to the browser — the operator issues the credential
+              ticket, and the account returns to ACTIVE once the new password and authenticator are in place.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

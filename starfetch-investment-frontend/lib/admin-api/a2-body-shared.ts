@@ -22,6 +22,7 @@
 
 import type { A2OperationId } from "./operations-a2";
 import { A2_ROLE_KEYS, isA2RoleKey } from "./operations-a2";
+import { validateStepUpBinding } from "./step-up-registry";
 import { IDENTITY_VERIFICATION_METHODS, type IdentityVerificationMethod } from "./a2-enums";
 
 /**
@@ -144,40 +145,28 @@ export function serializeA2Body(operation: A2OperationId, fields: Record<string,
 export function validateFields(operation: A2OperationId, body: Record<string, unknown>): string | null {
   switch (operation) {
     case "governanceStepUp": {
-      if (typeof body.operation !== "string" || body.operation.length < 8 || body.operation.length > 80) {
-        return "operation must be 8–80 characters";
-      }
-      // THE CONTRACT'S OWN NAMES, spelled out.
-      //
-      // The first version of this check was `^governance\.[a-z][a-z0-9.]*$`, which
-      // reads as reasonable and rejects EVERY legitimate value: the contract's maker
-      // operations are `governance.request.<ACTION>` where ACTION is SCREAMING_SNAKE
-      // (`governance.request.STAFF_SUSPEND`). A lowercase-only pattern therefore made
-      // every maker action fail at step-up, and the failure surfaced as
-      // STEP_UP_START_FAILED rather than as a validation error — a validator written
-      // from the shape of the string instead of from the contract it validates.
-      //
-      // The set is closed rather than pattern-matched, because the contract closes it:
-      // three fixed A2-IR names plus `governance.request.` prefixed by a known ACTION
-      // from the approval-action catalogue.
-      if (!/^governance\.request\.[A-Z][A-Z0-9_]*$/.test(body.operation) &&
-          body.operation !== "governance.recovery.authorize" &&
-          body.operation !== "governance.approve" &&
-          body.operation !== "governance.reject") {
-        return "operation must be a governance operation name";
-      }
-      const targetTypes = ["staff_account", "staff_role", "staff_directory", "admin_approval_request"];
-      if (typeof body.targetType !== "string" || !targetTypes.includes(body.targetType)) return "targetType is not recognised";
-      if (typeof body.targetId !== "string" || body.targetId.length < 1 || body.targetId.length > 80) {
-        return "targetId must be 1–80 characters";
-      }
-      if (typeof body.targetVersion !== "number" || !Number.isInteger(body.targetVersion) || body.targetVersion < 0) {
-        return "targetVersion must be a whole number of 0 or more";
-      }
-      if (typeof body.payloadHash !== "string" || !/^[0-9a-f]{64}$/.test(body.payloadHash)) {
-        return "payloadHash must be a SHA-256 hex digest";
-      }
-      return null;
+      /*
+       * THE WHOLE STEP-UP VALIDATION NOW LIVES IN `step-up-registry.ts`.
+       *
+       * Round 1 kept the operation and target-type vocabularies HERE, closed to A2.
+       * That is why every one of the eight A3 protected operations was rejected
+       * before it reached the backend: `investor_user`, `investment_account`,
+       * `account_quarantine` and `bank_account_record` were not in the list, and
+       * `accounts.bank-details.verify` matched no branch at all.
+       *
+       * The vocabularies are now one closed registry shared by A1, A2 and A3, and
+       * this case is a thin adapter over it. Two properties are preserved exactly:
+       *
+       *   - the operation set stays CLOSED (a name that is not a registry row is
+       *     refused, with the name in the message);
+       *   - the operation/target-type PAIRING is checked, which is strictly stronger
+       *     than the old "both halves are individually valid" test.
+       *
+       * The return convention here is still `string | null` (message, or null for
+       * valid) because that is what every A2 caller and the A2 gate expect.
+       */
+      const verdict = validateStepUpBinding(body);
+      return verdict.ok ? null : verdict.message;
     }
 
     case "staffInvite": {

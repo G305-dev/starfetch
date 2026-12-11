@@ -83,6 +83,14 @@ import {
   type SessionHistoryEntry,
 } from "@/lib/admin-api/auth-client";
 import {
+  classifySession,
+  groupSessions,
+  multipleCurrentWarning,
+  sessionPanelHeading,
+  sessionSummary,
+  type ClassifiedSession,
+} from "@/lib/admin-api/session-groups";
+import {
   buildStepUpRequest,
   canRevokeFactor,
   classifyStepUpOutcome,
@@ -110,23 +118,17 @@ function when(iso: string | null): string {
   }).format(new Date(ms));
 }
 
-/** How a session ended, in the vocabulary the backend actually returns. */
-function endReasonLabel(entry: SessionHistoryEntry): { text: string; tone: "positive" | "neutral" | "caution" } {
-  if (!entry.endedAt) return { text: "Active", tone: "positive" };
-  switch (entry.endReason) {
-    case "LOGOUT":
-      return { text: "Signed out", tone: "neutral" };
-    case "IDLE_TIMEOUT":
-      return { text: "Expired — inactive", tone: "caution" };
-    case "ABSOLUTE_TIMEOUT":
-      return { text: "Expired — maximum lifetime", tone: "caution" };
-    case "REVOKED":
-      return { text: "Revoked", tone: "caution" };
-    case "RECOVERY_RESTRICTED":
-      return { text: "Ended by a recovery-code restriction", tone: "caution" };
-    default:
-      return { text: "Ended", tone: "neutral" };
-  }
+/**
+ * How a session is presented — DELEGATED to `session-groups.ts`.
+ *
+ * THE DEFECT THIS REPLACES: this function began `if (!entry.endedAt) return
+ * { text: "Active" ... }`, i.e. it inferred liveness from the ABSENCE of an end
+ * timestamp. A session revoked without an end time, or ended for a reason not in this
+ * switch, rendered as "Active". The classification now requires positive evidence of
+ * liveness and returns UNKNOWN for combinations the contract does not define.
+ */
+function endReasonLabel(entry: SessionHistoryEntry): ClassifiedSession {
+  return classifySession(entry);
 }
 
 /**
@@ -674,16 +676,33 @@ function SessionHistoryPanel({
   reload: () => void;
 }) {
   const entries = sessions.status === "ready" ? sessions.value.sessions : [];
+  /*
+   * GROUPED, NOT LISTED AS RETURNED (§8.2).
+   *
+   * The endpoint is session HISTORY. The card is headed accordingly and states how
+   * many sessions are live, rather than presenting every historical row under a
+   * heading that claims they are all active.
+   */
+  const grouped = groupSessions(entries);
+  const heading = sessionPanelHeading();
+  const contradiction = multipleCurrentWarning(grouped);
 
   return (
     <Card>
-      <SectionHeading
-        title="Active sessions"
-        description="Where your staff account is signed in. A session ends on sign-out, inactivity or its maximum lifetime."
-      />
+      <SectionHeading title={heading.title} description={heading.description} />
       {sessions.status === "loading" && <State status="loading" />}
       {sessions.status === "error" && <State status="error" message={sessions.message} onRetry={reload} />}
       {sessions.status === "ready" && entries.length === 0 && <State status="empty" message="No sessions are recorded for this account." />}
+      {sessions.status === "ready" && entries.length > 0 && (
+        <>
+          <p className="mt-3 text-[11px] font-bold text-star-900">{sessionSummary(grouped)}</p>
+          {contradiction && (
+            <p role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] leading-4 text-amber-900">
+              {contradiction}
+            </p>
+          )}
+        </>
+      )}
       {sessions.status === "ready" && entries.length > 0 && (
         <div className="mt-3 overflow-x-auto rounded-lg border border-[#e7ece7]">
           <table className="w-full border-collapse">
@@ -703,13 +722,15 @@ function SessionHistoryPanel({
                   <tr key={`${entry.createdAt}-${entry.endedAt ?? "active"}`}>
                     <td className="px-4 py-3 text-xs font-bold text-star-900">
                       {when(entry.createdAt)}
-                      {entry.current && <span className="ml-2"><StatusPill tone="positive">Current</StatusPill></span>}
+                      {reason.group === "CURRENT" && <span className="ml-2"><StatusPill tone="positive">This session</StatusPill></span>}
                     </td>
                     <Td>{deviceLabel(entry)}</Td>
                     <Td>{entry.ipClass}</Td>
                     <Td>{when(entry.endedAt)}</Td>
                     <td className="px-4 py-3 text-xs">
-                      <StatusPill tone={reason.tone}>{reason.text}</StatusPill>
+                      <span title={reason.explanation}>
+                        <StatusPill tone={reason.tone}>{reason.label}</StatusPill>
+                      </span>
                     </td>
                   </tr>
                 );

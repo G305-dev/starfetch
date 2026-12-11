@@ -7,6 +7,52 @@ export const secondary='inline-flex min-h-10 items-center justify-center rounded
 export const input='w-full min-h-10 rounded-lg border border-[#d9e3d8] bg-white px-3 py-2 text-sm text-star-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-star-700';
 export const card='rounded-xl border border-[#e7ece7] bg-white p-4 shadow-[0_3px_12px_rgba(23,51,30,0.035)] sm:p-5';
 export function Card({children,className=''}:{children:ReactNode;className?:string}){return <section className={card+' '+className}>{children}</section>}
+/**
+ * A METRIC THIS PHASE DOES NOT PROVIDE — a distinct state from a load failure.
+ *
+ * WHY THIS EXISTS (A2 production defect 6)
+ * ---------------------------------------
+ * The dashboard asks for `/dashboard/summary`, `/dashboard/aum-series`,
+ * `/dashboard/allocation` and `/dashboard/recent-registrations`. Phase A3 supplies
+ * none of them: the A3 contract is Investor & Accounts plus read-only Portfolios, and
+ * the dashboard/AUM/investment-valuation endpoints belong to a later phase. When the
+ * gateway answered those calls with `503 FEATURE_UNAVAILABLE` or
+ * `404 OPERATION_NOT_FOUND`/`CONTRACT_NOT_APPROVED`, `Load` fell through to the
+ * generic branch and printed "Unable to load records" — which reads as "the system is
+ * broken and records exist but failed", the opposite of the truth. The honest
+ * statement is that this phase does not serve the metric yet.
+ *
+ * The distinction is made on the ERROR, not on the endpoint name, so a real outage or
+ * a real permission refusal still presents as a failure:
+ *
+ *   - `503` `FEATURE_UNAVAILABLE` / `CONTRACT_NOT_APPROVED` → not provided yet
+ *   - `404` `OPERATION_NOT_FOUND` / `ROUTE_NOT_FOUND`       → not provided yet
+ *   - anything else (401/403/409/429/500/network)           → unchanged failure path
+ *
+ * An error carrying NO code at all is deliberately treated as a failure, because an
+ * unclassified error must not be excused as "expected".
+ */
+export function notProvidedByPhase(error?:AdminApiError|null):boolean{
+ if(!error)return false;
+ if(error.status===503)return error.code==='FEATURE_UNAVAILABLE'||error.code==='CONTRACT_NOT_APPROVED';
+ if(error.status===404)return error.code==='OPERATION_NOT_FOUND'||error.code==='ROUTE_NOT_FOUND'||error.code==='HTTP_404';
+ return false;
+}
+
+/**
+ * The panel used where a metric is simply not part of this phase.
+ *
+ * It says three things and no more: what the section will show, that this phase does
+ * not supply it, and that nothing is wrong. It renders NO number, dashed placeholder
+ * or zero — a zero would be a fabricated measurement.
+ */
+export function PhaseUnavailable({what,detail}:{what:string;detail?:string}){
+ return <div role="status" className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-star-200 bg-[#f8faf7] p-6 text-center">
+  <p className="text-sm font-semibold text-star-900">{what}</p>
+  <p className="max-w-xl text-xs text-star-muted">{detail??'Not provided by this phase of the admin integration. No figures are shown rather than a placeholder that could be mistaken for a real value.'}</p>
+ </div>;
+}
+
 export function State({status,message,onRetry}:{status:'loading'|'empty'|'error'|'forbidden'|'unavailable';message?:string;onRetry?:()=>void}){return <div role={status==='error'?'alert':'status'} className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-lg p-6 text-center text-star-muted"><AlertCircle size={22} aria-hidden="true"/><p className="text-sm font-semibold text-star-900">{status==='loading'?'Loading authorized information…':status==='empty'?'No records match your filters':status==='forbidden'?'You are not authorized to view this information':status==='unavailable'?'Service unavailable':'Unable to load records'}</p>{message&&<p className="max-w-xl text-xs">{message}</p>}{onRetry&&status!=='loading'&&<button className={secondary} onClick={onRetry}>Retry</button>}</div>}
 export function Th({children,className=''}:{children:ReactNode;className?:string}){return <th scope="col" className={'whitespace-nowrap bg-[#f4f8f3] px-4 py-3 text-left text-[11px] font-extrabold text-[#526157] '+className}>{children}</th>}
 export function Td({children,className=''}:{children:ReactNode;className?:string}){return <td className={'px-4 py-3 text-xs text-[#263b2c] '+className}>{children}</td>}
@@ -25,7 +71,16 @@ export function useRemote<T>(path:string,query:Record<string,string|number|undef
  return()=>controller.abort();},[path,key,active,requestKey]);
  return {...(state.key===requestKey?state:{key:requestKey,status:'loading' as const}),retry:()=>retry(n=>n+1)};
 }
-export function Load({status,error,retry}:{status:'loading'|'error'|'success';error?:AdminApiError;retry:()=>void}){if(status==='success')return null;return <State status={status==='loading'?'loading':error?.status===403?'forbidden':error?.status===503?'unavailable':'error'} message={error?.message} onRetry={status==='error'?retry:undefined}/>}
+export function Load({status,error,retry,notProvided}:{status:'loading'|'error'|'success';error?:AdminApiError;retry:()=>void;notProvided?:string}){
+ if(status==='success')return null;
+ /*
+  * A phase-gap is checked BEFORE the 503 branch below, otherwise the generic
+  * "Service unavailable" copy would still be shown for a metric that is simply not
+  * part of this phase. `notProvided` names the metric when the caller knows it.
+  */
+ if(status==='error'&&notProvidedByPhase(error))return <PhaseUnavailable what={notProvided??'Not provided by this phase'}/>;
+ return <State status={status==='loading'?'loading':error?.status===403?'forbidden':error?.status===503?'unavailable':'error'} message={error?.message} onRetry={status==='error'?retry:undefined}/>;
+}
 export function Submit({saving,children}:{saving:boolean;children:ReactNode}){return <button type="submit" disabled={saving} className={button}>{saving&&<LoaderCircle size={15} className="animate-spin"/>}{children}</button>}
 export function useNotice(){const [message,setMessage]=useState<string|null>(null);return {message,setMessage,view:message?<p role="status" className="mb-4 rounded-lg border border-star-200 bg-star-50 p-3 text-xs text-star-900">{message}</p>:null};}
 export function usePaged<T>(path:string,query:Record<string,string|number|undefined>,revision=0){
