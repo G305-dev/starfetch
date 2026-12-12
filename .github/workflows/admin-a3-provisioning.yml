@@ -1,0 +1,127 @@
+name: A3 account provisioning (production)
+on:
+  schedule:
+    - cron: '3,18,33,48 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Preview rolls back; reconcile writes pending accounts only'
+        required: true
+        type: choice
+        options:
+          - preview
+          - reconcile
+        default: preview
+
+permissions:
+  contents: read
+concurrency:
+  group: admin-a3-provisioning-production
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.A3_PROVISIONING_SCHEDULE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: admin-a3-provisioning-production
+    defaults:
+      run:
+        working-directory: starfetch-investment-backend
+    steps:
+      # Standing change reference SF-A3-20261211. Pin the reviewed backend; upgrading requires review.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ab5a55acba87e8fb1e21164ed062b4767b3a58e7
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Build pinned CLI without live credentials
+        env:
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused?schema=public
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run build
+      - name: Verify role and run the reconciliation
+        env:
+          DATABASE_URL: ${{ secrets.A3_PROVISIONER_DATABASE_URL }}
+          ADMIN_AUTHZ_EVIDENCE_KEY_ID: authz-v1
+          ADMIN_AUTHZ_EVIDENCE_KEY: ${{ secrets.ADMIN_AUTHZ_EVIDENCE_KEY }}
+          RUN_MODE: ${{ github.event_name == 'schedule' && 'reconcile' || inputs.mode }}
+          ADMIN_API_ENABLED: approved-v1
+          ADMIN_API_RELEASE_APPROVED: 'true'
+          ADMIN_RATE_LIMIT_REDIS_REST_URL: https://admin-rl.invalid
+          ADMIN_STAFF_EMAIL_POLICY: any-domain-invitation-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          : "${DATABASE_URL:?Configure the restricted A3 provisioner secret}"
+          : "${ADMIN_AUTHZ_EVIDENCE_KEY:?Configure the existing evidence key}"
+          case "$RUN_MODE" in preview|reconcile) ;; *) exit 2 ;; esac
+          # Never print raw CLI output or DB errors in a public repository.
+          node --input-type=commonjs - >"$work/role" 2>"$work/role.err" <<'JS' || { echo 'Provisioner identity or permission check failed'; exit 2; }
+          const {PrismaClient} = require('@prisma/client');
+          const {createHash} = require('node:crypto');
+          async function main() {
+            const u = new URL(process.env.DATABASE_URL);
+            if (u.protocol !== 'postgresql:' || u.username !== 'starfetch_account_provisioner' ||
+                u.pathname !== '/neondb' || createHash('sha256').update(u.hostname).digest('hex') !== 'a0cabf61d787a87bbf9eb5d517940046dd8cf5d74c5856ff644b00076a1cdeab' ||
+                !['','5432'].includes(u.port) || u.searchParams.get('sslmode') !== 'require' ||
+                u.searchParams.get('sslaccept') !== 'strict' || u.searchParams.get('schema') !== 'public') throw Error('unexpected URL');
+            const p = new PrismaClient();
+            try {
+              const rows = await p.$queryRaw`SELECT current_database() = 'neondb' AND current_user = 'starfetch_account_provisioner'
+                AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolsuper AND NOT rolbypassrls
+                AND NOT rolreplication AND NOT rolinherit AND rolcanlogin
+                AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid)
+                AND NOT has_schema_privilege(current_user,'admin_authz','USAGE')
+                AND NOT has_table_privilege(current_user,'investment_accounts','UPDATE,DELETE')
+                AND NOT has_table_privilege(current_user,'bank_account_records','INSERT,UPDATE,DELETE')
+                AS ok FROM pg_roles WHERE rolname=current_user`;
+              if (rows.length !== 1 || rows[0].ok !== true) throw Error('unexpected role');
+            } finally { await p.$disconnect(); }
+          }
+          main().catch(() => { process.exitCode = 1; });
+          JS
+          key() { node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))'; }
+          # Inert per-run values needed by the CLI config parser. Never give the job real BFF/MFA keys.
+          export ADMIN_BFF_HMAC_KEYS_JSON="{\"job-bff\":\"$(key)\"}"
+          export ADMIN_MFA_ENCRYPTION_KEYS_JSON="{\"current\":\"job-mfa\",\"keys\":{\"job-mfa\":\"$(key)\"}}"
+          export ADMIN_RECOVERY_CODE_HMAC_SECRET="$(key)"
+          export ADMIN_CSRF_HMAC_SECRET="$(key)"
+          export ADMIN_RATE_LIMIT_HMAC_SECRET="$(key)"
+          export ADMIN_RATE_LIMIT_REDIS_REST_TOKEN="$(key)"
+          ref="REC-SF-A3-20261211-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          before=0
+          node dist/admin-cli/main.js investment-accounts-backfill-verify >"$work/before" 2>"$work/before.err" || before=$?
+          [[ "$before" == 0 || "$before" == 3 ]] || { echo 'Unable to inspect provisioning backlog'; exit 2; }
+          jq -e '(.quarantine | type) == "array" and (.runs | type) == "array"' "$work/before" >/dev/null 2>&1 || exit 2
+          flags=(--operator 'A3 provisioning job (platform)' --approval-ref "$ref")
+          if [[ "$RUN_MODE" == preview ]]; then flags+=(--dry-run); else flags+=(--i-am-the-authorized-operator); fi
+          rc=0
+          node dist/admin-cli/main.js investment-accounts-reconcile "${flags[@]}" >"$work/run" 2>"$work/run.err" || rc=$?
+          if [[ "$rc" != 0 ]]; then echo "Reconciliation did not confirm completion (exit $rc). Inspect production before a manual retry."; exit "$rc"; fi
+          grep -Eq '^ +verification: OK$' "$work/run" || { echo 'Verification missing from reconciliation result'; exit 1; }
+          if [[ "$RUN_MODE" == preview ]]; then
+            grep -Fq 'DRY RUN (rolled back, nothing written) mode=RECONCILIATION' "$work/run" || exit 1
+            node dist/admin-cli/main.js investment-accounts-backfill-verify >"$work/after" 2>"$work/after.err" || rc=$?
+            [[ "$rc" == 0 || "$rc" == 3 ]] || exit 1
+            cmp -s "$work/before" "$work/after" || { echo 'State changed during preview; inspect before committing'; exit 1; }
+            echo 'PASS: Reconciliation preview rolled back and persistent verification state unchanged.'
+          else
+            grep -Fq 'Reconciliation committed mode=RECONCILIATION' "$work/run" || { echo 'Commit not confirmed; inspect before retry'; exit 1; }
+            node dist/admin-cli/main.js investment-accounts-backfill-verify >"$work/after" 2>"$work/after.err" || rc=$?
+            if [[ "$rc" != 0 ]]; then echo "Reconciliation committed; subsequent verification failed (exit $rc). Inspect backlog or inconsistency."; exit "$rc"; fi
+            jq -e '.ok == true and (.failures | length) == 0' "$work/after" >/dev/null 2>&1 || exit 3
+            if ! jq -en --slurpfile b "$work/before" --slurpfile a "$work/after" '
+              def openq: [.quarantine[] | select(.status == "OPEN") | .count] | add // 0;
+              ($a[0] | openq) <= ($b[0] | openq)' >/dev/null 2>&1; then
+              echo 'Reconciliation committed; open quarantine increased, Operations review required.'; exit 3
+            fi
+            echo 'PASS: Reconciliation committed and verified. No increase in open quarantine.'
+          fi
