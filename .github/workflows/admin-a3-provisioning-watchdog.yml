@@ -1,0 +1,66 @@
+name: A3 provisioning watchdog (production)
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: admin-a3-provisioning-watchdog-production
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    if: github.ref == 'refs/heads/main' && vars.A3_PROVISIONING_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Existing independent read-only auditor environment, not the provisioner credential.
+    environment: admin-authz-monitor-production
+    defaults:
+      run:
+        working-directory: starfetch-investment-backend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ab5a55acba87e8fb1e21164ed062b4767b3a58e7
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Prepare client without live credentials
+        env:
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused?schema=public
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npx --no-install prisma generate
+      - name: Verify independent audit chain and provisioning heartbeat
+        env:
+          DATABASE_URL: ${{ secrets.ADMIN_AUDITOR_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${DATABASE_URL:?Existing auditor secret required}"
+          # Suppress all private database output; the repository is public.
+          if ! node --input-type=commonjs - >/dev/null 2>&1 <<'JS'
+          const {PrismaClient} = require('@prisma/client');
+          const p = new PrismaClient();
+          async function main() {
+            try {
+              const [role] = await p.$queryRaw`SELECT current_database() = 'neondb' AND current_user = 'starfetch_admin_auditor' AS ok`;
+              if (!role?.ok) throw Error('unexpected identity');
+              const [audit] = await p.$queryRaw`SELECT public.admin_audit_chain_first_break() IS NULL AS intact,
+                (SELECT count(*) = 0 FROM admin_authz.reconcile()) AS clean,
+                EXISTS (SELECT 1 FROM admin_audit_events WHERE action='INVESTMENT_ACCOUNT_RECONCILIATION_COMPLETED'
+                  AND "occurredAt" >= now() - interval '2 hours' AND outcome='SUCCESS') AS fresh`;
+              if (!audit?.intact || !audit?.clean || !audit?.fresh) throw Error('watchdog failed');
+            } finally { await p.$disconnect(); }
+          }
+          main().catch(() => { process.exitCode = 1; });
+          JS
+          then
+            echo 'FAIL: Audit chain, authorization reconciliation, watchdog freshness, or auditor connection check failed. Investigate privately.'
+            exit 1
+          fi
+          echo 'PASS: Independent audit/evidence checks and reconciliation heartbeat.'
