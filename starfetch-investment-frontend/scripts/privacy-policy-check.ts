@@ -19,7 +19,7 @@ function plainSource(value: string) {
 const content = plainSource(page);
 const requiredPolicyText = [
   'Effective 12 August 2026. This policy explains how Starfetch Investment Limited ("Starfetch", "we") collects and uses personal data, in line with the Nigeria Data Protection Act 2023 (NDPA) and the Nigeria Data Protection Regulation 2019 (NDPR).',
-  "Starfetch Investment Limited · RC 7402697 · Incorporated in Nigeria under CAMA 2020. Our registered office is The Bloc (2nd Floor), 70 Kusenla Road, Off Lekki–Epe Expressway, Ikate-Elegushi, Lekki, Lagos, Nigeria. For any privacy matter, contact info@starfetchinvestltd.com.ng (marked \"Data Protection\").",
+  "Starfetch Investment Limited · RC 7402697 · Incorporated in Nigeria under CAMA 2020. Our registered office is 5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria. For any privacy matter, contact info@starfetchinvestltd.com.ng (marked \"Data Protection\").",
   "Newsletter and free tools: your first name and email address, collected only with your explicit consent, to send you our newsletter and, where you request it, your tool results. We also record the consent text version, date/time and source so we can evidence your consent. Lawful basis: consent.",
   "Enquiries: your name, email and message, used to respond to you. Lawful basis: consent and legitimate interest in responding to your request.",
   "Clients and prospective clients: when onboarding opens, we will collect identity and verification data (including BVN/NIN) as required by law. Lawful basis: legal obligation (KYC/AML) and contract. A supplementary notice will be provided at onboarding.",

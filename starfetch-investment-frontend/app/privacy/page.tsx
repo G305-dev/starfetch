@@ -65,7 +65,7 @@ export default function PrivacyPolicyPage() {
               <section aria-labelledby="who-we-are">
                 <h2 id="who-we-are" className={sectionHeadingClassName}>1. Who we are</h2>
                 <p className={`mt-4 ${paragraphClassName}`}>
-                  Starfetch Investment Limited · RC 7402697 · Incorporated in Nigeria under CAMA 2020. Our registered office is The Bloc (2nd Floor), 70 Kusenla Road, Off Lekki–Epe Expressway, Ikate-Elegushi, Lekki, Lagos, Nigeria. For any privacy matter, contact <a href="mailto:info@starfetchinvestltd.com.ng" className="text-star-700 underline decoration-star-lime decoration-2 underline-offset-3 transition hover:text-star-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-star-700">info@starfetchinvestltd.com.ng</a> (marked &quot;Data Protection&quot;).
+                  Starfetch Investment Limited · RC 7402697 · Incorporated in Nigeria under CAMA 2020. Our registered office is 5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria. For any privacy matter, contact <a href="mailto:info@starfetchinvestltd.com.ng" className="text-star-700 underline decoration-star-lime decoration-2 underline-offset-3 transition hover:text-star-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-star-700">info@starfetchinvestltd.com.ng</a> (marked &quot;Data Protection&quot;).
                 </p>
               </section>
 

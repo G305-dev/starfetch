@@ -3,7 +3,7 @@ import { Building2, MapPin, ShieldCheck } from "lucide-react";
 const credentials = [
   { icon: ShieldCheck, title: "SEC Nigeria registered", detail: "Fund/Portfolio Manager" },
   { icon: Building2, title: "RC 7402697", detail: "Incorporated in Nigeria" },
-  { icon: MapPin, title: "Lekki, Lagos", detail: "Nigeria" },
+  { icon: MapPin, title: "Ikoyi, Lagos", detail: "Nigeria" },
 ];
 
 export function CompanyCredentials() {

@@ -25,7 +25,7 @@ export function Footer() {
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr] lg:gap-10">
           <div>
             <h2 className="text-sm font-bold text-white">Starfetch Investment Limited</h2>
-            <p className="mt-3 max-w-sm text-[0.7rem] leading-5 text-star-100">The Bloc (2nd Floor), 70 Kusenla Road, Off Lekki–Epe Expressway, Ikate-Elegushi, Lekki, Lagos, Nigeria</p>
+            <p className="mt-3 max-w-sm text-[0.7rem] leading-5 text-star-100">5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria</p>
             <p className="mt-2 text-[0.7rem]"><a href="mailto:info@starfetchinvestltd.com.ng" className="text-star-100 no-underline transition hover:text-star-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-star-lime">info@starfetchinvestltd.com.ng</a></p>
           </div>
           <FooterLinkGroup heading="Explore" links={exploreLinks} />
