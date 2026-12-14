@@ -23,7 +23,7 @@ const requiredPolicyText = [
   "If something we have done falls short, we want to hear about it directly and fix it. A complaint is not a nuisance to us — it is the fastest information we get about where our service is failing. Every complaint is investigated fairly, by someone not responsible for the matter complained about wherever that is possible, and no client is disadvantaged for having complained.",
   'Any expression of dissatisfaction with our services, our people or our handling of your money or your instructions — whether about delays, errors, charges, communication, conduct, or the way a previous complaint was handled. You do not need to use the word "complaint" or any particular form of words.',
   'By email: info@starfetchinvestltd.com.ng, with "Complaint" in the subject line. This is the fastest route and the one we recommend.',
-  "By letter: The Compliance Officer, Starfetch Investment Limited, The Bloc (2nd Floor), 70 Kusenla Road, Off Lekki–Epe Expressway, Ikate-Elegushi, Lekki, Lagos, Nigeria.",
+  "By letter: The Compliance Officer, Starfetch Investment Limited, 5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria.",
   "In person: at the office address above, during business hours (Monday to Friday, 8:30am–5:30pm WAT).",
   'Through this website: using the contact form or the "Leave a message" widget on any page.',
   "So that we can investigate without going back and forth, please include where you can: your name and the account or reference the complaint relates to; what happened and when; who you dealt with; what you would like us to do to put it right; and copies of anything relevant. If you are complaining on behalf of someone else, please tell us your authority to do so.",

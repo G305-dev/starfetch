@@ -5,6 +5,20 @@ import { getSafeReturnPath } from "../lib/auth/safe-return-path";
 const root = process.cwd();
 const footer = readFileSync(join(root, "components/Footer.tsx"), "utf8");
 
+// The published company address must stay consistent across the shared contact
+// footer and both policies. Investor-provided personal/company addresses are
+// deliberately outside this regression check.
+const officeAddress = "5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria";
+for (const path of ["components/Footer.tsx", "app/privacy/page.tsx", "app/complaints/page.tsx"]) {
+  const source = readFileSync(join(root, path), "utf8");
+  if (!source.includes(officeAddress)) throw new Error(`Starfetch office address is missing or inconsistent in ${path}`);
+  if (/Kusenla|Ikate-Elegushi|The Bloc \(2nd Floor\)/i.test(source)) throw new Error(`Old Starfetch office address remains in ${path}`);
+}
+const credentials = readFileSync(join(root, "components/CompanyCredentials.tsx"), "utf8");
+if (!credentials.includes('title: "Ikoyi, Lagos", detail: "Nigeria"') || credentials.includes('title: "Lekki, Lagos"')) {
+  throw new Error("Homepage company location must be Ikoyi, Lagos, Nigeria");
+}
+
 const expectedInternalLinks = ["/about", "/services", "/tools", "/#contact", "/privacy", "/complaints"];
 for (const href of expectedInternalLinks) {
   if (!footer.includes(`href: "${href}"`)) throw new Error(`Footer is missing expected internal destination ${href}`);

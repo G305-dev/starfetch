@@ -81,7 +81,7 @@ export default function ComplaintsPolicyPage() {
                 <h2 id="how-to-make-a-complaint" className={sectionHeadingClassName}>3. How to make a complaint</h2>
                 <div className="mt-4 grid gap-5">
                   <p className={paragraphClassName}><strong className="font-bold text-star-900">By email:</strong> <a href="mailto:info@starfetchinvestltd.com.ng?subject=Complaint" className="text-star-700 underline decoration-star-lime decoration-2 underline-offset-3 transition hover:text-star-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-star-700">info@starfetchinvestltd.com.ng</a>, with &quot;Complaint&quot; in the subject line. This is the fastest route and the one we recommend.</p>
-                  <p className={paragraphClassName}><strong className="font-bold text-star-900">By letter:</strong> The Compliance Officer, Starfetch Investment Limited, The Bloc (2nd Floor), 70 Kusenla Road, Off Lekki–Epe Expressway, Ikate-Elegushi, Lekki, Lagos, Nigeria.</p>
+                  <p className={paragraphClassName}><strong className="font-bold text-star-900">By letter:</strong> The Compliance Officer, Starfetch Investment Limited, 5th Floor, Ikoyi Plaza, Off Awolowo Road, Ikoyi, Lagos, Nigeria.</p>
                   <p className={paragraphClassName}><strong className="font-bold text-star-900">In person:</strong> at the office address above, during business hours (Monday to Friday, 8:30am–5:30pm WAT).</p>
                   <p className={paragraphClassName}><strong className="font-bold text-star-900">Through this website:</strong> using the contact form or the &quot;Leave a message&quot; widget on any page.</p>
                 </div>
