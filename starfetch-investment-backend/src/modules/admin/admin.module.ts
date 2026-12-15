@@ -28,9 +28,14 @@ import { AdminInvestorAccountsController, InvestorAccountsFeatureGuard } from '.
 import { A3_BANK_SOURCE, KmsBankSourceReader } from './investor-accounts/bank-source.reader';
 import { InvestorAccountApprovals } from './investor-accounts/investor-accounts.handler';
 import { InvestorAccountsService } from './investor-accounts/investor-accounts.service';
+import { AdminFinanceController, AdminProductsInvestmentsController, FinancialLedgerFeatureGuard, ProductsInvestmentsFeatureGuard } from './a4a5/admin-a4a5.controllers';
+import { A4A5Approvals } from './a4a5/a4a5.handler';
+import { FinanceService } from './a4a5/finance.service';
+import { ProductsInvestmentsService } from './a4a5/products-investments.service';
 
 /**
- * Admin backend foundation (Phase A1), staff governance (Phase A2) and investor & account management (Phase A3).
+ * Admin backend foundation (Phase A1), staff governance (Phase A2), investor & account management (Phase A3) and
+ * products / investments / financial ledger (Phases A4/A5).
  *
  * Self-contained: it registers NO global guard, pipe, filter or interceptor,
  * and nothing here runs for investor routes. With the default flags
@@ -39,7 +44,7 @@ import { InvestorAccountsService } from './investor-accounts/investor-accounts.s
  * byte-identical unknown-route 404 and no database or Redis call is made.
  */
 @Module({
-  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController],
+  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController, AdminProductsInvestmentsController, AdminFinanceController],
   providers: [
     AdminConfigService,
     AuthzEvidenceService,
@@ -90,6 +95,12 @@ import { InvestorAccountsService } from './investor-accounts/investor-accounts.s
     { provide: A3_BANK_SOURCE, useClass: KmsBankSourceReader },
     InvestorAccountApprovals,
     InvestorAccountsService,
+    // Phase A4/A5: products & investments, financial ledger (feature-flagged, both default OFF).
+    ProductsInvestmentsFeatureGuard,
+    FinancialLedgerFeatureGuard,
+    A4A5Approvals,
+    ProductsInvestmentsService,
+    FinanceService,
   ],
 })
 export class AdminModule {}

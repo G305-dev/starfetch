@@ -1,0 +1,107 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 202,
+ "note": "The amount, target version, quoteHash, source version and consent are all bound; any change → QUOTE_CHANGED / stale.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"4\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "INVESTMENT_ROLLOVER",
+   "reason": "Investor asked to roll over part of the principal (synthetic).",
+   "option": "CUSTOM_PARTIAL_PRINCIPAL",
+   "targetTermVersionId": "00000000-0000-4000-8000-000000000214",
+   "quoteHash": "5555555555555555555555555555555555555555555555555555555555555555",
+   "consent": {
+    "method": "SIGNED_INSTRUCTION",
+    "reference": "SYNTH-CONSENT-0001",
+    "termsContentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "consentedAt": "2027-05-20T10:00:00.000Z"
+   },
+   "rolloverPrincipalMinor": "15000000"
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "INVESTMENT_ROLLOVER",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "investment",
+    "id": "00000000-0000-4000-8000-000000000301",
+    "staffId": null,
+    "displayName": null,
+    "version": 4
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "investments.rollover.request",
+   "requiredCheckerPermission": "investments.rollover.approve",
+   "reason": "Investor asked to roll over part of the principal (synthetic).",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "INVESTMENT_ROLLOVER",
+    "investmentReference": "SFV-000000009D",
+    "accountReference": "SFI-0000000035",
+    "productReference": "SFP-0000000069",
+    "productName": "Synthetic 182-day Fixed Note",
+    "termVersion": 1,
+    "currency": "NGN",
+    "whtPolicyCode": "WHT_10PCT_V1",
+    "option": "CUSTOM_PARTIAL_PRINCIPAL",
+    "targetTermVersionId": "00000000-0000-4000-8000-000000000214",
+    "quoteHash": "5555555555555555555555555555555555555555555555555555555555555555",
+    "consent": {
+     "method": "SIGNED_INSTRUCTION",
+     "reference": "SYNTH-CONSENT-0001",
+     "termsContentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "consentedAt": "2027-05-20T10:00:00.000Z"
+    },
+    "sourcePrincipalMinor": "25000000",
+    "grossInterestMinor": "1558219",
+    "taxWithheldMinor": "155821",
+    "rolloverPrincipalMinor": "15000000",
+    "newPrincipalMinor": "15000000",
+    "cashCreditMinor": "11402398",
+    "periodicInterestPaidMinor": "0",
+    "periodicTaxPaidMinor": "0",
+    "requiresIndependentVerification": true,
+    "newMaturityDate": "2027-12-01",
+    "fromStatus": "BOOKED",
+    "toStatus": "ROLLED_OVER"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2027-06-02T08:30:00.000Z",
+   "expiresAt": "2027-06-09T08:30:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "GET /products",
+ "operationId": "listProducts",
+ "status": 503,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "FEATURE_UNAVAILABLE",
+   "message": "This feature is not available.",
+   "context": {
+    "feature": "PRODUCTS_INVESTMENTS"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

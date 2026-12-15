@@ -171,6 +171,13 @@ const ADMIN_ENV_NAMES = [
   'ADMIN_EMERGENCY_RECOVERY_COOLOFF_SECONDS',
   // Phase A3 flag.
   'ADMIN_INVESTOR_ACCOUNTS_ENABLED',
+  // Phase A4/A5 flags, policy mode and reference-digest keyring.
+  'ADMIN_PRODUCTS_INVESTMENTS_ENABLED',
+  'ADMIN_FINANCIAL_LEDGER_ENABLED',
+  'ADMIN_A4A5_POLICY_MODE',
+  'ADMIN_LEDGER_REFERENCE_DIGEST_KEY',
+  'ADMIN_LEDGER_REFERENCE_DIGEST_KEY_ID',
+  'ADMIN_LEDGER_REFERENCE_DIGEST_PREVIOUS_KEYS',
 ];
 
 export interface AdminTestApp extends TestApp {
@@ -371,9 +378,10 @@ export class SignedAdminClient {
     return { headers, payload };
   }
 
-  send(method: 'GET' | 'POST', pathWithQuery: string, o: SendOptions = {}): request.Test {
+  send(method: 'GET' | 'POST' | 'PATCH', pathWithQuery: string, o: SendOptions = {}): request.Test {
     const { headers, payload } = this.headers(method, pathWithQuery, o);
-    let r = method === 'GET' ? request(this.t.server).get(pathWithQuery) : request(this.t.server).post(pathWithQuery);
+    // Phase A4: PATCH (product draft staging) is signed exactly like POST.
+    let r = method === 'GET' ? request(this.t.server).get(pathWithQuery) : method === 'PATCH' ? request(this.t.server).patch(pathWithQuery) : request(this.t.server).post(pathWithQuery);
     for (const [k, v] of Object.entries(headers)) r = r.set(k, v);
     if (payload) r = r.send(payload);
     return r;

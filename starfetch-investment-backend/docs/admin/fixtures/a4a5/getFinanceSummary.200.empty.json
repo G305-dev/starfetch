@@ -1,0 +1,241 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/summary",
+ "operationId": "getFinanceSummary",
+ "status": 200,
+ "note": "No posted journals yet: totalsByCurrency is empty (never fabricated zeros per currency).",
+ "request": null,
+ "response": {
+  "data": {
+   "asOf": "2026-12-02T08:15:00.000Z",
+   "policyMode": "PRODUCTION",
+   "totalsByCurrency": [],
+   "reconciliationCounts": {
+    "unmatched": 0,
+    "candidate": 0,
+    "exceptions": 0,
+    "matched": 0,
+    "resolved": 0
+   },
+   "adjustments": [
+    {
+     "currency": "NGN",
+     "version": 0,
+     "etag": "\"0\"",
+     "availableActions": {
+      "LEDGER_ADJUSTMENT": {
+       "state": "BLOCKED",
+       "requiredPermission": "finance.adjustment.request",
+       "blockers": [
+        "POLICY_NOT_CONFIGURED"
+       ],
+       "checkerPermission": "finance.approve"
+      }
+     },
+     "stepUp": {
+      "LEDGER_ADJUSTMENT": {
+       "operation": "governance.request.LEDGER_ADJUSTMENT",
+       "targetType": "ledger_currency",
+       "targetId": "NGN",
+       "targetVersion": 0
+      }
+     }
+    }
+   ],
+   "pendingPolicies": [
+    {
+     "id": "POL-01",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Chart of accounts and account classification (proposed codes 1010/2010/2020/2990/5010; 2310/4010 proposed in POL-17). DEC-2 #5 agrees the PROCESS (Finance approves the categories and verifies balances before any migration); no account is approved yet."
+    },
+    {
+     "id": "POL-02",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Posting templates for deposit, withdrawal, investment booking, maturity settlement (with tax line), redemption, rollover, reversal."
+    },
+    {
+     "id": "POL-03",
+     "status": "PRINCIPLE_APPROVED",
+     "owner": "Finance + Compliance",
+     "source": "Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)",
+     "title": "Interest calculation: actual days, nearest-kobo rounding, default day basis 365, with selectable 360 and leap-year 366 options (DEC-2 #1). PENDING details: half-up tie-breaking (proposed), component rounding, the cross-year treatment of the 366 option (proposed: calendar-year segment split), accrual start/end convention."
+    },
+    {
+     "id": "POL-04",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15)",
+     "title": "Early redemption allowed (full and partial) under approved terms: penalty = 30% of the accrued interest attributable to the redeemed principal only; never charged on principal; the remaining principal keeps its terms."
+    },
+    {
+     "id": "POL-05",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15); extended by Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)",
+     "title": "Rollover allowed under approved terms with recorded, verifiable investor consent for the exact target term version; never automatic. Options: principal only, principal plus net interest (DEC-1) and a custom part of the principal with the rest paid to investor cash (DEC-2 #2)."
+    },
+    {
+     "id": "POL-06",
+     "status": "PRINCIPLE_APPROVED",
+     "owner": "Finance + Operations",
+     "source": "Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)",
+     "title": "Verified payments and reconciliation; incorrect payments are flagged for review (DEC-2 #4). PENDING details: settlement evidence format, retention, who may attest a payer/payee match."
+    },
+    {
+     "id": "POL-07",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Partial / excess deposit allocation. DEC-2 #4 confirms exception review only: exact amount matching stays; a mismatch blocks settlement and is handled by FAILED + review + a new exact draft."
+    },
+    {
+     "id": "POL-08",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Business date, time zone, cut-off and holiday convention for value dates and maturity due dates (synthetic: UTC calendar date)."
+    },
+    {
+     "id": "POL-09",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "Proposed permission keys products.deactivate.request, transactions.settle.request, maturities.settlement.request and money-flows.verify (0.5.0 independent verifier)."
+    },
+    {
+     "id": "POL-10",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Accounting treatment and funding of investment interest (proposed expense account 5010)."
+    },
+    {
+     "id": "POL-11",
+     "status": "PENDING",
+     "owner": "Finance + Operations",
+     "source": null,
+     "title": "Bank statement source, format and retention (synthetic JSON lines only)."
+    },
+    {
+     "id": "POL-12",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Manual adjustments: allowed accounts (proposed: 1010 and 2990 only) and evidence."
+    },
+    {
+     "id": "POL-13",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "Opening balances and legacy portfolio/transaction rows: none are migrated; legacy rows stay read-only. DEC-2 #5: Finance verifies balances before any migration (process agreed, no balance approved)."
+    },
+    {
+     "id": "POL-14",
+     "status": "PENDING",
+     "owner": "Compliance",
+     "source": null,
+     "title": "JOINT account eligibility. DEC-2 #7 confirms joint activation stays restricted until Compliance confirms bank ownership / signing requirements (A3 joint activation blocked; JOINT_ACCOUNT_NOT_SUPPORTED)."
+    },
+    {
+     "id": "POL-15",
+     "status": "PENDING",
+     "owner": "Operations",
+     "source": null,
+     "title": "Staffing: enough distinct eligible people for every function (initiator, verifier, approver; see POL-27). Not confirmed: no named eligible staff and no sign-off recorded."
+    },
+    {
+     "id": "POL-16",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "Withholding tax: 10% rate as instructed by management; taxable base = gross attributable interest BEFORE any early-redemption penalty (DEC-2 #3, Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)). Applicability / exemptions by investor and product, deduction point, reporting and remittance are NOT confirmed: TAX_POLICY_NOT_CONFIRMED in production."
+    },
+    {
+     "id": "POL-17",
+     "status": "PENDING",
+     "owner": "Finance",
+     "source": null,
+     "title": "Proposed accounts 2310 Withholding tax payable and 4010 Early redemption penalty income, and their use in the redemption / rollover / maturity templates."
+    },
+    {
+     "id": "POL-18",
+     "status": "PENDING",
+     "owner": "Compliance + Operations",
+     "source": null,
+     "title": "Rollover consent evidence standard (accepted methods, retention, who may capture / verify) and which rollover options (principal only / principal plus net interest) each product offers."
+    },
+    {
+     "id": "POL-19",
+     "status": "PRINCIPLE_APPROVED",
+     "owner": "Finance",
+     "source": "Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)",
+     "title": "Periodic interest: monthly and quarterly payment where the approved terms say so (DEC-2 #1). Implemented: schedules, cumulative-rounded period accrual, independently authorized settlement to investor cash. PENDING details: business-day / holiday adjustment of due dates (POL-08), confirmation of the month-end and short-final-period conventions."
+    },
+    {
+     "id": "POL-20",
+     "status": "UNSUPPORTED",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "DPM / NDPM redemption, rollover and returns: valuation-based, never a guaranteed or computed return; not implemented."
+    },
+    {
+     "id": "POL-21",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15)",
+     "title": "Fixed-income products use SIMPLE interest on principal (no compounding), computed by the backend in integer minor units."
+    },
+    {
+     "id": "POL-22",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15)",
+     "title": "Interest is paid at maturity by default; any other payment frequency only under approved terms (see POL-19)."
+    },
+    {
+     "id": "POL-23",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15)",
+     "title": "Rate, tenor, limits, eligible account types, redemption and rollover options are configurable per immutable, maker-checker approved term version."
+    },
+    {
+     "id": "POL-24",
+     "status": "APPROVED",
+     "owner": "Management",
+     "source": "Management commercial decision (user instruction 2026-12-15)",
+     "title": "Independent verification and maker-checker are preserved for every financial action (no self-approval, no Super Admin bypass)."
+    },
+    {
+     "id": "POL-25",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "Early redemption after periodic interest was already paid: whether and how the 30% penalty applies to interest already paid (no silent claw-back, no principal deduction, no double payment). Until decided the combination is BLOCKED in every mode (PAID_INTEREST_PENALTY_POLICY_PENDING)."
+    },
+    {
+     "id": "POL-26",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "source": null,
+     "title": "WHT payable (2310) liability reconciliation and remittance: period, evidence, approval and filing. Design only; no remittance is implemented, nothing is remitted automatically."
+    },
+    {
+     "id": "POL-27",
+     "status": "PRINCIPLE_APPROVED",
+     "owner": "Management + Operations",
+     "source": "Management response DEC-2 (user instruction, STARFETCH_A4_A5_BACKEND_FINAL_POLICY_PROMPT.md, recorded 2026-12-15)",
+     "title": "Three distinct functions for sensitive money movement: initiator (prepares), verifier (independently checks evidence and figures), approver (final authorization) (DEC-2 #6). Enforced in code (service + database) for redemption, rollover, maturity settlement, periodic interest settlement, transaction reversal and ledger adjustment. PENDING: confirmation of the mapping, eligible staff and sign-off."
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

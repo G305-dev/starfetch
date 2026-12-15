@@ -77,6 +77,17 @@ async function q<T = Record<string, unknown>>(db: PrismaClient, sql: string, ...
   return rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v]))) as T[];
 }
 
+/** Highest ledger seq. ledger_entries() returns at most 10 000 rows per call, so page through (the ledger only grows). */
+async function ledgerMaxSeq(db: PrismaClient): Promise<number> {
+  let from = 0;
+  for (;;) {
+    const [r] = await q<{ m: string | null; n: string }>(db, `SELECT max("seq")::bigint AS m, count(*)::bigint AS n FROM "admin_authz"."ledger_entries"($1, 10000)`, from);
+    if (r.m === null) return from;
+    from = Number(r.m);
+    if (Number(r.n) < 10000) return from;
+  }
+}
+
 const REQUIRED = /AUTHZ_EVIDENCE_REQUIRED/;
 const INVALID = /AUTHZ_EVIDENCE_INVALID/;
 const BOUNDARY = /AUTHZ_BOUNDARY/;
@@ -558,13 +569,14 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     const expiresAt = new Date(Date.now() + 1200e3);
     const ev = testSealer.seal('staff_password_resets', 'I', id, { staffAccountId: s.staffId, tokenHash, expiresAt: expiresAt.getTime() });
     const rt2 = new PrismaClient({ datasources: { db: { url: RUNTIME_URL! } } });
+    const seqBefore = await ledgerMaxSeq(aud);
     try {
       const results = await Promise.allSettled([passwordReset(s.staffId, ev, id, tokenHash, expiresAt), rt2.staffPasswordReset.create({ data: { id, staffAccountId: s.staffId, tokenHash, expiresAt, createdAt: new Date(), authzEvidence: ev } })]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       const loser = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
       expect(String(loser.reason?.message)).toMatch(/AUTHZ_EVIDENCE_REPLAYED|Unique constraint|duplicate key/);
       const mac = ev.split('.')[3];
-      const n2 = await q<{ n: string }>(aud, `SELECT count(*)::bigint AS n FROM "admin_authz"."ledger_entries"(0, 10000) WHERE "mac" = $1`, mac);
+      const n2 = await q<{ n: string }>(aud, `SELECT count(*)::bigint AS n FROM "admin_authz"."ledger_entries"($2, 10000) WHERE "mac" = $1`, mac, seqBefore);
       expect(Number(n2[0].n)).toBe(1);
     } finally {
       await rt2.$disconnect();
@@ -588,7 +600,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
 
   it('TB-12 the ledger: genuine logins are recorded with the writing role; the runtime and owner cannot rewrite it; the auditor sees metadata only and every MAC re-verifies', async () => {
     const s = await seedActiveStaff(t, email());
-    const before = await q<{ m: string | null }>(aud, `SELECT max("seq")::bigint AS m FROM "admin_authz"."ledger_entries"(0, 10000)`);
+    const before = [{ m: String(await ledgerMaxSeq(aud)) }];
     // A real login through the API (password → challenge → TOTP → session), served by the runtime role.
     const login = await c.send('POST', '/api/v1/admin/auth/login', { body: { email: s.email, password: s.password } }).expect(200);
     const ck = setCookies(login);
@@ -661,9 +673,12 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     );
     expect(rows.map((r) => r.rel)).toEqual([
       'admin_approval_requests',
-      // Phase A3 extends the boundary to the investor-account tables (ADMIN_A3_AUTHZ_GUARDS.sql).
-      'bank_account_records', 'investment_account_backfill_runs', 'investment_account_quarantine', 'investment_accounts',
-      'investor_deactivations', 'portfolios',
+      // Phase A3 extends the boundary to the investor-account tables (ADMIN_A3_AUTHZ_GUARDS.sql); Phase A4/A5 to the
+      // product, investment and ledger tables (ADMIN_A4A5_AUTHZ_GUARDS.sql).
+      'bank_account_records', 'bank_statements', 'financial_settlements', 'financial_transactions',
+      'investment_account_backfill_runs', 'investment_account_quarantine', 'investment_accounts', 'investment_interest_periods', 'investment_maturities', 'investment_redemptions', 'investment_rollovers', 'investments',
+      'investor_deactivations', 'ledger_currencies', 'ledger_journals', 'ledger_reservations', 'money_flow_verifications', 'portfolios',
+      'product_term_versions', 'products', 'reconciliation_items',
       'staff_accounts', 'staff_auth_challenges', 'staff_mfa_factors', 'staff_password_resets',
       'staff_role_approvals', 'staff_role_assignments', 'staff_sessions', 'staff_step_up_grants',
     ]);

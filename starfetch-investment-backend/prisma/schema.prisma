@@ -2177,3 +2177,474 @@ model BankAccountRecord {
   @@index([investmentAccountId, createdAt])
   @@map("bank_account_records")
 }
+
+// ── Admin Phase A4/A5 (migration 20261214090000_admin_a4a5_products_ledger) ─────────────────────────────────────
+// Plain scalar foreign keys (A3 convention): the database owns the FKs, CHECKs and integrity triggers; positions are
+// written ONLY by database triggers. Money columns are BIGINT minor units (≤ 15 digits), exposed as decimal strings.
+
+/// Phase A4/A5 (CC-17): registry of reference-digest key ids with their key check values (insert-only).
+model LedgerReferenceKey {
+  keyId      String   @id @db.VarChar(64)
+  checkValue String   @db.Char(64)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("ledger_reference_keys")
+}
+
+model LedgerCurrency {
+  code                     String   @id @db.Char(3)
+  adjustmentVersion        Int      @default(0)
+  lastAdjustmentApprovalId String?  @db.Uuid
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  authzEvidence            String?
+
+  @@map("ledger_currencies")
+}
+
+model LedgerAccount {
+  code                 String   @id @db.VarChar(4)
+  name                 String   @db.VarChar(80)
+  class                String   @db.VarChar(12)
+  normalBalance        String   @db.VarChar(6)
+  perInvestmentAccount Boolean
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("ledger_accounts")
+}
+
+model Product {
+  id                     String    @id @db.Uuid
+  productReference       String    @unique @db.VarChar(24)
+  name                   String    @db.VarChar(120)
+  solutionCode           String    @db.VarChar(48)
+  status                 String    @default("DRAFT") @db.VarChar(16)
+  publishedTermVersionId String?   @db.Uuid
+  createdByStaffId       String    @db.Uuid
+  lastChangeApprovalId   String?   @db.Uuid
+  publishedAt            DateTime? @db.Timestamptz(3)
+  deactivatedAt          DateTime? @db.Timestamptz(3)
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence          String?
+
+  @@index([status, createdAt], map: "products_status_createdAt_idx")
+  @@map("products")
+}
+
+model ProductTermVersion {
+  id                    String    @id @db.Uuid
+  productId             String    @db.Uuid
+  version               Int
+  status                String    @default("DRAFT") @db.VarChar(12)
+  currency              String    @db.Char(3)
+  minAmountMinor        BigInt
+  maxAmountMinor        BigInt?
+  tenorDays             Int?
+  annualRateBps         Int?
+  calculationPolicyCode String?   @db.VarChar(48)
+  eligibility           String[]  @db.VarChar(12)
+  effectiveFrom         DateTime? @db.Date
+  termsReference        String?   @db.VarChar(120)
+  interestPaymentFrequency   String    @default("AT_MATURITY") @db.VarChar(12)
+  earlyRedemptionAllowed     Boolean   @default(false)
+  earlyRedemptionPenaltyBps  Int?
+  partialRedemptionAllowed   Boolean   @default(false)
+  minRedemptionMinor         BigInt?
+  minRemainingPrincipalMinor BigInt?
+  rolloverOptions            String[]  @default(dbgenerated("(ARRAY[]::character varying[])::character varying(28)[]")) @db.VarChar(28)
+  withholdingTaxPolicyCode   String?   @db.VarChar(48)
+  contentHash           String    @default(dbgenerated("repeat('0'::text, 64)")) @db.Char(64)
+  approvedAt            DateTime? @db.Timestamptz(3)
+  approvedByStaffId     String?   @db.Uuid
+  approvalRequestId     String?   @db.Uuid
+  createdByStaffId      String    @db.Uuid
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence         String?
+
+  @@unique([productId, version])
+  @@map("product_term_versions")
+}
+
+model Investment {
+  id                   String    @id @db.Uuid
+  investmentReference  String    @unique @db.VarChar(24)
+  investmentAccountId  String    @db.Uuid
+  productId            String    @db.Uuid
+  productTermVersionId String    @db.Uuid
+  requestedAmountMinor BigInt
+  currency             String    @db.Char(3)
+  status               String    @default("DRAFT") @db.VarChar(20)
+  amountInvestedMinor  BigInt?
+  startDate            DateTime? @db.Date
+  maturityDate         DateTime? @db.Date
+  bookedAt             DateTime? @db.Timestamptz(3)
+  maturedAt            DateTime? @db.Timestamptz(3)
+  approvalRequestId    String?   @db.Uuid
+  fundingApprovalId    String?   @db.Uuid
+  bookingApprovalId    String?   @db.Uuid
+  maturityApprovalId   String?   @db.Uuid
+  releaseApprovalId    String?   @db.Uuid
+  releasedAt           DateTime? @db.Timestamptz(3)
+  redeemedPrincipalMinor     BigInt    @default(0)
+  closedApprovalId           String?   @db.Uuid
+  closedAt                   DateTime? @db.Timestamptz(3)
+  rolledOverFromInvestmentId String?   @unique @db.Uuid
+  createdByStaffId     String    @db.Uuid
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence        String?
+
+  @@index([investmentAccountId, createdAt], map: "investments_account_idx")
+  @@index([productId], map: "investments_product_idx")
+  @@index([status, createdAt], map: "investments_status_idx")
+  @@map("investments")
+}
+
+model InvestmentMaturity {
+  id                    String    @id @db.Uuid
+  investmentId          String    @unique @db.Uuid
+  investmentAccountId   String    @db.Uuid
+  currency              String    @db.Char(3)
+  dueDate               DateTime  @db.Date
+  principalMinor        BigInt
+  expectedReturnMinor   BigInt?
+  calculationPolicyCode String?   @db.VarChar(48)
+  status                String    @default("SCHEDULED") @db.VarChar(12)
+  actualReturnMinor     BigInt?
+  settlementJournalId   String?   @db.Uuid
+  settledAt             DateTime? @db.Timestamptz(3)
+  settlementApprovalId  String?   @db.Uuid
+  taxableReturnMinor    BigInt?
+  taxWithheldMinor      BigInt?
+  whtPolicyCode         String?   @db.VarChar(48)
+  whtRateBps            Int?
+  periodicInterestPaidMinor BigInt @default(0)
+  periodicTaxPaidMinor      BigInt @default(0)
+  scheduleApprovalId    String    @db.Uuid
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence         String?
+
+  @@index([status, dueDate], map: "investment_maturities_due_idx")
+  @@map("investment_maturities")
+}
+
+/// A4/A5 0.4.0 — insert-only early redemption record (FULL or PARTIAL); its journal is ledger_journals(INVESTMENT_REDEMPTION, id).
+model InvestmentRedemption {
+  id                     String   @id @db.Uuid
+  redemptionReference    String   @unique @db.VarChar(24)
+  investmentId           String   @db.Uuid
+  investmentAccountId    String   @db.Uuid
+  maturityId             String   @db.Uuid
+  currency               String   @db.Char(3)
+  type                   String   @db.VarChar(8)
+  valueDate              DateTime @db.Date
+  daysElapsed            Int
+  annualRateBps          Int
+  calculationPolicyCode  String   @db.VarChar(48)
+  principalMinor         BigInt
+  outstandingBeforeMinor BigInt
+  outstandingAfterMinor  BigInt
+  accruedInterestMinor   BigInt
+  penaltyBps             Int
+  penaltyMinor           BigInt
+  whtPolicyCode          String   @db.VarChar(48)
+  whtRateBps             Int
+  taxableInterestMinor   BigInt
+  taxWithheldMinor       BigInt
+  netPayableMinor        BigInt
+  quoteHash              String   @db.Char(64)
+  investmentVersion      Int
+  maturityVersion        Int
+  approvalRequestId      String   @unique @db.Uuid
+  requestedByStaffId     String   @db.Uuid
+  approvedByStaffId      String   @db.Uuid
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence          String?
+
+  @@unique([investmentId, investmentVersion])
+  @@map("investment_redemptions")
+}
+
+/// A4/A5 0.4.0 — insert-only rollover record with consent evidence; its journal is ledger_journals(INVESTMENT_ROLLOVER, id).
+model InvestmentRollover {
+  id                       String   @id @db.Uuid
+  sourceInvestmentId       String   @unique @db.Uuid
+  sourceInvestmentVersion  Int
+  sourceMaturityId         String   @db.Uuid
+  newInvestmentId          String   @unique @db.Uuid
+  targetTermVersionId      String   @db.Uuid
+  investmentAccountId      String   @db.Uuid
+  currency                 String   @db.Char(3)
+  option                   String   @db.VarChar(28)
+  valueDate                DateTime @db.Date
+  sourcePrincipalMinor     BigInt
+  grossInterestMinor       BigInt
+  whtPolicyCode            String   @db.VarChar(48)
+  whtRateBps               Int
+  taxableInterestMinor     BigInt
+  taxWithheldMinor         BigInt
+  newPrincipalMinor        BigInt
+  cashCreditMinor          BigInt
+  calculationPolicyCode     String?  @db.VarChar(48)
+  rolloverPrincipalMinor    BigInt?
+  periodicInterestPaidMinor BigInt   @default(0)
+  periodicTaxPaidMinor      BigInt   @default(0)
+  consentMethod            String   @db.VarChar(24)
+  consentReference         String   @db.VarChar(64)
+  consentedAt              DateTime @db.Timestamptz(3)
+  consentTermsHash         String   @db.Char(64)
+  consentCapturedByStaffId String   @db.Uuid
+  consentVerifiedByStaffId String   @db.Uuid
+  quoteHash                String   @db.Char(64)
+  approvalRequestId        String   @unique @db.Uuid
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence            String?
+
+  @@map("investment_rollovers")
+}
+
+model FinancialTransaction {
+  id                      String    @id @db.Uuid
+  transactionReference    String    @unique @db.VarChar(24)
+  investmentAccountId     String    @db.Uuid
+  type                    String    @db.VarChar(12)
+  status                  String    @default("DRAFT") @db.VarChar(20)
+  amountMinor             BigInt
+  currency                String    @db.Char(3)
+  note                    String?   @db.VarChar(500)
+  approvalRequestId       String?   @db.Uuid
+  payoutBankRecordId      String?   @db.Uuid
+  payoutBankRecordVersion Int?
+  settlementApprovalId    String?   @db.Uuid
+  occurredAt              DateTime? @db.Timestamptz(3)
+  journalId               String?   @unique @db.Uuid
+  reversalApprovalId      String?   @db.Uuid
+  reversalJournalId       String?   @unique @db.Uuid
+  reversedAt              DateTime? @db.Timestamptz(3)
+  createdByStaffId        String    @db.Uuid
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence           String?
+
+  @@index([investmentAccountId, createdAt], map: "financial_transactions_account_idx")
+  @@index([status, createdAt], map: "financial_transactions_status_idx")
+  @@index([investmentAccountId, occurredAt], map: "financial_transactions_occurred_idx")
+  @@map("financial_transactions")
+}
+
+model FinancialSettlement {
+  id                   String    @id @db.Uuid
+  transactionId        String    @unique @db.Uuid
+  outcome              String    @db.VarChar(8)
+  method               String?   @db.VarChar(32)
+  referenceDigest      String?   @db.Char(64)
+  referenceMasked      String?   @db.VarChar(24)
+  valueDate            DateTime? @db.Date
+  amountMinor          BigInt?
+  currency             String?   @db.Char(3)
+  evidenceReference    String    @db.VarChar(64)
+  failureCode          String?   @db.VarChar(24)
+  statementLineId      String?   @db.Uuid
+  referenceKeyId       String?   @db.VarChar(64)
+  bankRecordId         String?   @db.Uuid
+  bankRecordVersion    Int?
+  counterpartyAttested Boolean
+  verifiedByStaffId    String    @db.Uuid
+  approvalRequestId    String    @unique @db.Uuid
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence        String?
+
+  @@index([referenceDigest], map: "financial_settlements_referenceDigest_idx")
+  @@map("financial_settlements")
+}
+
+model LedgerJournal {
+  id                  String   @id @db.Uuid
+  journalReference    String   @unique @db.VarChar(24)
+  currency            String   @db.Char(3)
+  sourceType          String   @db.VarChar(24)
+  sourceId            String   @db.Uuid
+  postingTemplate     String   @db.VarChar(24)
+  approvalRequestId   String   @db.Uuid
+  reversalOfJournalId String?  @unique @db.Uuid
+  entriesDigest       String   @db.Char(64)
+  postedAt            DateTime @default(now()) @db.Timestamptz(3)
+  postingTxid         BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence       String?
+
+  @@unique([sourceType, sourceId])
+  @@index([currency, postedAt], map: "ledger_journals_currency_postedAt_idx")
+  @@map("ledger_journals")
+}
+
+model LedgerEntry {
+  id                  String   @id @db.Uuid
+  journalId           String   @db.Uuid
+  lineNo              Int
+  ledgerAccountCode   String   @db.VarChar(4)
+  direction           String   @db.VarChar(6)
+  amountMinor         BigInt
+  currency            String   @db.Char(3)
+  investmentAccountId String?  @db.Uuid
+  investmentId        String?  @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([journalId, lineNo])
+  @@index([investmentAccountId, currency], map: "ledger_entries_investmentAccountId_idx")
+  @@index([ledgerAccountCode, currency], map: "ledger_entries_code_currency_idx")
+  @@map("ledger_entries")
+}
+
+model LedgerPosition {
+  investmentAccountId String   @db.Uuid
+  currency            String   @db.Char(3)
+  cashMinor           BigInt   @default(0)
+  principalMinor      BigInt   @default(0)
+  reservedMinor       BigInt   @default(0)
+  updatedAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([investmentAccountId, currency])
+  @@map("ledger_positions")
+}
+
+model LedgerReservation {
+  id                  String    @id @db.Uuid
+  investmentAccountId String    @db.Uuid
+  currency            String    @db.Char(3)
+  amountMinor         BigInt
+  status              String    @default("ACTIVE") @db.VarChar(10)
+  sourceType          String    @db.VarChar(12)
+  sourceId            String    @db.Uuid
+  approvalRequestId   String    @db.Uuid
+  closedAt            DateTime? @db.Timestamptz(3)
+  closeApprovalId     String?   @db.Uuid
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence       String?
+
+  @@unique([sourceType, sourceId])
+  @@index([investmentAccountId, currency, status], map: "ledger_reservations_account_idx")
+  @@map("ledger_reservations")
+}
+
+model BankStatement {
+  id                 String   @id @db.Uuid
+  statementReference String   @unique @db.VarChar(24)
+  currency           String   @db.Char(3)
+  sourceLabel        String   @db.VarChar(60)
+  periodFrom         DateTime @db.Date
+  periodTo           DateTime @db.Date
+  fingerprint        String   @unique @db.Char(64)
+  referenceKeyId     String   @db.VarChar(64)
+  linesDigest        String   @db.Char(64)
+  lineCount          Int
+  duplicateLineCount Int      @default(0)
+  importedByStaffId  String   @db.Uuid
+  importedAt         DateTime @default(now()) @db.Timestamptz(3)
+  importTxid         BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  authzEvidence      String?
+
+  @@index([importedAt], map: "bank_statements_imported_idx")
+  @@map("bank_statements")
+}
+
+model BankStatementLine {
+  id                 String   @id @db.Uuid
+  statementId        String   @db.Uuid
+  lineNo             Int
+  valueDate          DateTime @db.Date
+  direction          String   @db.VarChar(6)
+  amountMinor        BigInt
+  currency           String   @db.Char(3)
+  referenceDigest    String   @db.Char(64)
+  referenceMasked    String   @db.VarChar(24)
+  referenceKeyId     String   @db.VarChar(64)
+  lineFingerprint    String   @db.Char(64)
+  duplicateOfLineId  String?  @db.Uuid
+  initialMatchStatus String   @db.VarChar(12)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([statementId, lineNo])
+  @@index([referenceDigest], map: "bank_statement_lines_reference_idx")
+  @@map("bank_statement_lines")
+}
+
+model ReconciliationItem {
+  id                     String    @id @db.Uuid
+  statementLineId        String    @unique @db.Uuid
+  status                 String    @db.VarChar(12)
+  candidateTransactionId String?   @db.Uuid
+  matchedTransactionId   String?   @db.Uuid
+  mismatchReasonCode     String?   @db.VarChar(32)
+  resolutionCode         String?   @db.VarChar(32)
+  resolutionApprovalId   String?   @db.Uuid
+  resolvedAt             DateTime? @db.Timestamptz(3)
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence          String?
+
+  @@index([status, createdAt], map: "reconciliation_items_status_idx")
+  @@map("reconciliation_items")
+}
+
+/// 0.5.0-a4a5 (migration 27): interim interest periods of MONTHLY / QUARTERLY terms (figures fixed at settlement).
+model InvestmentInterestPeriod {
+  id                    String    @id @db.Uuid
+  investmentId          String    @db.Uuid
+  investmentAccountId   String    @db.Uuid
+  currency              String    @db.Char(3)
+  sequence              Int
+  periodStart           DateTime  @db.Date
+  periodEnd             DateTime  @db.Date
+  calculationPolicyCode String    @db.VarChar(48)
+  status                String    @default("SCHEDULED") @db.VarChar(12)
+  principalMinor        BigInt?
+  cumulativeGrossMinor  BigInt?
+  priorGrossMinor       BigInt?
+  grossInterestMinor    BigInt?
+  whtPolicyCode         String?   @db.VarChar(48)
+  whtRateBps            Int?
+  cumulativeTaxMinor    BigInt?
+  priorTaxMinor         BigInt?
+  taxWithheldMinor      BigInt?
+  settlementJournalId   String?   @unique @db.Uuid
+  settlementApprovalId  String?   @unique @db.Uuid
+  settledAt             DateTime? @db.Timestamptz(3)
+  scheduleApprovalId    String    @db.Uuid
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence         String?
+
+  @@unique([investmentId, sequence])
+  @@index([status, periodEnd], map: "investment_interest_periods_due_idx")
+  @@map("investment_interest_periods")
+}
+
+/// 0.5.0-a4a5 (migration 27): insert-only independent verification of a three-person money-flow approval request.
+model MoneyFlowVerification {
+  id                 String   @id @db.Uuid
+  approvalRequestId  String   @unique @db.Uuid
+  action             String   @db.VarChar(40)
+  requestVersion     Int
+  requestPayloadHash String   @db.Char(64)
+  makerStaffId       String   @db.Uuid
+  verifierStaffId    String   @db.Uuid
+  verifierSessionId  String   @db.Uuid
+  reason             String
+  verifiedAt         DateTime @db.Timestamptz(3)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence      String?
+
+  @@index([verifierStaffId])
+  @@map("money_flow_verifications")
+}

@@ -1,0 +1,61 @@
+{
+ "synthetic": true,
+ "operation": "GET /maturities/{maturityId}",
+ "operationId": "getMaturity",
+ "status": 200,
+ "note": "Expected return is computed by the SYNTHETIC policy; it is not settled money.",
+ "request": null,
+ "response": {
+  "data": {
+   "maturityId": "00000000-0000-4000-8000-000000000401",
+   "investmentId": "00000000-0000-4000-8000-000000000301",
+   "investmentReference": "SFV-000000009D",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "currency": "NGN",
+   "dueDate": "2027-06-02",
+   "principalMinor": "25000000",
+   "expectedReturnMinor": "1558219",
+   "payableMinor": "26558219",
+   "actualReturnMinor": null,
+   "taxableReturnMinor": null,
+   "taxWithheldMinor": null,
+   "whtPolicyCode": null,
+   "whtRateBps": null,
+   "netReturnMinor": null,
+   "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+   "status": "SCHEDULED",
+   "settlementJournalId": null,
+   "periodicInterestPaidMinor": "0",
+   "periodicTaxPaidMinor": "0",
+   "settledAt": null,
+   "version": 1,
+   "etag": "\"1\"",
+   "createdAt": "2026-12-02T08:15:00.000Z",
+   "history": [],
+   "availableActions": {
+    "MATURITY_SETTLEMENT": {
+     "state": "BLOCKED",
+     "requiredPermission": "maturities.settlement.request",
+     "blockers": [
+      "POLICY_NOT_CONFIGURED",
+      "MATURITY_NOT_DUE",
+      "TAX_POLICY_NOT_CONFIRMED"
+     ],
+     "checkerPermission": "maturities.settlement.verify"
+    }
+   },
+   "stepUp": {
+    "MATURITY_SETTLEMENT": {
+     "operation": "governance.request.MATURITY_SETTLEMENT",
+     "targetType": "investment_maturity",
+     "targetId": "00000000-0000-4000-8000-000000000401",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

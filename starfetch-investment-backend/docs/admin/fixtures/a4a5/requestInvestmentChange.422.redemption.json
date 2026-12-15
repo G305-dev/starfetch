@@ -1,0 +1,21 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 422,
+ "note": "Production policy mode: redemption is implemented, but stays blocked until POL-16 (WHT) and the pending accounting policies are approved.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "The action is blocked.",
+   "context": {
+    "blockers": [
+     "POLICY_NOT_CONFIGURED",
+     "TAX_POLICY_NOT_CONFIRMED"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

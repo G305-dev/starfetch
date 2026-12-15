@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { cleanA4A5Tables } from './a4a5-cleanup';
 
 /**
  * Phase A3 — synthetic test cleanup ONLY (called from the identity-verified cleanDatabase / cleanAdminTables
@@ -21,6 +22,8 @@ const A3_GUARDS: ReadonlyArray<readonly [string, string]> = [
 export async function cleanA3Tables(tx: Prisma.TransactionClient): Promise<void> {
   const present = await tx.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.investment_accounts') IS NOT NULL AS ok`;
   if (!present[0]?.ok) return;
+  // Phase A4/A5 rows reference A3 accounts and bank records (RESTRICT): emptied first.
+  await cleanA4A5Tables(tx);
   for (const [table, trigger] of A3_GUARDS) await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`);
   await tx.$executeRawUnsafe(`UPDATE "portfolios" SET "investmentAccountId" = NULL, "authzEvidence" = NULL WHERE "investmentAccountId" IS NOT NULL OR "authzEvidence" IS NOT NULL`);
   await tx.$executeRawUnsafe(`DELETE FROM "bank_account_records"`);

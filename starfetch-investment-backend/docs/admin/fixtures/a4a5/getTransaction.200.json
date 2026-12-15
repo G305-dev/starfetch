@@ -1,0 +1,115 @@
+{
+ "synthetic": true,
+ "operation": "GET /transactions/{transactionId}",
+ "operationId": "getTransaction",
+ "status": 200,
+ "note": "Deposit settled and posted atomically; reversal blocked because the cash was used.",
+ "request": null,
+ "response": {
+  "data": {
+   "transactionId": "00000000-0000-4000-8000-000000000501",
+   "transactionReference": "SFT-00000000FN",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "type": "DEPOSIT",
+   "direction": "CREDIT",
+   "status": "POSTED",
+   "amountMinor": "50000000",
+   "currency": "NGN",
+   "occurredAt": "2026-12-01T10:30:00.000Z",
+   "createdAt": "2026-12-01T09:00:00.000Z",
+   "updatedAt": "2026-12-01T10:30:00.000Z",
+   "version": 3,
+   "etag": "\"3\"",
+   "approvalRequestId": "00000000-0000-4000-8000-000000000956",
+   "settlementReferenceMasked": "********7Q2K",
+   "journalId": "00000000-0000-4000-8000-000000000601",
+   "note": null,
+   "settlement": {
+    "outcome": "SETTLED",
+    "valueDate": "2026-12-01",
+    "method": "MANUAL_BANK_STATEMENT",
+    "referenceMasked": "********7Q2K",
+    "evidenceReference": "SYNTH-CASE-0001",
+    "failureCode": null,
+    "verifiedByStaffId": "00000000-0000-4000-8000-000000000903",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000957",
+    "settledAt": "2026-12-01T10:30:00.000Z"
+   },
+   "payoutBankDetails": null,
+   "reservation": null,
+   "journal": {
+    "journalId": "00000000-0000-4000-8000-000000000601",
+    "journalReference": "SFL-00000000JS",
+    "postedAt": "2026-12-01T10:30:00.000Z"
+   },
+   "reversal": null,
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "TRANSACTION_DRAFT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    },
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "TRANSACTION_APPROVED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000956",
+     "fromStatus": "DRAFT",
+     "toStatus": "AWAITING_SETTLEMENT"
+    },
+    {
+     "occurredAt": "2026-12-01T10:30:00.000Z",
+     "event": "TRANSACTION_POSTED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000957",
+     "fromStatus": "AWAITING_SETTLEMENT",
+     "toStatus": "POSTED"
+    }
+   ],
+   "availableActions": {
+    "TRANSACTION_APPROVE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "transactions.prepare",
+     "blockers": []
+    },
+    "TRANSACTION_SETTLE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "transactions.settle.request",
+     "blockers": []
+    },
+    "TRANSACTION_REVERSE": {
+     "state": "BLOCKED",
+     "requiredPermission": "transactions.reverse.request",
+     "blockers": [
+      "INSUFFICIENT_AVAILABLE_BALANCE"
+     ],
+     "checkerPermission": "transactions.reverse.approve"
+    }
+   },
+   "stepUp": {
+    "TRANSACTION_APPROVE": {
+     "operation": "governance.request.TRANSACTION_APPROVE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 3
+    },
+    "TRANSACTION_SETTLE": {
+     "operation": "governance.request.TRANSACTION_SETTLE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 3
+    },
+    "TRANSACTION_REVERSE": {
+     "operation": "governance.request.TRANSACTION_REVERSE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 3
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

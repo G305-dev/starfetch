@@ -1,0 +1,402 @@
+{
+ "synthetic": true,
+ "spec": "ADMIN_A4_A5_OPENAPI.json",
+ "specVersion": "0.5.1-a4a5",
+ "fixtures": [
+  {
+   "file": "listProducts.200.json",
+   "operation": "GET /products",
+   "status": 200
+  },
+  {
+   "file": "listProducts.200.empty.json",
+   "operation": "GET /products",
+   "status": 200
+  },
+  {
+   "file": "getProduct.200.json",
+   "operation": "GET /products/{productId}",
+   "status": 200
+  },
+  {
+   "file": "createProduct.201.json",
+   "operation": "POST /products",
+   "status": 201
+  },
+  {
+   "file": "updateProductDraft.200.json",
+   "operation": "PATCH /products/{productId}/draft",
+   "status": 200
+  },
+  {
+   "file": "requestProductChange.202.json",
+   "operation": "POST /products/{productId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "listInvestments.200.json",
+   "operation": "GET /investments",
+   "status": 200
+  },
+  {
+   "file": "getInvestment.200.json",
+   "operation": "GET /investments/{investmentId}",
+   "status": 200
+  },
+  {
+   "file": "getInvestment.200.draft-blocked.json",
+   "operation": "GET /investments/{investmentId}",
+   "status": 200
+  },
+  {
+   "file": "createInvestment.201.json",
+   "operation": "POST /investments",
+   "status": 201
+  },
+  {
+   "file": "requestInvestmentChange.202.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "listMaturities.200.json",
+   "operation": "GET /maturities",
+   "status": 200
+  },
+  {
+   "file": "getMaturity.200.json",
+   "operation": "GET /maturities/{maturityId}",
+   "status": 200
+  },
+  {
+   "file": "requestMaturitySettlement.202.json",
+   "operation": "POST /maturities/{maturityId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "listTransactions.200.json",
+   "operation": "GET /transactions",
+   "status": 200
+  },
+  {
+   "file": "getTransaction.200.json",
+   "operation": "GET /transactions/{transactionId}",
+   "status": 200
+  },
+  {
+   "file": "getTransaction.200.withdrawal-pending-settlement.json",
+   "operation": "GET /transactions/{transactionId}",
+   "status": 200
+  },
+  {
+   "file": "createTransaction.201.json",
+   "operation": "POST /transactions",
+   "status": 201
+  },
+  {
+   "file": "requestTransactionChange.202.settle.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "getFinanceSummary.200.json",
+   "operation": "GET /finance/summary",
+   "status": 200
+  },
+  {
+   "file": "getFinanceSummary.200.empty.json",
+   "operation": "GET /finance/summary",
+   "status": 200
+  },
+  {
+   "file": "listJournals.200.json",
+   "operation": "GET /finance/ledger",
+   "status": 200
+  },
+  {
+   "file": "getJournal.200.json",
+   "operation": "GET /finance/ledger/{journalId}",
+   "status": 200
+  },
+  {
+   "file": "listStatements.200.json",
+   "operation": "GET /finance/statements",
+   "status": 200
+  },
+  {
+   "file": "getStatement.200.json",
+   "operation": "GET /finance/statements/{statementId}",
+   "status": 200
+  },
+  {
+   "file": "importStatement.201.json",
+   "operation": "POST /finance/statements",
+   "status": 201
+  },
+  {
+   "file": "listReconciliationItems.200.json",
+   "operation": "GET /finance/reconciliation",
+   "status": 200
+  },
+  {
+   "file": "getReconciliationItem.200.json",
+   "operation": "GET /finance/reconciliation/{itemId}",
+   "status": 200
+  },
+  {
+   "file": "requestReconciliationChange.202.json",
+   "operation": "POST /finance/reconciliation/{itemId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestLedgerAdjustment.202.json",
+   "operation": "POST /finance/adjustment-requests",
+   "status": 202
+  },
+  {
+   "file": "getRedemptionQuote.200.partial.json",
+   "operation": "GET /investments/{investmentId}/redemption-quote",
+   "status": 200
+  },
+  {
+   "file": "getRedemptionQuote.200.full.json",
+   "operation": "GET /investments/{investmentId}/redemption-quote",
+   "status": 200
+  },
+  {
+   "file": "getRedemptionQuote.200.repeated-partial.json",
+   "operation": "GET /investments/{investmentId}/redemption-quote",
+   "status": 200
+  },
+  {
+   "file": "getRedemptionQuote.200.production-blocked.json",
+   "operation": "GET /investments/{investmentId}/redemption-quote",
+   "status": 200
+  },
+  {
+   "file": "getRolloverQuote.200.json",
+   "operation": "GET /investments/{investmentId}/rollover-quote",
+   "status": 200
+  },
+  {
+   "file": "requestInvestmentChange.202.redemption-partial.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestInvestmentChange.202.rollover.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "getMaturity.200.settled-with-wht.json",
+   "operation": "GET /maturities/{maturityId}",
+   "status": 200
+  },
+  {
+   "file": "getInvestment.200.partially-redeemed.json",
+   "operation": "GET /investments/{investmentId}",
+   "status": 200
+  },
+  {
+   "file": "getInvestment.200.rollover-funded.json",
+   "operation": "GET /investments/{investmentId}",
+   "status": 200
+  },
+  {
+   "file": "getInterestSchedule.200.quarterly.json",
+   "operation": "GET /investments/{investmentId}/interest-schedule",
+   "status": 200
+  },
+  {
+   "file": "getInterestSchedule.200.at-maturity.json",
+   "operation": "GET /investments/{investmentId}/interest-schedule",
+   "status": 200
+  },
+  {
+   "file": "requestInterestPaymentSettlement.202.json",
+   "operation": "POST /interest-periods/{periodId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestInterestPaymentSettlement.422.not-due.json",
+   "operation": "POST /interest-periods/{periodId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "verifyMoneyFlow.201.json",
+   "operation": "POST /money-flow-verifications",
+   "status": 201
+  },
+  {
+   "file": "verifyMoneyFlow.403.not-independent.json",
+   "operation": "POST /money-flow-verifications",
+   "status": 403
+  },
+  {
+   "file": "verifyMoneyFlow.409.already.json",
+   "operation": "POST /money-flow-verifications",
+   "status": 409
+  },
+  {
+   "file": "verifyMoneyFlow.409.stale.json",
+   "operation": "POST /money-flow-verifications",
+   "status": 409
+  },
+  {
+   "file": "verifyMoneyFlow.422.not-applicable.json",
+   "operation": "POST /money-flow-verifications",
+   "status": 422
+  },
+  {
+   "file": "getMoneyFlowVerification.200.pending.json",
+   "operation": "GET /money-flow-verifications/{approvalRequestId}",
+   "status": 200
+  },
+  {
+   "file": "getMoneyFlowVerification.200.verified.json",
+   "operation": "GET /money-flow-verifications/{approvalRequestId}",
+   "status": 200
+  },
+  {
+   "file": "getRolloverQuote.200.custom-partial.json",
+   "operation": "GET /investments/{investmentId}/rollover-quote",
+   "status": 200
+  },
+  {
+   "file": "requestInvestmentChange.202.rollover-custom.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestInvestmentChange.422.rollover-amount.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.422.paid-interest.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "getRedemptionQuote.200.half-up.json",
+   "operation": "GET /investments/{investmentId}/redemption-quote",
+   "status": 200
+  },
+  {
+   "file": "getCapabilities.200.json",
+   "operation": "GET /governance/capabilities",
+   "status": 200
+  },
+  {
+   "file": "getCapabilities.200.ledger-off.json",
+   "operation": "GET /governance/capabilities",
+   "status": 200
+  },
+  {
+   "file": "requestInvestmentChange.422.blocked.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.422.redemption.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.422.quote-changed.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.422.over-redemption.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.422.conflict.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestInvestmentChange.409.pending.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 409
+  },
+  {
+   "file": "requestInvestmentChange.409.stale.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 409
+  },
+  {
+   "file": "requestTransactionChange.422.unknown-blocker.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "requestTransactionChange.409.stale.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 409
+  },
+  {
+   "file": "requestTransactionChange.409.pending.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 409
+  },
+  {
+   "file": "requestTransactionChange.428.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 428
+  },
+  {
+   "file": "requestTransactionChange.403.stepup.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 403
+  },
+  {
+   "file": "requestTransactionChange.403.permission.json",
+   "operation": "POST /transactions/{transactionId}/change-requests",
+   "status": 403
+  },
+  {
+   "file": "importStatement.409.duplicate.json",
+   "operation": "POST /finance/statements",
+   "status": 409
+  },
+  {
+   "file": "createTransaction.400.json",
+   "operation": "POST /transactions",
+   "status": 400
+  },
+  {
+   "file": "getTransaction.404.json",
+   "operation": "GET /transactions/{transactionId}",
+   "status": 404
+  },
+  {
+   "file": "listTransactions.401.json",
+   "operation": "GET /transactions",
+   "status": 401
+  },
+  {
+   "file": "getCapabilities.401.json",
+   "operation": "GET /governance/capabilities",
+   "status": 401
+  },
+  {
+   "file": "listTransactions.503.json",
+   "operation": "GET /transactions",
+   "status": 503
+  },
+  {
+   "file": "listProducts.503.json",
+   "operation": "GET /products",
+   "status": 503
+  },
+  {
+   "file": "requestInvestmentChange.503.dependency.json",
+   "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 503
+  }
+ ]
+}

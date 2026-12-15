@@ -1,0 +1,194 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}",
+ "operationId": "getInvestment",
+ "status": 200,
+ "note": "Rollover-funded successor of SFV-301 (synthetic mode): BOOKED at creation by the rollover approval. funding = null (no cash reservation: the principal came from the rollover), booking = null (the money moved in the ROLLOVER_SETTLED journal of the rollover record), version 1 and no history rows of its own; start = rollover value date; maturity on the full tenor of term version 3 (= the rollover quote target).",
+ "request": null,
+ "response": {
+  "data": {
+   "investmentId": "00000000-0000-4000-8000-000000000309",
+   "investmentReference": "SFV-000000009N",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "productId": "00000000-0000-4000-8000-000000000201",
+   "productReference": "SFP-0000000069",
+   "productTermVersionId": "00000000-0000-4000-8000-000000000214",
+   "termVersion": 3,
+   "solutionCode": "FIXED_NOTE",
+   "solutionName": "Synthetic 182-day Fixed Note",
+   "requestedAmountMinor": "26402398",
+   "amountInvestedMinor": "26402398",
+   "currency": "NGN",
+   "status": "BOOKED",
+   "startDate": "2027-06-02",
+   "maturityDate": "2027-12-01",
+   "currentValueMinor": "26402398",
+   "totalReturnMinor": null,
+   "redeemedPrincipalMinor": "0",
+   "outstandingPrincipalMinor": "26402398",
+   "rolledOverFromInvestmentId": "00000000-0000-4000-8000-000000000301",
+   "closedAt": null,
+   "valuationStatus": "BOOK_VALUE_PRINCIPAL",
+   "valuationAsOf": "2027-06-02T09:00:00.000Z",
+   "version": 1,
+   "etag": "\"1\"",
+   "createdAt": "2027-06-02T09:00:00.000Z",
+   "updatedAt": "2027-06-02T09:00:00.000Z",
+   "terms": {
+    "productTermVersionId": "00000000-0000-4000-8000-000000000214",
+    "version": 3,
+    "status": "APPROVED",
+    "currency": "NGN",
+    "minAmountMinor": "10000000",
+    "maxAmountMinor": "5000000000",
+    "tenorDays": 182,
+    "annualRateBps": 1250,
+    "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+    "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+    "dayCountConvention": "ACT_365",
+    "roundingMode": "FLOOR",
+    "eligibility": [
+     "INDIVIDUAL",
+     "CORPORATE"
+    ],
+    "effectiveFrom": "2027-05-01",
+    "termsReference": "SYNTH-TERMSHEET-001",
+    "interestPaymentFrequency": "AT_MATURITY",
+    "earlyRedemptionAllowed": true,
+    "earlyRedemptionPenaltyBps": 3000,
+    "partialRedemptionAllowed": true,
+    "minRedemptionMinor": "1000000",
+    "minRemainingPrincipalMinor": "10000000",
+    "rolloverOptions": [
+     "PRINCIPAL_ONLY",
+     "PRINCIPAL_PLUS_NET_INTEREST",
+     "CUSTOM_PARTIAL_PRINCIPAL"
+    ],
+    "withholdingTaxPolicyCode": "WHT_10PCT_V1",
+    "withholdingTaxPolicyStatus": "PENDING_CONFIRMATION",
+    "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "approvedAt": "2027-05-01T10:00:00.000Z",
+    "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000967",
+    "createdAt": "2027-05-01T09:00:00.000Z"
+   },
+   "funding": null,
+   "booking": null,
+   "maturity": {
+    "maturityId": "00000000-0000-4000-8000-000000000409",
+    "dueDate": "2027-12-01",
+    "status": "SCHEDULED",
+    "principalMinor": "26402398",
+    "expectedReturnMinor": "1645628"
+   },
+   "redemptions": [],
+   "rollover": {
+    "rolloverId": "00000000-0000-4000-8000-000000000351",
+    "role": "SUCCESSOR",
+    "sourceInvestmentId": "00000000-0000-4000-8000-000000000301",
+    "newInvestmentId": "00000000-0000-4000-8000-000000000309",
+    "option": "PRINCIPAL_PLUS_NET_INTEREST",
+    "valueDate": "2027-06-02",
+    "sourcePrincipalMinor": "25000000",
+    "grossInterestMinor": "1558219",
+    "taxWithheldMinor": "155821",
+    "newPrincipalMinor": "26402398",
+    "cashCreditMinor": "0",
+    "consentMethod": "SIGNED_INSTRUCTION",
+    "consentReference": "SYNTH-CONSENT-0001",
+    "consentedAt": "2027-05-20T10:00:00.000Z",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000962",
+    "periodicInterestPaidMinor": "0",
+    "periodicTaxPaidMinor": "0"
+   },
+   "periodicInterest": {
+    "frequency": "AT_MATURITY",
+    "interimPeriodCount": 0,
+    "settledPeriodCount": 0,
+    "paidGrossMinor": "0",
+    "paidTaxMinor": "0",
+    "paidNetMinor": "0",
+    "nextDueDate": null
+   },
+   "history": [],
+   "availableActions": {
+    "INVESTMENT_APPROVE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_FUNDING_VERIFY": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_FUNDING_RELEASE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_BOOK": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_REDEMPTION": {
+     "state": "AVAILABLE",
+     "requiredPermission": "investments.redemption.request",
+     "blockers": [],
+     "checkerPermission": "investments.redemption.approve"
+    },
+    "INVESTMENT_ROLLOVER": {
+     "state": "BLOCKED",
+     "requiredPermission": "investments.rollover.request",
+     "blockers": [
+      "MATURITY_NOT_DUE"
+     ],
+     "checkerPermission": "investments.rollover.approve"
+    }
+   },
+   "stepUp": {
+    "INVESTMENT_APPROVE": {
+     "operation": "governance.request.INVESTMENT_APPROVE",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    },
+    "INVESTMENT_FUNDING_VERIFY": {
+     "operation": "governance.request.INVESTMENT_FUNDING_VERIFY",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    },
+    "INVESTMENT_FUNDING_RELEASE": {
+     "operation": "governance.request.INVESTMENT_FUNDING_RELEASE",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    },
+    "INVESTMENT_BOOK": {
+     "operation": "governance.request.INVESTMENT_BOOK",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    },
+    "INVESTMENT_REDEMPTION": {
+     "operation": "governance.request.INVESTMENT_REDEMPTION",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    },
+    "INVESTMENT_ROLLOVER": {
+     "operation": "governance.request.INVESTMENT_ROLLOVER",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000309",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

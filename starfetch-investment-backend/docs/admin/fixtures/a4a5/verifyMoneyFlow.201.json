@@ -1,0 +1,38 @@
+{
+ "synthetic": true,
+ "operation": "POST /money-flow-verifications",
+ "operationId": "verifyMoneyFlow",
+ "status": 201,
+ "note": "Step-up binding: finance.money-flow.verify / admin_approval_request / request id / request version 1 / SHA-256 of these body bytes. Verifier ≠ maker.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "approvalRequestId": "00000000-0000-4000-8000-000000000951",
+   "requestPayloadHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "reason": "Checked the period figures against the schedule and the policy (synthetic)."
+  }
+ },
+ "response": {
+  "data": {
+   "verificationId": "00000000-0000-4000-8000-000000000341",
+   "approvalRequestId": "00000000-0000-4000-8000-000000000951",
+   "action": "INTEREST_PAYMENT_SETTLEMENT",
+   "targetType": "investment_interest_period",
+   "targetId": "00000000-0000-4000-8000-000000000332",
+   "targetVersion": 1,
+   "requestPayloadHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "outcome": "VERIFIED",
+   "verifiedByStaffId": "00000000-0000-4000-8000-000000000903",
+   "makerStaffId": "00000000-0000-4000-8000-000000000901",
+   "reason": "Checked the period figures against the schedule and the policy (synthetic).",
+   "verifiedAt": "2027-07-02T09:00:00.000Z"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

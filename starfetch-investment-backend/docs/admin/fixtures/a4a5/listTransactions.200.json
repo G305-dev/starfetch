@@ -1,0 +1,39 @@
+{
+ "synthetic": true,
+ "operation": "GET /transactions",
+ "operationId": "listTransactions",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "transactionId": "00000000-0000-4000-8000-000000000501",
+     "transactionReference": "SFT-00000000FN",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "accountReference": "SFI-0000000035",
+     "type": "DEPOSIT",
+     "direction": "CREDIT",
+     "status": "POSTED",
+     "amountMinor": "50000000",
+     "currency": "NGN",
+     "occurredAt": "2026-12-01T10:30:00.000Z",
+     "createdAt": "2026-12-01T09:00:00.000Z",
+     "updatedAt": "2026-12-01T10:30:00.000Z",
+     "version": 3,
+     "etag": "\"3\"",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000956",
+     "settlementReferenceMasked": "********7Q2K",
+     "journalId": "00000000-0000-4000-8000-000000000601"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

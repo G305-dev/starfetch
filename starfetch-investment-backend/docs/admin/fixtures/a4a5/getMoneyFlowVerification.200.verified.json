@@ -1,0 +1,41 @@
+{
+ "synthetic": true,
+ "operation": "GET /money-flow-verifications/{approvalRequestId}",
+ "operationId": "getMoneyFlowVerification",
+ "status": 200,
+ "note": "Verified: the approver must be neither the maker nor the verifier.",
+ "request": null,
+ "response": {
+  "data": {
+   "approvalRequestId": "00000000-0000-4000-8000-000000000951",
+   "action": "INTEREST_PAYMENT_SETTLEMENT",
+   "required": true,
+   "requestStatus": "PENDING",
+   "requestVersion": 1,
+   "requestPayloadHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "verification": {
+    "verificationId": "00000000-0000-4000-8000-000000000341",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000951",
+    "action": "INTEREST_PAYMENT_SETTLEMENT",
+    "targetType": "investment_interest_period",
+    "targetId": "00000000-0000-4000-8000-000000000332",
+    "targetVersion": 1,
+    "requestPayloadHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "outcome": "VERIFIED",
+    "verifiedByStaffId": "00000000-0000-4000-8000-000000000903",
+    "makerStaffId": "00000000-0000-4000-8000-000000000901",
+    "reason": "Checked the period figures against the schedule and the policy (synthetic).",
+    "verifiedAt": "2027-07-02T09:00:00.000Z"
+   },
+   "canVerify": false,
+   "blockers": [
+    "VERIFICATION_ALREADY_RECORDED"
+   ],
+   "requiredPermission": "money-flows.verify",
+   "stepUp": null
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "synthetic": true,
+ "operation": "GET /money-flow-verifications/{approvalRequestId}",
+ "operationId": "getMoneyFlowVerification",
+ "status": 200,
+ "note": "Viewer may verify: holds money-flows.verify, is not the maker, request PENDING, not yet verified.",
+ "request": null,
+ "response": {
+  "data": {
+   "approvalRequestId": "00000000-0000-4000-8000-000000000951",
+   "action": "INTEREST_PAYMENT_SETTLEMENT",
+   "required": true,
+   "requestStatus": "PENDING",
+   "requestVersion": 1,
+   "requestPayloadHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "verification": null,
+   "canVerify": true,
+   "blockers": [],
+   "requiredPermission": "money-flows.verify",
+   "stepUp": {
+    "operation": "finance.money-flow.verify",
+    "targetType": "admin_approval_request",
+    "targetId": "00000000-0000-4000-8000-000000000951",
+    "targetVersion": 1
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "synthetic": true,
+ "operation": "POST /maturities/{maturityId}/change-requests",
+ "operationId": "requestMaturitySettlement",
+ "status": 202,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "MATURITY_SETTLEMENT",
+   "reason": "Synthetic maturity reached; settle to investor cash."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "MATURITY_SETTLEMENT",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "investment_maturity",
+    "id": "00000000-0000-4000-8000-000000000401",
+    "staffId": null,
+    "displayName": null,
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "maturities.settlement.request",
+   "requiredCheckerPermission": "maturities.settlement.verify",
+   "reason": "Synthetic maturity reached; settle to investor cash.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "MATURITY_SETTLEMENT",
+    "investmentReference": "SFV-000000009D",
+    "accountReference": "SFI-0000000035",
+    "maturityDueDate": "2027-06-02",
+    "principalMinor": "25000000",
+    "expectedReturnMinor": "1558219",
+    "payableMinor": "26558219",
+    "currency": "NGN"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2027-06-02T08:30:00.000Z",
+   "expiresAt": "2027-06-09T08:30:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

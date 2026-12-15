@@ -2,6 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   A0_ADDITIONAL_PERMISSION_KEYS,
+  A4A5_PROPOSED_PERMISSION_KEYS,
+  A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS,
   ALL_PERMISSION_KEYS,
   FRONTEND_PERMISSION_KEYS,
   NON_GRANTABLE_PERMISSION_KEYS,
@@ -19,12 +21,23 @@ const m1 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a1_staff_sec
 const migrationSql = readFileSync(join(migrationDir, m1, 'migration.sql'), 'utf8');
 const mh = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a1_security_hardening'))!;
 const hardeningSql = readFileSync(join(migrationDir, mh, 'migration.sql'), 'utf8');
+const m45 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a4a5_products_ledger'))!;
+const a4a5Sql = readFileSync(join(migrationDir, m45, 'migration.sql'), 'utf8');
+// 0.5.0: migration 27 seeds the fourth proposed key (money-flows.verify) and replaces the deny-list function again (29 → 30).
+const m27 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a4a5_final_policy'))!;
+const finalPolicySql = readFileSync(join(migrationDir, m27, 'migration.sql'), 'utf8');
+const forbiddenKeysIn = (sql: string, marker: string): string[] => {
+  const fn = sql.slice(sql.indexOf(marker));
+  const body = fn.slice(fn.indexOf('ARRAY['), fn.indexOf(']::text[]'));
+  return [...body.matchAll(/'([a-z0-9.-]+)'/g)].map((m) => m[1]);
+};
 
 describe('permission catalogue lock-step', () => {
-  it('has 83 frontend keys + A0 additions, all unique', () => {
+  it('has 83 frontend keys + A0 additions + the 4 A4/A5 proposed keys (0.5.0: + money-flows.verify), all unique', () => {
     expect(FRONTEND_PERMISSION_KEYS).toHaveLength(83);
+    expect(A4A5_PROPOSED_PERMISSION_KEYS).toHaveLength(4);
     expect(new Set(ALL_PERMISSION_KEYS).size).toBe(ALL_PERMISSION_KEYS.length);
-    expect(ALL_PERMISSION_KEYS).toHaveLength(83 + A0_ADDITIONAL_PERMISSION_KEYS.length);
+    expect(ALL_PERMISSION_KEYS).toHaveLength(83 + A0_ADDITIONAL_PERMISSION_KEYS.length + A4A5_PROPOSED_PERMISSION_KEYS.length);
   });
 
   it('matches the PERMISSIONS map in the merged frontend contracts (when the monorepo is present)', () => {
@@ -36,8 +49,14 @@ describe('permission catalogue lock-step', () => {
     expect(new Set(keys)).toEqual(new Set(FRONTEND_PERMISSION_KEYS));
   });
 
-  it('matches the M1 staff_permissions seed exactly (same keys, same non-grantable flags)', () => {
-    const seed = [...migrationSql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(frontend|a0-additional)'\)/g)];
+  it('matches the M1 + A4/A5 staff_permissions seeds exactly (same keys, same non-grantable flags)', () => {
+    const seed = [
+      ...migrationSql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(frontend|a0-additional)'\)/g),
+      ...a4a5Sql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a4a5-proposed)'\)/g),
+      ...finalPolicySql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a4a5-proposed)'\)/g),
+    ];
+    expect(seed.filter((m) => m[3] === 'a4a5-proposed').map((m) => m[1])).toEqual([...A4A5_PROPOSED_PERMISSION_KEYS]);
+    expect(seed).toHaveLength(ALL_PERMISSION_KEYS.length);
     expect(new Set(seed.map((m) => m[1]))).toEqual(new Set(ALL_PERMISSION_KEYS));
     const nonGrantable = seed.filter((m) => m[2] === 'true').map((m) => m[1]);
     expect(new Set(nonGrantable)).toEqual(new Set(NON_GRANTABLE_PERMISSION_KEYS));
@@ -49,6 +68,12 @@ describe('permission catalogue lock-step', () => {
     }
     expect(migrationSql).not.toMatch(/INSERT INTO "staff_role_assignments"/);
     expect(migrationSql).not.toMatch(/INSERT INTO "staff_accounts"/);
+  });
+
+  it('A4/A5: the proposed keys are in no role baseline (POL-09 PENDING)', () => {
+    for (const [role, perms] of Object.entries(ROLE_BASELINE_V1)) {
+      for (const k of A4A5_PROPOSED_PERMISSION_KEYS) expect({ role, k, held: perms.includes(k) }).toEqual({ role, k, held: false });
+    }
   });
 
   it('no role holds a non-grantable or unknown key; no global approvals.approve', () => {
@@ -68,13 +93,15 @@ describe('permission catalogue lock-step', () => {
     for (const p of sa) expect(p).not.toMatch(/^(investments|transactions|portfolios|kyc|payouts|reconciliation)\.[a-z.-]*(approve|book|verify|final)/);
   });
 
-  it('H-08: the 27-key Super Admin deny-list equals the database function exactly, uses known keys, and the reviewed SA baseline holds none of them', () => {
-    const fn = hardeningSql.slice(hardeningSql.indexOf('CREATE FUNCTION "staff_super_admin_forbidden_permissions"'));
-    const body = fn.slice(fn.indexOf('ARRAY['), fn.indexOf(']::text[]'));
-    const sqlKeys = [...body.matchAll(/'([a-z0-9.-]+)'/g)].map((m) => m[1]);
-    expect(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).toHaveLength(27);
-    expect(new Set(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).size).toBe(27);
-    expect([...sqlKeys].sort()).toEqual([...SUPER_ADMIN_FORBIDDEN_PERMISSIONS].sort());
+  it('H-08: the Super Admin deny-list (27 + 3 A4/A5 = 30; 0.5.0 adds money-flows.verify) equals the LATEST database function exactly, uses known keys, and the reviewed SA baseline holds none of them', () => {
+    const original = forbiddenKeysIn(hardeningSql, 'CREATE FUNCTION "staff_super_admin_forbidden_permissions"');
+    const latest = forbiddenKeysIn(finalPolicySql, 'CREATE OR REPLACE FUNCTION "staff_super_admin_forbidden_permissions"');
+    expect(original).toHaveLength(27);
+    expect(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).toHaveLength(30);
+    expect(new Set(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).size).toBe(30);
+    // m25 then m27 only ADD keys: every original key is still forbidden.
+    expect([...latest].sort()).toEqual([...original, ...A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS].sort());
+    expect([...latest].sort()).toEqual([...SUPER_ADMIN_FORBIDDEN_PERMISSIONS].sort());
     const known = new Set(ALL_PERMISSION_KEYS);
     for (const k of SUPER_ADMIN_FORBIDDEN_PERMISSIONS) expect({ k, known: known.has(k) }).toEqual({ k, known: true });
     expect(ROLE_BASELINE_V1.SUPER_ADMIN.filter((p) => (SUPER_ADMIN_FORBIDDEN_PERMISSIONS as readonly string[]).includes(p))).toEqual([]);

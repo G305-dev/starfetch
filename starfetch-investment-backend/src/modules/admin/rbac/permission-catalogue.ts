@@ -14,6 +14,10 @@
  * Conditional (◐) grants of the matrix are NOT included in any baseline.
  */
 
+import { A4A5_PROPOSED_PERMISSION_KEYS, A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS } from '../a4a5/a4a5.constants';
+
+export { A4A5_PROPOSED_PERMISSION_KEYS, A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS };
+
 /** The 83 keys of the frontend PERMISSIONS map, in source order. */
 export const FRONTEND_PERMISSION_KEYS = [
   'admin.dashboard.read',
@@ -132,7 +136,7 @@ export const NON_GRANTABLE_PERMISSION_KEYS = [
 
 /**
  * Hardening (H-08): keys an APPROVED Super Admin definition may never contain
- * (27) — financial execution, KYC final decision, compliance decisions and
+ * (27 + 2 since Phase A4/A5 = 29) — financial execution, KYC final decision, compliance decisions and
  * generic business approvals. The database enforces the same list in
  * `staff_super_admin_forbidden_permissions()` (migration
  * 20261128120000_admin_a1_security_hardening); permission-catalogue.spec.ts
@@ -167,9 +171,16 @@ export const SUPER_ADMIN_FORBIDDEN_PERMISSIONS = [
   'audit.export.approve',
   'reports.export.approve',
   'documents.download.approve',
+  // Phase A4/A5 (migration 20261214090000 replaces the database function with the same 29 keys): the two proposed
+  // financial-execution request keys. Defined once in a4a5.constants.ts (A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS).
+  ...A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS,
 ] as const;
 
-export const ALL_PERMISSION_KEYS: readonly string[] = [...FRONTEND_PERMISSION_KEYS, ...A0_ADDITIONAL_PERMISSION_KEYS];
+/**
+ * Every catalogue key: the 83 frontend keys, the 19 A0 additions and the 3 Phase A4/A5 proposed keys (POL-09 PENDING;
+ * seeded in staff_permissions, in no role baseline, and blocked as PERMISSION_NOT_APPROVED until approved).
+ */
+export const ALL_PERMISSION_KEYS: readonly string[] = [...FRONTEND_PERMISSION_KEYS, ...A0_ADDITIONAL_PERMISSION_KEYS, ...A4A5_PROPOSED_PERMISSION_KEYS];
 
 export const STAFF_ROLE_KEYS = [
   'SUPER_ADMIN',

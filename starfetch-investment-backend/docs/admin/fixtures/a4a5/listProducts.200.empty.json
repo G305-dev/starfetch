@@ -1,0 +1,19 @@
+{
+ "synthetic": true,
+ "operation": "GET /products",
+ "operationId": "listProducts",
+ "status": 200,
+ "note": "Empty state: no products yet (feature on).",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [],
+   "page": 1,
+   "pageSize": 25,
+   "total": 0
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

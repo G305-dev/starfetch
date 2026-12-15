@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 422,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "The action is blocked.",
+   "context": {
+    "blockers": [
+     "REDEMPTION_EXCEEDS_OUTSTANDING"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

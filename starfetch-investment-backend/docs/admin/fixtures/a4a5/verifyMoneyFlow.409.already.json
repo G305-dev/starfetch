@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /money-flow-verifications",
+ "operationId": "verifyMoneyFlow",
+ "status": 409,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "VERIFICATION_ALREADY_RECORDED",
+   "message": "This request has already been verified.",
+   "context": {
+    "verificationId": "00000000-0000-4000-8000-000000000341"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

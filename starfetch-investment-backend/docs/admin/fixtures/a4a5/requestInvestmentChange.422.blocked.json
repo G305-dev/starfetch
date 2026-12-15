@@ -1,0 +1,21 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 422,
+ "note": "Render each code with x-starfetch-blocker-labels.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "The action is blocked.",
+   "context": {
+    "blockers": [
+     "KYC_NOT_APPROVED",
+     "BANK_DETAILS_NOT_VERIFIED"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

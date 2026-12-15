@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /money-flow-verifications",
+ "operationId": "verifyMoneyFlow",
+ "status": 422,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This action is blocked.",
+   "context": {
+    "blockers": [
+     "VERIFICATION_NOT_APPLICABLE"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

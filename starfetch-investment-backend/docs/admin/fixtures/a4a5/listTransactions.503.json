@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "GET /transactions",
+ "operationId": "listTransactions",
+ "status": 503,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "FEATURE_UNAVAILABLE",
+   "message": "This feature is not available.",
+   "context": {
+    "feature": "FINANCIAL_LEDGER"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

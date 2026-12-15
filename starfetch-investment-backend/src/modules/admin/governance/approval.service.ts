@@ -97,6 +97,18 @@ export interface ApprovalTargetHandler {
   execute(tx: Tx, req: RequestRow, actor: { staffId: string; sessionId: string; requestId?: string }, now: Date): Promise<Record<string, unknown>>;
   /** Safe, displayable label of the target (no PII beyond what the target's read permission already shows). */
   label?(req: RequestRow): string | null;
+  /**
+   * Phase A4/A5 (optional): the exact target-id format of an action, for step-up start validation. Without it the id must
+   * be a UUID (unchanged A3 behaviour). A handler may only NARROW what it accepts (e.g. LEDGER_ADJUSTMENT: ^[A-Z]{3}$).
+   */
+  validTargetId?(action: string, targetId: string): boolean;
+  /**
+   * Phase A4/A5 (optional): extra checker independence (INDEPENDENT_ACTOR_REQUIRED) — returns a blocker code when this
+   * staff member performed an earlier step the action must be independent of (D-03). Checked on APPROVE only, after the
+   * checker-permission check (403, request stays PENDING; reject remains possible) and reported as viewer.blockedReason.
+   * Can only add restrictions, never remove an A2 rule.
+   */
+  checkerBlock?(tx: Tx, req: RequestRow, staffId: string): Promise<string | null>;
 }
 
 /** Phase A3: a direct (non maker-checker) step-up operation owned by a feature module, e.g. bank-detail verification. */
@@ -772,6 +784,17 @@ export class ApprovalService {
           denial = { code: ADMIN_ERROR.FORBIDDEN, reasonCode: 'MISSING_CHECKER_PERMISSION' };
           throw forbidden('You do not have permission to decide this request.', { requiredPermission: req.checkerPermission });
         }
+        // Phase A4/A5 (D-03): extra independence on APPROVE only (a rejection changes nothing). The request stays PENDING.
+        const independentHandler = this.handlers.get(req.action);
+        if (decision === 'APPROVE' && independentHandler?.checkerBlock) {
+          const code = await independentHandler.checkerBlock(tx, req, call.session.staffId);
+          if (code) {
+            denial = { code: 'INDEPENDENT_ACTOR_REQUIRED', reasonCode: 'INDEPENDENT_ACTOR_REQUIRED' };
+            throw adminError(HttpStatus.FORBIDDEN, 'INDEPENDENT_ACTOR_REQUIRED', 'A different person must approve this step: you performed an earlier step it must be independent of.', {
+              blockers: [code],
+            });
+          }
+        }
         // A2-10: approving an EXPANSION of a role you hold makes you a co-beneficiary.
         if (decision === 'APPROVE' && req.action === 'ROLE_DEFINITION_CHANGE') {
           const added = ((req.payload as Record<string, unknown>).added as string[] | undefined) ?? [];
@@ -1073,7 +1096,13 @@ export class ApprovalService {
     else if (r.makerStaffId === viewerId) blockedReason = 'SELF_APPROVAL';
     else if (r.targetStaffId === viewerId) blockedReason = 'AFFECTED_PARTY';
     else if (!viewerPermissions.includes(r.checkerPermission)) blockedReason = 'MISSING_PERMISSION';
-    let canApprove = blockedReason === null;
+    // Phase A4/A5 (D-03): approve-only independence — the viewer may still reject.
+    let approveBlock: string | null = null;
+    if (blockedReason === null) {
+      const h = this.handlers.get(r.action);
+      if (h?.checkerBlock && (await h.checkerBlock(this.prisma as unknown as Tx, r, viewerId))) approveBlock = 'INDEPENDENT_ACTOR_REQUIRED';
+    }
+    let canApprove = blockedReason === null && approveBlock === null;
     if (canApprove && r.emergency) canApprove = false;
     if (canApprove && r.action === 'ROLE_DEFINITION_CHANGE' && ((payload.added as string[] | undefined) ?? []).length > 0 && viewerRoles.includes(r.targetId)) canApprove = false;
     return {
@@ -1117,7 +1146,7 @@ export class ApprovalService {
         canApprove,
         canReject: blockedReason === null,
         canCancel: status === 'PENDING' && r.makerStaffId === viewerId,
-        blockedReason: blockedReason ?? (r.emergency && status === 'PENDING' ? 'EMERGENCY_AUTHORITY_REQUIRED' : canApprove ? null : 'ROLE_CO_BENEFICIARY'),
+        blockedReason: blockedReason ?? approveBlock ?? (r.emergency && status === 'PENDING' ? 'EMERGENCY_AUTHORITY_REQUIRED' : canApprove ? null : 'ROLE_CO_BENEFICIARY'),
         stepUp: {
           approve: { operation: GOVERNANCE_STEP_UP.approve, targetType: 'admin_approval_request', targetId: r.id, targetVersion: r.version },
           reject: { operation: GOVERNANCE_STEP_UP.reject, targetType: 'admin_approval_request', targetId: r.id, targetVersion: r.version },
@@ -1154,6 +1183,77 @@ export function safePayload(action: string, p: Record<string, unknown>): Record<
     'resolution',
     'linkAccountReference',
     'subjectKind',
+    // Phase A4/A5 (references, codes, integer minor-unit strings and masked values only; never a raw bank reference,
+    // digest, account number or evidence document)
+    'productReference',
+    'productName',
+    'solutionCode',
+    'productTermVersionId',
+    'termVersion',
+    'terms',
+    'investmentReference',
+    'transactionReference',
+    'transactionType',
+    'amountMinor',
+    'currency',
+    'outcome',
+    'failureCode',
+    'settlementMethod',
+    'settlementReferenceMasked',
+    'valueDate',
+    'evidenceReference',
+    'bankRecordId',
+    'bankRecordVersion',
+    'statementLineId',
+    'statementReference',
+    'lineNo',
+    'matchTransactionReference',
+    'resolutionCode',
+    'dueDate',
+    'principalMinor',
+    'expectedReturnMinor',
+    'calculationPolicyCode',
+    'lines',
+    'journalLines',
+    'reservationId',
+    // 0.4.0 redemption / rollover (server-quoted integer minor-unit strings, codes, dates; consent reference only)
+    'quoteHash',
+    'redemptionType',
+    'daysElapsed',
+    'outstandingBeforeMinor',
+    'outstandingAfterMinor',
+    'accruedInterestMinor',
+    'penaltyBps',
+    'penaltyMinor',
+    'whtPolicyCode',
+    'whtRateBps',
+    'taxableInterestMinor',
+    'taxWithheldMinor',
+    'netPayableMinor',
+    'option',
+    'targetTermVersionId',
+    'consent',
+    'sourcePrincipalMinor',
+    'grossInterestMinor',
+    'newPrincipalMinor',
+    'cashCreditMinor',
+    'newMaturityDate',
+    // 0.5.0 periodic interest, custom partial rollover, three-person flag (integer minor-unit strings, dates, codes only)
+    'periodId',
+    'sequence',
+    'periodStart',
+    'periodEnd',
+    'cumulativeGrossMinor',
+    'priorGrossMinor',
+    'cumulativeTaxMinor',
+    'priorTaxMinor',
+    'netInterestMinor',
+    'rolloverPrincipalMinor',
+    'periodicInterestPaidMinor',
+    'periodicTaxPaidMinor',
+    'remainingInterestMinor',
+    'remainingTaxMinor',
+    'requiresIndependentVerification',
   ]) {
     if (p[k] !== undefined) out[k] = p[k];
   }

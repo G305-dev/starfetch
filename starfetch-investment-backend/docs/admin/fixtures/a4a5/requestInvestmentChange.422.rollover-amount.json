@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 422,
+ "note": "Custom amount 0, above the source principal, or not an integer.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This action is blocked.",
+   "context": {
+    "blockers": [
+     "ROLLOVER_AMOUNT_INVALID"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

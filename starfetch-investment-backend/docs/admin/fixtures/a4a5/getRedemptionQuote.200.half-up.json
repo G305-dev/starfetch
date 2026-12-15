@@ -1,0 +1,56 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/redemption-quote",
+ "operationId": "getRedemptionQuote",
+ "status": 200,
+ "note": "0.5.0 default policy (nearest kobo) on another investment (SFV-306, a SIMPLE_ACT365_HALFUP_V2 term): tax 131,506.8 → 131,507 (floor gave 131,506); WHT on gross interest before the penalty.",
+ "request": null,
+ "response": {
+  "data": {
+   "quote": {
+    "investmentId": "00000000-0000-4000-8000-000000000306",
+    "investmentReference": "SFV-000000009J",
+    "investmentVersion": 4,
+    "maturityId": "00000000-0000-4000-8000-000000000406",
+    "maturityVersion": 1,
+    "currency": "NGN",
+    "valueDate": "2027-03-12",
+    "startDate": "2026-12-02",
+    "maturityDate": "2027-06-02",
+    "calculationPolicyCode": "SIMPLE_ACT365_HALFUP_V2",
+    "dayCountConvention": "ACT_365",
+    "roundingMode": "HALF_UP",
+    "productTermVersionId": "00000000-0000-4000-8000-000000000216",
+    "termContentHash": "9999999999999999999999999999999999999999999999999999999999999999",
+    "whtPolicyCode": "SYNTHETIC_WHT_10PCT_GROSS",
+    "whtPolicyStatus": "SYNTHETIC_TEST_ONLY",
+    "redemptionType": "FULL",
+    "daysElapsed": 100,
+    "annualRateBps": 1200,
+    "principalMinor": "40000000",
+    "outstandingBeforeMinor": "40000000",
+    "outstandingAfterMinor": "0",
+    "accruedInterestMinor": "1315068",
+    "penaltyBps": 3000,
+    "penaltyMinor": "394520",
+    "whtRateBps": 1000,
+    "whtBase": "GROSS_INTEREST",
+    "taxableInterestMinor": "1315068",
+    "taxWithheldMinor": "131507",
+    "netInterestMinor": "789041",
+    "netPayableMinor": "40789041",
+    "remainingExpectedReturnMinor": null,
+    "quoteHash": "6666666666666666666666666666666666666666666666666666666666666666"
+   },
+   "blockers": [],
+   "requiredPermission": "investments.redemption.request",
+   "checkerPermission": "investments.redemption.approve",
+   "canRequest": true,
+   "policyMode": "SYNTHETIC_TEST_ONLY",
+   "quotedAt": "2027-03-12T08:00:00.000Z"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}
