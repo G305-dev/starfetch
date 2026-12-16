@@ -74,6 +74,7 @@ import { A2_ACTIONS, matchA2Route } from "./a2-routes";
 import { validIfMatch, validIdempotencyKey } from "./a2-headers";
 import { A2_BODY_FIELDS, readA2Body } from "./a2-body";
 import { classifyA2Error, emptyA2ErrorView } from "./a2-errors";
+import { validResponseSchema051 } from "./a45-contract-051-validate";
 
 /** The step-up header as it appears on the browser-facing request. */
 const H_STEP_UP = "x-sf-step-up";
@@ -278,6 +279,15 @@ export async function handleA2Request(
       { error: requestId ? { ...view, requestId } : view },
       { status: result.upstream.status, headers: NO_STORE },
     );
+  }
+
+  // The A2 endpoint remains the sole owner. If it advertises the A4/A5 extensions,
+  // validate the full 0.4.0 envelope; legacy A2-only capabilities stay unchanged.
+  if (op.id === "capabilities" && result.json && typeof result.json === "object") {
+    const data = (result.json as {data?:unknown}).data;
+    if (data && typeof data === "object" && Object.hasOwn(data, "directActions") &&
+        !validResponseSchema051("getCapabilities", result.status, result.json))
+      return fail(502, "INVALID_RESPONSE", "Capabilities could not be confirmed.");
   }
 
   // A2 never relays cookies: no operation in the table establishes or rotates a

@@ -92,6 +92,8 @@ export type A2ErrorView = {
    * would reach the operator as a generic conflict with its reason discarded.
    */
   blockers?: string[];
+  statementId?: string;
+  requiredPermission?: string;
   /**
    * The HTTP status the gateway answered with. `status` above is a CONTEXT field
    * (`context.status`, e.g. an account status) and is NOT the HTTP status — an
@@ -200,6 +202,9 @@ const COPY: Record<string, { message: string; kind: A2ErrorKind; action?: string
    * `SELF_APPROVAL_FORBIDDEN` above (it is the same checker-independence rule A2
    * writes as self-approval), so it is NOT duplicated here.
    */
+  ACTION_BLOCKED: {message:"A business rule blocks this action.",kind:"conflict",action:"Review the blockers and refresh the record."},
+  STATEMENT_ALREADY_IMPORTED: {message:"This statement has already been imported.",kind:"conflict",action:"Open the existing statement."},
+  INDEPENDENT_ACTOR_REQUIRED: {message:"A different person must perform this step.",kind:"rejected"},
   ACCOUNT_ACTION_BLOCKED: {
     message: "The backend refused this action because a business rule is not met.",
     kind: "conflict",
@@ -300,6 +305,9 @@ function readContext(payload: Record<string, unknown>): Partial<A2ErrorView> {
       .slice(0, 20);
     if (codes.length) out.blockers = codes;
   }
+  if(typeof ctx.requiredPermission==="string"&&/^[a-z][a-z0-9.-]{1,79}$/.test(ctx.requiredPermission))out.requiredPermission=ctx.requiredPermission;
+  const statementId=ctx.statementId ?? payload.statementId;
+  if(typeof statementId==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(statementId))out.statementId=statementId;
   if (typeof ctx.feature === "string" && /^[A-Z_]{3,60}$/.test(ctx.feature)) out.feature = ctx.feature;
   /*
    * THE NO_ELIGIBLE_CHECKER CONTEXT, READ AS THE CONTRACT DEFINES IT.

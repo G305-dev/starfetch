@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 422,
+ "note": "Redemption/rollover are not implemented (POL-04/05).",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "The action is blocked.",
+   "context": {
+    "blockers": [
+     "POLICY_NOT_CONFIGURED"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

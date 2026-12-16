@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 503,
+ "note": "A4 on, A5 off: funding/booking need the ledger.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "FEATURE_UNAVAILABLE",
+   "message": "This feature is not available.",
+   "context": {
+    "feature": "FINANCIAL_LEDGER"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

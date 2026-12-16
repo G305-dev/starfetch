@@ -1,6 +1,7 @@
 import {ProtectedPage} from '@/components/admin/live/ProtectedPage';
 import {getSession} from '@/lib/admin-api/server';
 import {PERMISSIONS} from '@/lib/admin-api/contracts';
+import {LinkedAccount} from '@/components/admin/a4/LinkedAccount';
 import {InvestorsPage} from '@/components/admin/a3/InvestorsPage';
 
 /**
@@ -25,11 +26,16 @@ import {InvestorsPage} from '@/components/admin/a3/InvestorsPage';
  */
 export const dynamic = 'force-dynamic';
 
-export default async function Page() {
+export default async function Page({searchParams}: {
+  searchParams: Promise<{accountId?: string | string[]}>;
+}) {
+  const {accountId} = await searchParams;
   const session = await getSession('passive');
   return (
     <ProtectedPage permission={PERMISSIONS.investors}>
-      {session && <InvestorsPage />}
+      {session && (accountId === undefined
+        ? <InvestorsPage />
+        : <LinkedAccount accountId={typeof accountId === 'string' ? accountId : ''} />)}
     </ProtectedPage>
   );
 }

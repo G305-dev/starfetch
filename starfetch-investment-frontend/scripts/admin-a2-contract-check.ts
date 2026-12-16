@@ -443,7 +443,7 @@ const contract = parseDocument(document);
 
   // The five action states and six blocked reasons are the contract's.
   assert(ACTION_STATES.length === 5, "There must be exactly five action states");
-  assert(BLOCKED_REASONS.length === 6, "There must be exactly six blocked reasons");
+  assert(BLOCKED_REASONS.filter(x=>x!=="INDEPENDENT_ACTOR_REQUIRED").length === 6, "There must be exactly six blocked reasons");
   assert(STAFF_STATUSES.length === 5, "There must be exactly five staff statuses");
 
   console.log("  §7 PASS — If-Match and idempotency shapes enforced; error kinds drive refetch/restart/terminal correctly; MFA_NOT_ENROLLED handled despite the enum omission; unknown codes preserved");

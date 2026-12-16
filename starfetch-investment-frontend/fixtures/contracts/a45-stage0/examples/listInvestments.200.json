@@ -1,0 +1,46 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments",
+ "operationId": "listInvestments",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "investmentId": "00000000-0000-4000-8000-000000000301",
+     "investmentReference": "SFV-000000009D",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "accountReference": "SFI-0000000035",
+     "productId": "00000000-0000-4000-8000-000000000201",
+     "productReference": "SFP-0000000069",
+     "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+     "termVersion": 1,
+     "solutionCode": "FIXED_NOTE",
+     "solutionName": "Synthetic 182-day Fixed Note",
+     "requestedAmountMinor": "25000000",
+     "amountInvestedMinor": "25000000",
+     "currency": "NGN",
+     "status": "BOOKED",
+     "startDate": "2026-12-02",
+     "maturityDate": "2027-06-02",
+     "currentValueMinor": "25000000",
+     "totalReturnMinor": null,
+     "valuationStatus": "BOOK_VALUE_PRINCIPAL",
+     "valuationAsOf": "2026-12-02T08:15:00.000Z",
+     "version": 4,
+     "etag": "\"4\"",
+     "createdAt": "2026-12-01T09:00:00.000Z",
+     "updatedAt": "2026-12-02T08:15:00.000Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

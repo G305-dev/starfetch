@@ -224,7 +224,7 @@ const exists = (path: string) => existsSync(join(ROOT, path));
     // cannot affect what a staff member sees. Adding this alternative does NOT widen what
     // the check permits anywhere else: every path must still match one of the listed
     // prefixes, and the forbidden-area loop below still runs unchanged.
-    !/^(app\/admin\/|app\/api\/admin-(auth|gateway)\/|components\/admin\/|lib\/admin-api\/|lib\/admin\/|scripts\/admin-|scripts\/run-a2-|scripts\/lib\/|fixtures\/contracts\/|docs\/admin\/|tests\/a2\/|tests\/a3\/|package\.json$|\.env\.example$)/.test(path),
+    !/^(app\/admin\/|app\/api\/admin-(auth|gateway)\/|components\/admin\/|lib\/admin-api\/|lib\/admin\/|scripts\/admin-|scripts\/run-a2-|scripts\/lib\/|fixtures\/contracts\/|docs\/admin\/|tests\/a2\/|tests\/a3\/|tests\/a45\/(journeys|local|regression|stage0-browser|synthetic-redemption-browser|synthetic-rollover-browser|synthetic-product-browser|synthetic-investment-browser|synthetic-transaction-browser|synthetic-maturity-browser|contract-040-(blockers|capabilities|live|schema))\.cjs$|tests\/a45\/(contract-051-schema|contract-051-blockers|money-flow-051-policy|interest-period-051-policy|synthetic-interest-051-browser|synthetic-adjustment-051-browser|synthetic-statement-051-browser|synthetic-reconciliation-051-browser|gateway-051-semantic|regression-040-historical|contract-040-live-historical|synthetic-(product|investment|redemption|maturity|transaction)-051-browser|synthetic-rollover-051-maker-browser|synthetic-rollover-successor-051-browser|synthetic-three-person-051-browser)\.cjs$|tests\/a45\/contract-051\/ADMIN_A4_A5_(OPENAPI|FIXTURES)_0\.5\.1\.json$|tests\/a45\/product-capability-040-check\.ts$|tests\/a45\/contract-040\/ADMIN_A4_A5_(OPENAPI|RESPONSE_FIXTURES)_0\.4\.0\.json$|scripts\/a45-fixture-guard\.ts$|package\.json$|\.env\.example$)/.test(path),
   );
   assert(forbidden.length === 0, `Files outside the admin surface were modified: ${forbidden.join(", ")}`);
 
@@ -335,7 +335,18 @@ const exists = (path: string) => existsSync(join(ROOT, path));
      * deliberately left BYTE-IDENTICAL — Round 4 originally appended `&& npm run …` to it
      * and this check caught it, which is the check working as intended.
      */
+    // Permit only the reviewed A4/A5 test commands. All previous checks remain in force.
     const allowed =
+      [
+        "\"test:admin-a45\": \"npm run test:admin-a45:contract && npm run test:admin-a45:fixtures && npm run test:admin-a45:regression && npm run test:admin-a45:bff\"",
+        "\"test:admin-a45\": \"node scripts/admin-a45-aggregate.cjs\"",
+        "\"test:admin-a45:contract\": \"node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a45-contract-check.ts\"",
+        "\"test:admin-a45:fixtures\": \"node scripts/run-a2-strict-typescript-check.cjs scripts/a45-fixture-guard.ts\"",
+        "\"test:admin-a45:regression\": \"node --test tests/a45/regression.cjs\"",
+        "\"test:admin-a45:browser\": \"node tests/a45/stage0-browser.cjs\"",
+        "\"test:admin-a45:bff\": \"node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a45-stage0-bff-check.ts\"",
+        "\"test:admin-a45:all\": \"npm run test:admin-a45 && npm run typecheck\""
+].includes(line.slice(1).trim().replace(/,$/,"")) ||
       /test:admin-a2/.test(line) ||
       /^[+-]\s*"test:admin-a3": "node scripts\/run-a2-strict-typescript-check\.cjs scripts\/admin-a3-contract-and-pipeline-check\.ts",?$/.test(line) ||
       /^[+-]\s*"test:admin-a3:behavior": "node tests\/a3\/run-all\.mjs",?$/.test(line) ||

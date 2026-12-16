@@ -1,0 +1,73 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 202,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"2\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "INVESTMENT_FUNDING_VERIFY",
+   "reason": "Posted deposit covers the instruction."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "INVESTMENT_FUNDING_VERIFY",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "investment",
+    "id": "00000000-0000-4000-8000-000000000301",
+    "staffId": null,
+    "displayName": null,
+    "version": 2
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "investments.prepare",
+   "requiredCheckerPermission": "investments.funding.verify",
+   "reason": "Synthetic request reason for the fixture.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "INVESTMENT_FUNDING_VERIFY",
+    "investmentReference": "SFV-000000009D",
+    "accountReference": "SFI-0000000035",
+    "amountMinor": "25000000",
+    "currency": "NGN"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2026-12-02T08:15:00.000Z",
+   "expiresAt": "2026-12-09T08:15:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -71,6 +71,13 @@ import {
   type A3OperationId,
   type A3PathParam,
 } from "./operations-a3";
+import {
+  a45OperationPath,
+  getA45Operation,
+  isA45OperationId,
+  type A45OperationId,
+  type A45PathParam,
+} from "./operations-a45";
 
 /** Upstream base — the origin and prefix the backend serves the admin API under. */
 export const ADMIN_API_PREFIX = "/api/v1/admin";
@@ -164,7 +171,7 @@ export type AdminCallInput = {
    * precisely so that a phase cannot quietly grow it. `resolveOperation` gained a
    * branch, not a fallback.
    */
-  operation: AdminOperationId | A2OperationId | A3OperationId;
+  operation: AdminOperationId | A2OperationId | A3OperationId | A45OperationId;
   /**
    * Path parameters. `factorId` (A1); `staffId`/`roleKey`/`approvalId` (A2);
    * `investorId`/`accountId`/`bankDetailsId`/`quarantineId`/`portfolioId` (A3).
@@ -222,9 +229,9 @@ export type AdminCallResult =
  * assumed here — so `credential` is taken from the resolved table row.
  */
 export type ResolvedOperation = {
-  table: "A1" | "A2" | "A3";
+  table: "A1" | "A2" | "A3" | "A4" | "A5";
   id: string;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH";
   path: string;
   credential: AdminCredential;
   csrf: boolean;
@@ -233,8 +240,8 @@ export type ResolvedOperation = {
 };
 
 export function resolveOperation(
-  id: AdminOperationId | A2OperationId | A3OperationId,
-  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>>,
+  id: AdminOperationId | A2OperationId | A3OperationId | A45OperationId,
+  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>> & Partial<Record<A45PathParam, string>>,
 ): { ok: true; op: ResolvedOperation } | { ok: false; status: number; problem: string } {
   if (isA2OperationId(id)) {
     const op = getA2Operation(id);
@@ -273,6 +280,37 @@ export function resolveOperation(
       ok: true,
       op: {
         table: "A3",
+        id: op.id,
+        method: op.method,
+        path,
+        credential: "session",
+        csrf: op.csrf,
+        stepUp: op.stepUp,
+        activity: op.activity,
+      },
+    };
+  }
+
+  /**
+   * ── PHASES A4 + A5 ──────────────────────────────────────────────────────
+   * Checked BEFORE the A1 fallback for exactly the reason A3 is: the fallback calls
+   * `getOperation(id as AdminOperationId)`, which THROWS for an id it does not know.
+   * An A4/A5 id reaching that line would be an unhandled exception in the gateway
+   * rather than a clean refusal.
+   *
+   * The table is resolved through `getA45Operation`, which looks the id up in the
+   * A4 and A5 arrays, so an id that is in NEITHER is refused here rather than being
+   * cast into the A1 table. `isA45OperationId` is the membership test and it is the
+   * only way an A4/A5 id can enter this function.
+   */
+  if (isA45OperationId(id)) {
+    const op = getA45Operation(id);
+    const path = a45OperationPath(op, params ?? {});
+    if (!path) return { ok: false, status: 400, problem: "invalid-operation-parameter" };
+    return {
+      ok: true,
+      op: {
+        table: op.gate,
         id: op.id,
         method: op.method,
         path,

@@ -28,6 +28,9 @@
  * `"use client"` component, and a framework import here breaks the client build.
  */
 
+import { isA45StepUpAction } from "./step-up-registry";
+import { validApprovalDetails051 } from "./a45-contract-051-validate";
+
 import type {
   ApprovalView,
   AvailableAction,
@@ -168,6 +171,8 @@ export function validateApproval(value: unknown): Validated<ApprovalView> {
   if (value.decisionMode !== "MAKER_CHECKER" && value.decisionMode !== "INDEPENDENT_AUTHORIZATION") {
     return bad("approval decisionMode is not a contract value");
   }
+  if (isA45StepUpAction(value.action) && value.details != null && !validApprovalDetails051(value.details, value.action))
+    return bad("financial approval details do not match the 0.5.1 contract");
   if (!isVersion(value.version)) return bad("approval version is not a whole number");
   if (!isNonEmptyString(value.etag, 40)) return bad("approval etag is missing");
   if (value.authorityNotBefore !== null && value.authorityNotBefore !== undefined && !isTimestamp(value.authorityNotBefore)) {
@@ -239,13 +244,14 @@ export function validateCapabilities(value: unknown): Validated<GovernanceCapabi
   if (!Array.isArray(value.permissions)) return bad("permissions is not an array");
   if (!value.permissions.every((p) => typeof p === "string")) return bad("permissions contains a non-string");
 
-  const actions: Record<string, { request: boolean; decide: boolean; makerPermission?: string; checkerPermission?: string }> = {};
+  const actions: Record<string, { request: boolean; decide: boolean; makerPermission?: string; checkerPermission?: string; feature?: "ENABLED"|"UNAVAILABLE" }> = {};
   if (value.actions !== undefined) {
     if (!isObject(value.actions)) return bad("actions is not an object");
     for (const [key, raw] of Object.entries(value.actions)) {
       if (!isObject(raw)) continue; // unreadable entry ⇒ omitted ⇒ denied
       actions[key] = {
         request: raw.request === true,
+        ...(raw.feature === "ENABLED" || raw.feature === "UNAVAILABLE" ? {feature:raw.feature} : {}),
         decide: raw.decide === true,
         ...(typeof raw.makerPermission === "string" ? { makerPermission: raw.makerPermission } : {}),
         ...(typeof raw.checkerPermission === "string" ? { checkerPermission: raw.checkerPermission } : {}),

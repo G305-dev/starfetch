@@ -45,23 +45,32 @@ import {
 import { send, A2ApiError } from "@/lib/admin-api/a2-client";
 import { classifyA2Error, blockedIntentView, type A2ErrorView } from "@/lib/admin-api/a2-errors";
 import { serializeA2Body, approveRequiresIdentity } from "@/lib/admin-api/a2-body-shared";
-import type { ApprovalPage, ApprovalView, GovernanceCapabilities } from "@/lib/admin-api/a2-contracts";
+import type { ApprovalPage, ApprovalView } from "@/lib/admin-api/a2-contracts";
 import { validateApproval, validatePage } from "@/lib/admin-api/a2-validate";
+import { formatMinor } from "@/lib/admin-api/a45-money";
 import { checkApproved, checkRejected, checkCancelled } from "@/lib/admin-api/a2-mutation-results";
 import { reconcileUncertain, decisionAfterReconcile, cancellationAfterReconcile } from "@/lib/admin-api/a2-uncertainty";
 import type { Reservation } from "@/lib/admin-api/a2-intent-adapter";
 import { APPROVAL_STATUSES, DECISION_MODES } from "@/lib/admin-api/a2-enums";
 import {
   ALL_APPROVAL_ACTIONS,
-  approvalActionLabel,
-  approvalStatusCopy,
+  approvalActionLabel as legacyActionLabel,
   targetTypeLabel,
-  isA3ApprovalActionName,
 } from "@/lib/admin-api/a3-enums";
+
+import {approvalNames,labels,isFinancialApproval,financialDecision,financialCancel,resourceLink,proposalUI} from "@/lib/admin-api/a45-policy";
+import {MoneyFlowVerification051} from "./MoneyFlowVerification051";
+import {THREE_PERSON,hasIndependentVerification051} from "@/lib/admin-api/money-flow-051-policy";
+import {A45_PATH,readA45One} from "@/lib/admin-api/a45-client";
+import {useA45Resource} from "@/components/admin/a4/useA45";
+import {useProposalScope} from "@/components/admin/a4/A45Actions";
+import {useViewerActor,useViewerPermissions} from "@/components/admin/live/ViewerPermissions";
+const approvalActionLabel=(key:string)=>isFinancialApproval(key)?labels[key]:legacyActionLabel(key);
 
 /** The handoff's blockedReason copy, verbatim. */
 function blockedCopy(reason: string | null | undefined, requiredPermission?: string): string {
   switch (reason) {
+    case "INDEPENDENT_ACTOR_REQUIRED": return "A different authorised checker must approve. An eligible independent checker may reject.";
     case "SELF_APPROVAL": return "You made this request";
     case "AFFECTED_PARTY": return "This request concerns you";
     case "MISSING_PERMISSION": return `Needs ${requiredPermission ?? "a permission you do not hold"}`;
@@ -313,6 +322,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
    */
   const submitCancel = async (reason: string) => {
     if (!detail) return;
+    if (isFinancialApproval(detail.action) && (!proposalUI() || !financialCancel(detail, actorStaffId))) return;
     // Second guard behind the disabled button: a dupe click cannot reach the wire,
     // and a cancellation whose outcome is still unknown must not be re-sent.
     if (cancelBusy || (selectedId ? uncertainCancels.has(selectedId) : false)) return;
@@ -595,7 +605,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
     } finally {
       setCancelReloading(false);
     }
-  }, [refetchDetailAfterUncertain]);
+  }, [refetchDetailAfterUncertain, markCancelUncertain]);
 
   /**
    * THE DECISION RELOAD, WHICH ROUND 5 GOT WRONG.
@@ -717,7 +727,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
                  * keep their established wording.
                  */
                 { key: "action", label: "Action", value: action, set: setAction,
-                  options: [{ value: "", label: "All actions" }, ...ALL_APPROVAL_ACTIONS.map((a) => ({ value: a, label: approvalActionLabel(a) }))] },
+                  options: [{ value: "", label: "All actions" }, ...ALL_APPROVAL_ACTIONS.map((a) => ({ value: a, label: approvalActionLabel(a) })), ...approvalNames.map(a=>({value:a,label:approvalActionLabel(a)}))] },
                 { key: "mine", label: "Ownership", value: mine, set: setMine,
                   options: [{ value: "", label: "Anyone" }, { value: "made", label: "I made" }, { value: "decided", label: "I decided" }] },
               ] as const).map((filter) => (
@@ -944,6 +954,12 @@ function ApprovalDetailPanel({
   /** Refetches this approval; releases the uncertain state ONLY on success. */
   onReload: () => void;
 }) {
+  const actor=useViewerActor();
+  const permissions=useViewerPermissions();
+  const financial=!!approval&&isFinancialApproval(approval.action);
+  const {scope}=useProposalScope(financial);
+  const verificationNeeded=!!approval&&THREE_PERSON.has(String(approval.action));
+  const verification=useA45Resource<Parameters<typeof MoneyFlowVerification051>[0]["status"]>(proposalUI()&&approval&&verificationNeeded&&approval.status==="PENDING"?A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}):null,approval?.version);
   if (state === "loading") return <Card><SkeletonRows rows={4} cols={3} /></Card>;
   /*
    * A FAILED RELOAD MUST NOT BE ABLE TO HIDE AN UNRESOLVED DECISION.
@@ -963,6 +979,12 @@ function ApprovalDetailPanel({
     return null;
   }
 
+  const link=resourceLink(approval);
+  const decisionAllowed=(kind:"approve"|"reject")=>financial
+    ? proposalUI()&&financialDecision(approval,scope,actor,kind,verification.status==="ready"?verification.value:undefined)&&permissions.includes(approval.requiredCheckerPermission??"")
+    : ALL_APPROVAL_ACTIONS.includes(approval.action);
+  const canApprove=approval.viewer.canApprove&&decisionAllowed("approve");
+  const canReject=approval.viewer.canReject&&decisionAllowed("reject");
   const independent = approval.decisionMode === "INDEPENDENT_AUTHORIZATION";
   const authorizerName =
     (approval.authorizer && "displayName" in approval.authorizer ? approval.authorizer.displayName : undefined) ??
@@ -979,6 +1001,11 @@ function ApprovalDetailPanel({
         <div>
           <h2 className="text-base font-extrabold text-star-900">{approvalActionLabel(approval.action)}</h2>
           <p className="font-mono text-[11px] text-star-muted">{approval.id}</p>
+          {financial&&<div className="mt-2 text-xs text-star-muted">
+            <p>Source record {approval.target?.displayName??approval.target?.id??"Unavailable"}</p>
+            {link&&<a className="font-bold text-star-900 underline" href={link}>View source record</a>}
+            <p>Review the current version and supporting evidence before deciding. Approval does not confirm settlement.</p>
+          </div>}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <ApprovalStatusPill status={approval.status} />
             <DecisionModePill mode={approval.decisionMode} />
@@ -990,6 +1017,12 @@ function ApprovalDetailPanel({
           <RefreshCw size={13} aria-hidden="true" /> Reload
         </button>
       </div>
+
+      {verificationNeeded&&proposalUI()&&approval.status==="PENDING"&&<>
+        {verification.status==="loading"&&<p>Loading verification status…</p>}
+        {(verification.status==="error"||verification.status==="unavailable")&&<p role="alert">Verification status unavailable. Approval remains disabled.</p>}
+        {verification.status==="ready"&&verification.value&&<MoneyFlowVerification051 approval={approval} actor={actor} permissions={permissions} status={verification.value} onChanged={verification.retry}/>}
+      </>}
 
       {/*
         THE INDEPENDENT AUTHORIZATION STATEMENT.
@@ -1063,7 +1096,7 @@ function ApprovalDetailPanel({
             {Object.entries(approval.details).map(([k, v]) => (
               <div key={k} className="text-[11px]">
                 <dt className="text-star-muted">{k.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
-                <dd className="break-words font-mono text-star-900">{typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}</dd>
+                <dd className="break-words font-mono text-star-900">{v == null ? "Not available" : k.endsWith("Minor") && typeof v === "string" ? formatMinor(v, typeof approval.details?.currency === "string" ? approval.details.currency : "") : typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}</dd>
               </div>
             ))}
           </dl>
@@ -1114,12 +1147,12 @@ function ApprovalDetailPanel({
       {!independent && pending && !stale && (
         <div className="mt-4 border-t border-star-200 pt-4">
           <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-star-muted">Your decision</p>
-          {(approval.viewer.canApprove || approval.viewer.canReject) && !coolOffActive && !decisionUncertain ? (
+          {(canApprove || canReject) && !coolOffActive && !decisionUncertain ? (
             <div className="flex flex-wrap gap-2">
-              {approval.viewer.canApprove && (
+              {canApprove && (
                 <button type="button" className={button} onClick={() => onDecide("approve")}>Approve</button>
               )}
-              {approval.viewer.canReject && (
+              {canReject && (
                 <button type="button" className={button + " !bg-red-700 hover:!bg-red-800"} onClick={() => onDecide("reject")}>Reject</button>
               )}
             </div>
@@ -1140,7 +1173,7 @@ function ApprovalDetailPanel({
             answer to "may this viewer withdraw this?", and it is the only thing that
             should gate the button.
           */}
-          {approval.viewer.canCancel && (
+          {approval.viewer.canCancel && (!financial || (proposalUI() && financialCancel(approval,actor))) && (
             <div className="mt-2">
               {cancelUncertain ? (
                 /*
@@ -1224,6 +1257,11 @@ function DecisionDialog({
    */
   onUncertain: (view: A2ErrorView) => void;
 }) {
+  const actor=useViewerActor();
+  const live=useRef(true),submitLock=useRef(false);
+  const currentDecision=useRef({id:approval.id,version:approval.version,actor});
+  currentDecision.current={id:approval.id,version:approval.version,actor};
+  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
   const [reason, setReason] = useState("");
   const [identityVerified, setIdentityVerified] = useState(false);
   const [stage, setStage] = useState<"form" | "stepup">("form");
@@ -1249,51 +1287,11 @@ function DecisionDialog({
   const reasonOk = reason.trim().length >= 8;
   const binding = kind === "approve" ? approval.viewer.stepUp?.approve : approval.viewer.stepUp?.reject;
 
-  /** The exact bytes this decision will send, so the reservation and grant agree. */
-  const decisionIntent = () => ({
-    operation: kind === "approve" ? "governance.approve" : "governance.reject",
-    targetId: approval.id,
-    targetVersion: approval.version,
-    bodyText,
-  });
-
-  /**
-   * RESERVE THE DECISION BEFORE REQUESTING STEP-UP.
-   *
-   * Approve and reject are the highest-consequence mutations in the portal, and they
-   * were claimed only after re-authentication. An operator whose earlier decision on
-   * this approval was still unresolved therefore completed a full step-up challenge
-   * before learning that nothing would be sent — and the refusal arrived from inside
-   * the callback that was meant to execute the decision.
-   *
-   * Returning false stops the flow BEFORE the challenge is requested. Deciding twice —
-   * once to approve and once to reject — is the worst outcome the Approval Center can
-   * produce, so a refusal must send nothing at all.
-   */
-  const reserveForStepUp = (): boolean => {
-    const claim = idempotency.begin(decisionIntent());
-    if (!claim.ok) {
-      onError(blockedIntentView(claim.reason));
-      return false;
-    }
-    /*
-     * KEEP THE RESERVATION.
-     *
-     * Without this the decision settled with `undefined`, so `settle`/`settleError`
-     * fell back to "whatever is current" — or to nothing at all — and the approval
-     * stayed blocked after a response the portal had already classified. The
-     * reservation is the identity of THIS decision: its operation, target, version,
-     * exact body and key.
-     */
-    setDecisionReservation(claim.reservation);
-    return true;
-  };
-
   const submit = async (stepUpToken: string) => {
     // INTENT-BOUND, like every other mutation: an identical retry replays, an edited
     // decision mints a new key instead of earning IDEMPOTENCY_KEY_REUSED.
     /*
-     * RESERVED BEFORE THE STEP-UP, IN `reserveForStepUp`. The key can only be absent
+     * RESERVED BEFORE THE STEP-UP. The key can only be absent
      * here if that reservation was lost, which would mean a decision could be sent
      * with a key nobody claimed — so it is refused rather than re-minted.
      */
@@ -1314,6 +1312,15 @@ function DecisionDialog({
         ),
       );
       return;
+    }
+    if(submitLock.current)return;
+    submitLock.current=true;
+    if(kind==="approve"&&THREE_PERSON.has(String(approval.action))){
+      try {
+        const fresh=await readA45One<unknown>(A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}));
+        if(!live.current || currentDecision.current.id!==approval.id || currentDecision.current.version!==approval.version || currentDecision.current.actor!==actor){submitLock.current=false;return;}
+        if(!hasIndependentVerification051(fresh,approval,actor)){submitLock.current=false;onError(blockedIntentView("Independent verification is missing, stale, or belongs to an ineligible actor. Reload before approving."));return;}
+      } catch {submitLock.current=false;if(live.current)onError(blockedIntentView("Independent verification could not be confirmed. Nothing was sent."));return;}
     }
     try {
       idempotency.markTransmitted(reservation);
@@ -1489,14 +1496,7 @@ function DecisionDialog({
               if (identityRequired) fields.identityVerified = true;
               const bytes = serializeA2Body(kind === "approve" ? "approvalApprove" : "approvalReject", fields);
               setBodyText(bytes);
-              /*
-               * RESERVE THESE EXACT BYTES, THEN ASK FOR STEP-UP.
-               *
-               * `reserveForStepUp` reads `bodyText` from state, which React has not
-               * committed yet, so it is given the bytes directly here. The grant and
-               * the reservation must fingerprint the same string or the backend
-               * refuses the request with SIGNATURE_BODY_MISMATCH.
-               */
+              // Reserve the exact bytes before React updates bodyText.
               const claim = idempotency.begin({
                 operation: kind === "approve" ? "governance.approve" : "governance.reject",
                 targetId: approval.id,
