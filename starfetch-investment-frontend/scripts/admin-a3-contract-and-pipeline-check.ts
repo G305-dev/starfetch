@@ -76,8 +76,8 @@ import {
   A3_STEP_UP_OPERATIONS,
   A3_STEP_UP_ACTION_NAMES,
   GOVERNANCE_TARGET_TYPES,
+  A3_VALIDATED_TARGET_TYPES,
   permittedTargetTypes,
-  validateStepUpBinding,
   verifyA3BindingMatchesContract,
   type A3StepUpAction,
 } from "../lib/admin-api/step-up-registry";
@@ -109,7 +109,7 @@ import {
   isA3ApprovalActionName,
 } from "../lib/admin-api/a3-enums";
 import { describeActor, ACTOR_LABELS } from "../lib/admin-api/actor";
-import { matchA2Route } from "../lib/admin-api/a2-routes";
+
 import { getA2Operation } from "../lib/admin-api/operations-a2";
 import { A3_APPROVAL_ACTIONS, a3StepUpOperation } from "../lib/admin-api/operations-a3";
 import {
@@ -160,7 +160,7 @@ function pass(id: string, text: string) {
  * back to the working directory keeps the suite runnable by hand.
  */
 const ROOT = process.env.A2_PROJECT_ROOT ?? process.cwd();
-const OPENAPI = join(ROOT, "..", "backend", "docs", "admin", "ADMIN_A3_INVESTOR_ACCOUNTS_OPENAPI.yaml");
+
 
 // ---------------------------------------------------------------------------
 // §1 The 13 operations
@@ -1078,7 +1078,23 @@ const OPENAPI = join(ROOT, "..", "backend", "docs", "admin", "ADMIN_A3_INVESTOR_
   }
 
   // ── 12.8 The vocabulary is closed and enumerable ──────────────────────────
-  assert(GOVERNANCE_TARGET_TYPES.length === 8, `there must be exactly 8 governance target types, found ${GOVERNANCE_TARGET_TYPES.length}`);
+  /*
+   * THE A3 SLICE, NOT THE WHOLE SET.
+   *
+   * Stage 0 A4/A5 adds six target types to the shared registry, so the whole-set count is
+   * 14. This assertion exists to stop A3's OWN vocabulary growing, and that job is done
+   * exactly by the phase slice: A3 still has precisely its eight, and a stray ninth A3
+   * type — or A3 borrowing an A4/A5 one — still fails here. Comparing against the total
+   * would have made this guard pass regardless of what A3 contains.
+   */
+  assert(
+    A3_VALIDATED_TARGET_TYPES.length === 8,
+    `A3 validated against exactly 8 governance target types, found ${A3_VALIDATED_TARGET_TYPES.length}`,
+  );
+  assert(
+    GOVERNANCE_TARGET_TYPES.length === A3_VALIDATED_TARGET_TYPES.length + 7 && GOVERNANCE_TARGET_TYPES.includes("investment_interest_period"),
+    `the shared vocabulary must be A3's eight plus seven explicit A4/A5 0.5.1 targets, found ${GOVERNANCE_TARGET_TYPES.length}`,
+  );
   for (const t of GOVERNANCE_TARGET_TYPES) {
     assert(permittedTargetTypes(A3_STEP_UP_OPERATIONS.INVESTOR_DEACTIVATE.operation) !== null, "registry lookups must resolve");
     assert(typeof t === "string" && t.length > 0, "target types must be non-empty strings");

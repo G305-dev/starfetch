@@ -1,0 +1,79 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/reconciliation/{itemId}",
+ "operationId": "getReconciliationItem",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "itemId": "00000000-0000-4000-8000-000000000801",
+   "status": "CANDIDATE",
+   "statementId": "00000000-0000-4000-8000-000000000701",
+   "statementReference": "SFS-00000000NX",
+   "statementLineId": "00000000-0000-4000-8000-000000000711",
+   "lineDate": "2026-12-01",
+   "direction": "CREDIT",
+   "amountMinor": "50000000",
+   "currency": "NGN",
+   "referenceMasked": "********7Q2K",
+   "candidateTransactionId": "00000000-0000-4000-8000-000000000501",
+   "matchedTransactionId": null,
+   "mismatchReasonCode": null,
+   "resolutionCode": null,
+   "version": 1,
+   "etag": "\"1\"",
+   "createdAt": "2026-12-02T08:15:00.000Z",
+   "resolvedAt": null,
+   "candidates": [
+    {
+     "transactionId": "00000000-0000-4000-8000-000000000501",
+     "transactionReference": "SFT-00000000FN",
+     "amountMinor": "50000000",
+     "currency": "NGN",
+     "status": "POSTED"
+    }
+   ],
+   "history": [
+    {
+     "occurredAt": "2026-12-02T08:15:00.000Z",
+     "event": "STATEMENT_LINE_IMPORTED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "CANDIDATE"
+    }
+   ],
+   "availableActions": {
+    "RECONCILIATION_MATCH": {
+     "state": "AVAILABLE",
+     "requiredPermission": "finance.reconcile",
+     "blockers": [],
+     "checkerPermission": "finance.reconcile.approve"
+    },
+    "RECONCILIATION_RESOLVE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "finance.reconcile",
+     "blockers": [],
+     "checkerPermission": "finance.reconcile.approve"
+    }
+   },
+   "stepUp": {
+    "RECONCILIATION_MATCH": {
+     "operation": "governance.request.RECONCILIATION_MATCH",
+     "targetType": "reconciliation_item",
+     "targetId": "00000000-0000-4000-8000-000000000801",
+     "targetVersion": 1
+    },
+    "RECONCILIATION_RESOLVE": {
+     "operation": "governance.request.RECONCILIATION_RESOLVE",
+     "targetType": "reconciliation_item",
+     "targetId": "00000000-0000-4000-8000-000000000801",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,200 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/summary",
+ "operationId": "getFinanceSummary",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "asOf": "2026-12-02T08:15:00.000Z",
+   "policyMode": "PRODUCTION",
+   "totalsByCurrency": [
+    {
+     "currency": "NGN",
+     "journalCount": 2,
+     "postedDebitMinor": "75000000",
+     "postedCreditMinor": "75000000",
+     "accounts": [
+      {
+       "ledgerAccountCode": "1010",
+       "name": "Client money bank clearing",
+       "class": "ASSET",
+       "normalBalance": "DEBIT",
+       "debitMinor": "50000000",
+       "creditMinor": "0",
+       "balanceMinor": "50000000"
+      },
+      {
+       "ledgerAccountCode": "2010",
+       "name": "Investor cash held",
+       "class": "LIABILITY",
+       "normalBalance": "CREDIT",
+       "debitMinor": "25000000",
+       "creditMinor": "50000000",
+       "balanceMinor": "25000000"
+      },
+      {
+       "ledgerAccountCode": "2020",
+       "name": "Investor investment principal",
+       "class": "LIABILITY",
+       "normalBalance": "CREDIT",
+       "debitMinor": "0",
+       "creditMinor": "25000000",
+       "balanceMinor": "25000000"
+      },
+      {
+       "ledgerAccountCode": "2990",
+       "name": "Adjustment suspense",
+       "class": "LIABILITY",
+       "normalBalance": "CREDIT",
+       "debitMinor": "0",
+       "creditMinor": "0",
+       "balanceMinor": "0"
+      },
+      {
+       "ledgerAccountCode": "5010",
+       "name": "Investment return expense",
+       "class": "EXPENSE",
+       "normalBalance": "DEBIT",
+       "debitMinor": "0",
+       "creditMinor": "0",
+       "balanceMinor": "0"
+      }
+     ],
+     "investorCashMinor": "25000000",
+     "investorPrincipalMinor": "25000000",
+     "reservedMinor": "10000000",
+     "availableInvestorCashMinor": "15000000"
+    }
+   ],
+   "reconciliationCounts": {
+    "unmatched": 1,
+    "candidate": 1,
+    "exceptions": 0,
+    "matched": 0,
+    "resolved": 0
+   },
+   "adjustments": [
+    {
+     "currency": "NGN",
+     "version": 0,
+     "etag": "\"0\"",
+     "availableActions": {
+      "LEDGER_ADJUSTMENT": {
+       "state": "BLOCKED",
+       "requiredPermission": "finance.adjustment.request",
+       "blockers": [
+        "POLICY_NOT_CONFIGURED"
+       ],
+       "checkerPermission": "finance.approve"
+      }
+     },
+     "stepUp": {
+      "LEDGER_ADJUSTMENT": {
+       "operation": "governance.request.LEDGER_ADJUSTMENT",
+       "targetType": "ledger_currency",
+       "targetId": "NGN",
+       "targetVersion": 0
+      }
+     }
+    }
+   ],
+   "pendingPolicies": [
+    {
+     "id": "POL-01",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Chart of accounts and account classification (proposed codes 1010/2010/2020/2990/5010)."
+    },
+    {
+     "id": "POL-02",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Posting templates for deposit, withdrawal, investment booking, maturity settlement, reversal."
+    },
+    {
+     "id": "POL-03",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "title": "Return calculation policy (rate basis, day count, rounding, start/end dates). Only SYNTHETIC_SIMPLE_ACT365_FLOOR exists, for synthetic tests."
+    },
+    {
+     "id": "POL-04",
+     "status": "UNSUPPORTED",
+     "owner": "Finance + Compliance",
+     "title": "Early / partial redemption (penalties, accrued return, notice). Not implemented: INVESTMENT_REDEMPTION is always blocked."
+    },
+    {
+     "id": "POL-05",
+     "status": "UNSUPPORTED",
+     "owner": "Finance + Compliance",
+     "title": "Rollover (new terms, capitalised return, consent). Not implemented: INVESTMENT_ROLLOVER is always blocked."
+    },
+    {
+     "id": "POL-06",
+     "status": "PENDING",
+     "owner": "Finance + Operations",
+     "title": "Settlement evidence standard (accepted methods, retention, who may attest a payer/payee match)."
+    },
+    {
+     "id": "POL-07",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Partial / excess payments: exact amount only; a mismatch blocks settlement and is handled by FAILED + a new exact draft."
+    },
+    {
+     "id": "POL-08",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Business date, time zone and cut-off for maturity due dates (synthetic: UTC calendar date)."
+    },
+    {
+     "id": "POL-09",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "title": "Proposed permission keys products.deactivate.request, transactions.settle.request, maturities.settlement.request."
+    },
+    {
+     "id": "POL-10",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Accounting treatment and funding of investment returns (proposed expense account 5010)."
+    },
+    {
+     "id": "POL-11",
+     "status": "PENDING",
+     "owner": "Finance + Operations",
+     "title": "Bank statement source, format and retention (synthetic JSON lines only)."
+    },
+    {
+     "id": "POL-12",
+     "status": "PENDING",
+     "owner": "Finance",
+     "title": "Manual adjustments: allowed accounts (proposed: 1010 and 2990 only) and evidence."
+    },
+    {
+     "id": "POL-13",
+     "status": "PENDING",
+     "owner": "Finance + Compliance",
+     "title": "Opening balances and legacy portfolio/transaction rows: none are migrated; legacy rows stay read-only."
+    },
+    {
+     "id": "POL-14",
+     "status": "PENDING",
+     "owner": "Compliance",
+     "title": "JOINT account eligibility (A3 joint activation is blocked; JOINT products cannot be invested in)."
+    },
+    {
+     "id": "POL-15",
+     "status": "PENDING",
+     "owner": "Operations",
+     "title": "Staffing: the code enforces at least three distinct eligible people per investment (preparer, funding verifier, booker) and per transaction (preparer, approver, settlement verifier); a fourth independent approver is recommended."
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

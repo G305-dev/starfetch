@@ -33,7 +33,9 @@
  */
 
 import { type A2Operation, type A2OperationId, A2_ROLE_KEYS, getA2Operation } from "./operations-a2";
-import { STAFF_STATUSES, APPROVAL_ACTIONS, APPROVAL_STATUSES, DECISION_MODES, SECURITY_CATEGORIES, SECURITY_OUTCOMES } from "./a2-enums";
+import { ALL_APPROVAL_ACTIONS } from "./a3-enums";
+import { approvalNames } from "./a45-policy";
+import { STAFF_STATUSES, APPROVAL_STATUSES, DECISION_MODES, SECURITY_CATEGORIES, SECURITY_OUTCOMES } from "./a2-enums";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -85,7 +87,7 @@ export const QUERY_VALIDATORS: Record<string, Validator> = {
     SEARCH_RE.test(value) ? { ok: true, value } : { ok: false, reason: "Search must be 1–80 letters, digits, spaces or . , ' @ _ + -" },
   page: boundedInt(1, 10_000, "Page"),
   pageSize: boundedInt(1, 100, "Page size"),
-  action: oneOf(APPROVAL_ACTIONS, "Action"),
+  action: oneOf([...ALL_APPROVAL_ACTIONS,...approvalNames], "Action"),
   targetStaffId: uuid,
   mine: oneOf(["made", "decided"], "Ownership filter"),
   decisionMode: oneOf(DECISION_MODES, "Decision mode"),

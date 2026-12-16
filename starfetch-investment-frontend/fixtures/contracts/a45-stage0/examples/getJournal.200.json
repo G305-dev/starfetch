@@ -1,0 +1,53 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/ledger/{journalId}",
+ "operationId": "getJournal",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "journalId": "00000000-0000-4000-8000-000000000601",
+   "journalReference": "SFL-00000000JS",
+   "sourceType": "FINANCIAL_TRANSACTION",
+   "sourceId": "00000000-0000-4000-8000-000000000501",
+   "sourceReference": "SFT-00000000FN",
+   "postingTemplate": "DEPOSIT_SETTLED",
+   "currency": "NGN",
+   "totalDebitMinor": "50000000",
+   "totalCreditMinor": "50000000",
+   "entryCount": 2,
+   "postedAt": "2026-12-01T10:30:00.000Z",
+   "reversalOfJournalId": null,
+   "reversedByJournalId": null,
+   "approvalRequestId": "00000000-0000-4000-8000-000000000957",
+   "entries": [
+    {
+     "entryId": "00000000-0000-4000-8000-000000000611",
+     "lineNo": 1,
+     "ledgerAccountCode": "1010",
+     "ledgerAccountName": "Client money bank clearing",
+     "direction": "DEBIT",
+     "amountMinor": "50000000",
+     "investmentAccountId": null,
+     "accountReference": null,
+     "investmentId": null
+    },
+    {
+     "entryId": "00000000-0000-4000-8000-000000000612",
+     "lineNo": 2,
+     "ledgerAccountCode": "2010",
+     "ledgerAccountName": "Investor cash held",
+     "direction": "CREDIT",
+     "amountMinor": "50000000",
+     "investmentAccountId": "00000000-0000-4000-8000-000000000101",
+     "accountReference": "SFI-0000000035",
+     "investmentId": null
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

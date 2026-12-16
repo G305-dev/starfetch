@@ -1,0 +1,566 @@
+{
+  "$comment": "A4/A5 SYNTHETIC FIXTURES — TEST/DEV ONLY. See README_A45.md. Not a production data source. Conforms to STARFETCH_A4_A5_SHARED_CONTRACT.md v0.1 §4.",
+  "contractVersion": "0.1-proposed",
+  "generatedFor": "synthetic contract tests and interactive UI journeys",
+  "warning": "Every value here is invented for testing. No rate, amount, term or reference is an approved commercial term.",
+
+  "products": [
+    {
+      "productId": "11111111-1111-4111-8111-111111111111",
+      "productReference": "SYNTH-PROD-001",
+      "name": "[SYNTHETIC] Fixed Note — 90 day",
+      "solutionCode": "FIXED_NOTE",
+      "status": "PUBLISHED",
+      "version": 4,
+      "publishedTermVersionId": "21111111-1111-4111-8111-111111111111",
+      "createdAt": "2026-01-05T09:00:00Z",
+      "updatedAt": "2026-03-02T14:30:00Z",
+      "etag": "\"4\"",
+      "availableActions": {
+        "PRODUCT_APPROVE": { "state": "DENIED", "requiredPermission": "products.approve" },
+        "PRODUCT_PUBLISH": { "state": "DENIED", "requiredPermission": "products.publish" },
+        "PRODUCT_DEACTIVATE": { "state": "AVAILABLE", "requiredPermission": "products.publish" },
+        "PRODUCT_TERMS_CHANGE": { "state": "AVAILABLE", "requiredPermission": "products.rate-change.request", "checkerPermission": "products.approve" }
+      },
+      "stepUp": {
+        "PRODUCT_TERMS_CHANGE": { "operation": "governance.request.PRODUCT_TERMS_CHANGE", "targetType": "product", "targetId": "11111111-1111-4111-8111-111111111111", "targetVersion": 4 }
+      },
+      "currentTerms": {
+        "productTermVersionId": "21111111-1111-4111-8111-111111111111",
+        "version": 3,
+        "currency": "NGN",
+        "minAmountMinor": "50000000",
+        "maxAmountMinor": "5000000000",
+        "tenorDays": 90,
+        "annualRateBps": 1250,
+        "eligibility": ["INDIVIDUAL", "KYC_VERIFIED", "ACCOUNT_ACTIVE"],
+        "effectiveFrom": "2026-03-01",
+        "approvedAt": "2026-02-28T11:00:00Z",
+        "approvedByStaffId": "staff-redacted",
+        "termReference": "SYNTH-TERM-001"
+      },
+      "previousTerms": [
+        {
+          "productTermVersionId": "21111111-1111-4111-8111-11111111111a",
+          "version": 2,
+          "currency": "NGN",
+          "minAmountMinor": "50000000",
+          "maxAmountMinor": "5000000000",
+          "tenorDays": 90,
+          "annualRateBps": 1150,
+          "eligibility": ["INDIVIDUAL", "KYC_VERIFIED", "ACCOUNT_ACTIVE"],
+          "effectiveFrom": "2026-01-05",
+          "approvedAt": "2026-01-04T10:00:00Z",
+          "approvedByStaffId": "staff-redacted",
+          "termReference": "SYNTH-TERM-001"
+        }
+      ]
+    },
+    {
+      "productId": "11111111-1111-4111-8111-111111111112",
+      "productReference": "SYNTH-PROD-002",
+      "name": "[SYNTHETIC] Discretionary PM — draft",
+      "solutionCode": "DISCRETIONARY_PM",
+      "status": "DRAFT",
+      "version": 1,
+      "publishedTermVersionId": null,
+      "createdAt": "2026-03-10T08:00:00Z",
+      "updatedAt": "2026-03-10T08:00:00Z",
+      "etag": "\"1\"",
+      "availableActions": {
+        "PRODUCT_APPROVE": { "state": "AVAILABLE", "requiredPermission": "products.approve" },
+        "PRODUCT_PUBLISH": { "state": "BLOCKED", "requiredPermission": "products.publish", "blockers": ["PRODUCT_NOT_PUBLISHED"] },
+        "PRODUCT_TERMS_CHANGE": { "state": "AVAILABLE", "requiredPermission": "products.rate-change.request" }
+      },
+      "currentTerms": {
+        "productTermVersionId": "22222222-2222-4222-8222-222222222222",
+        "version": 1,
+        "currency": "NGN",
+        "minAmountMinor": "100000000",
+        "maxAmountMinor": null,
+        "tenorDays": null,
+        "annualRateBps": null,
+        "eligibility": ["INDIVIDUAL", "KYC_VERIFIED"],
+        "effectiveFrom": null,
+        "approvedAt": null,
+        "approvedByStaffId": null,
+        "termReference": null
+      },
+      "previousTerms": []
+    },
+    {
+      "$comment": "A product whose terms were never configured — every optional commercial term is null, which the UI must render as Not available, never as zero.",
+      "productId": "11111111-1111-4111-8111-111111111113",
+      "productReference": "SYNTH-PROD-003",
+      "name": "[SYNTHETIC] Non-Discretionary PM — policy not configured",
+      "solutionCode": "NON_DISCRETIONARY_PM",
+      "status": "DRAFT",
+      "version": 1,
+      "publishedTermVersionId": null,
+      "createdAt": "2026-03-12T10:00:00Z",
+      "updatedAt": "2026-03-12T10:00:00Z",
+      "etag": "\"1\"",
+      "availableActions": {
+        "PRODUCT_APPROVE": { "state": "BLOCKED", "requiredPermission": "products.approve", "blockers": ["POLICY_NOT_CONFIGURED"] },
+        "PRODUCT_TERMS_CHANGE": { "state": "AVAILABLE", "requiredPermission": "products.rate-change.request" }
+      },
+      "currentTerms": {
+        "productTermVersionId": "22222222-2222-4222-8222-222222222223",
+        "version": 1,
+        "currency": "NGN",
+        "minAmountMinor": "0",
+        "maxAmountMinor": null,
+        "tenorDays": null,
+        "annualRateBps": null,
+        "eligibility": [],
+        "effectiveFrom": null,
+        "approvedAt": null,
+        "approvedByStaffId": null,
+        "termReference": null
+      },
+      "previousTerms": []
+    }
+  ],
+
+  "investments": [
+    {
+      "$comment": "Booked investment: funding verified, booking done, amounts as recorded. currentValueMinor and totalReturnMinor are null because no valuation exists — the UI must say Not available, not zero.",
+      "investmentId": "33333333-3333-4333-8333-333333333331",
+      "investmentReference": "SYNTH-INV-001",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "accountReference": "SYNTH-ACC-001",
+      "productId": "11111111-1111-4111-8111-111111111111",
+      "productTermVersionId": "21111111-1111-4111-8111-111111111111",
+      "solutionCode": "FIXED_NOTE",
+      "solutionName": "Fixed Note",
+      "amountInvestedMinor": "100000000",
+      "requestedAmountMinor": null,
+      "currency": "NGN",
+      "status": "BOOKED",
+      "startDate": "2026-03-01",
+      "maturityDate": "2026-05-30",
+      "currentValueMinor": null,
+      "totalReturnMinor": null,
+      "valuationStatus": null,
+      "valuationAsOf": null,
+      "version": 6,
+      "etag": "\"6\"",
+      "availableActions": {
+        "INVESTMENT_REDEMPTION": { "state": "AVAILABLE", "requiredPermission": "investments.redemption.request", "checkerPermission": "investments.redemption.approve" },
+        "INVESTMENT_ROLLOVER": { "state": "AVAILABLE", "requiredPermission": "investments.rollover.request", "checkerPermission": "investments.rollover.approve" },
+        "INVESTMENT_BOOK": { "state": "DENIED", "requiredPermission": "investments.book" }
+      },
+      "terms": {
+        "productTermVersionId": "21111111-1111-4111-8111-111111111111",
+        "version": 3,
+        "currency": "NGN",
+        "minAmountMinor": "50000000",
+        "maxAmountMinor": "5000000000",
+        "tenorDays": 90,
+        "annualRateBps": 1250,
+        "eligibility": ["INDIVIDUAL", "KYC_VERIFIED", "ACCOUNT_ACTIVE"],
+        "effectiveFrom": "2026-03-01",
+        "approvedAt": "2026-02-28T11:00:00Z",
+        "approvedByStaffId": "staff-redacted",
+        "termReference": "SYNTH-TERM-001"
+      },
+      "fundingTransactionId": "55555555-5555-4555-8555-555555555551",
+      "fundingVerifiedAt": "2026-03-01T09:15:00Z",
+      "bookedAt": "2026-03-01T10:00:00Z",
+      "agreementReference": "SYNTH-AGR-001",
+      "mandateReference": "SYNTH-MAN-001",
+      "lifecycle": [
+        { "at": "2026-02-25T09:00:00Z", "status": "DRAFT", "actorLabel": "Maker (synthetic)", "note": "Instruction prepared." },
+        { "at": "2026-02-25T11:00:00Z", "status": "PENDING_APPROVAL", "actorLabel": "Maker (synthetic)", "note": "Approval requested." },
+        { "at": "2026-02-26T09:00:00Z", "status": "APPROVED", "actorLabel": "Checker (synthetic)", "note": "Approved. Not funded." },
+        { "at": "2026-03-01T09:15:00Z", "status": "FUNDED", "actorLabel": "Finance (synthetic)", "note": "Funding verified against SYNTH-REF-001." },
+        { "at": "2026-03-01T10:00:00Z", "status": "BOOKED", "actorLabel": "Finance (synthetic)", "note": "Booked against verified funding." }
+      ],
+      "accountEligibility": {
+        "accountId": "44444444-4444-4444-8444-444444444441",
+        "accountReference": "SYNTH-ACC-001",
+        "eligible": true,
+        "blockers": [],
+        "kycStatus": "VERIFIED",
+        "accountStatus": "ACTIVE"
+      }
+    },
+    {
+      "$comment": "Approved but NOT funded — the exact state the contract insists must not be read as invested. The UI must show APPROVED and 'not funded' together.",
+      "investmentId": "33333333-3333-4333-8333-333333333332",
+      "investmentReference": "SYNTH-INV-002",
+      "accountId": "44444444-4444-4444-8444-444444444442",
+      "accountReference": "SYNTH-ACC-002",
+      "productId": "11111111-1111-4111-8111-111111111111",
+      "productTermVersionId": "21111111-1111-4111-8111-111111111111",
+      "solutionCode": "FIXED_NOTE",
+      "solutionName": "Fixed Note",
+      "amountInvestedMinor": null,
+      "requestedAmountMinor": "75000000",
+      "currency": "NGN",
+      "status": "APPROVED",
+      "startDate": null,
+      "maturityDate": null,
+      "currentValueMinor": null,
+      "totalReturnMinor": null,
+      "valuationStatus": null,
+      "valuationAsOf": null,
+      "version": 3,
+      "etag": "\"3\"",
+      "availableActions": {
+        "INVESTMENT_FUNDING_VERIFY": { "state": "BLOCKED", "requiredPermission": "investments.funding.verify", "blockers": ["SETTLEMENT_EVIDENCE_REQUIRED"] },
+        "INVESTMENT_BOOK": { "state": "BLOCKED", "requiredPermission": "investments.book", "blockers": ["FUNDING_NOT_VERIFIED"] },
+        "INVESTMENT_APPROVE": { "state": "PENDING_APPROVAL", "requiredPermission": "investments.approve", "approvalRequestId": "66666666-6666-4666-8666-666666666661" }
+      },
+      "terms": null,
+      "fundingTransactionId": null,
+      "fundingVerifiedAt": null,
+      "bookedAt": null,
+      "agreementReference": "SYNTH-AGR-002",
+      "mandateReference": null,
+      "lifecycle": [
+        { "at": "2026-03-05T09:00:00Z", "status": "DRAFT", "actorLabel": "Maker (synthetic)", "note": "Instruction prepared." },
+        { "at": "2026-03-06T09:00:00Z", "status": "APPROVED", "actorLabel": "Checker (synthetic)", "note": "Approved. No funding received." }
+      ],
+      "accountEligibility": {
+        "accountId": "44444444-4444-4444-8444-444444444442",
+        "accountReference": "SYNTH-ACC-002",
+        "eligible": true,
+        "blockers": [],
+        "kycStatus": "VERIFIED",
+        "accountStatus": "ACTIVE"
+      }
+    },
+    {
+      "$comment": "A draft blocked by A3: the account is not active, so no instruction may be prepared. This is the eligibility blocker journey.",
+      "investmentId": "33333333-3333-4333-8333-333333333333",
+      "investmentReference": "SYNTH-INV-003",
+      "accountId": "44444444-4444-4444-8444-444444444443",
+      "accountReference": "SYNTH-ACC-003",
+      "productId": "11111111-1111-4111-8111-111111111111",
+      "productTermVersionId": "21111111-1111-4111-8111-111111111111",
+      "solutionCode": "FIXED_NOTE",
+      "solutionName": "Fixed Note",
+      "amountInvestedMinor": null,
+      "requestedAmountMinor": "60000000",
+      "currency": "NGN",
+      "status": "DRAFT",
+      "startDate": null,
+      "maturityDate": null,
+      "currentValueMinor": null,
+      "totalReturnMinor": null,
+      "valuationStatus": null,
+      "valuationAsOf": null,
+      "version": 1,
+      "etag": "\"1\"",
+      "availableActions": {
+        "INVESTMENT_APPROVE": { "state": "BLOCKED", "requiredPermission": "investments.approve", "blockers": ["ACCOUNT_NOT_ACTIVE"] },
+        "INVESTMENT_FUNDING_VERIFY": { "state": "UNAVAILABLE", "requiredPermission": "investments.funding.verify" }
+      },
+      "terms": null,
+      "fundingTransactionId": null,
+      "fundingVerifiedAt": null,
+      "bookedAt": null,
+      "agreementReference": null,
+      "mandateReference": null,
+      "lifecycle": [
+        { "at": "2026-03-11T09:00:00Z", "status": "DRAFT", "actorLabel": "Maker (synthetic)", "note": "Instruction prepared against a suspended account." }
+      ],
+      "accountEligibility": {
+        "accountId": "44444444-4444-4444-8444-444444444443",
+        "accountReference": "SYNTH-ACC-003",
+        "eligible": false,
+        "blockers": ["ACCOUNT_NOT_ACTIVE", "KYC_NOT_VERIFIED"],
+        "kycStatus": "PENDING",
+        "accountStatus": "SUSPENDED"
+      }
+    }
+  ],
+
+  "maturities": [
+    {
+      "$comment": "Expected return present, payable and settled ABSENT. The contract forbids computing payable from principal+expected, so the UI shows only what the server said.",
+      "maturityId": "77777777-7777-4777-8777-777777777771",
+      "investmentId": "33333333-3333-4333-8333-333333333331",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "currency": "NGN",
+      "dueDate": "2026-05-30",
+      "principalMinor": "100000000",
+      "expectedReturnMinor": "3082180",
+      "payableMinor": null,
+      "status": "SCHEDULED",
+      "settlementTransactionId": null,
+      "version": 2,
+      "etag": "\"2\"",
+      "availableActions": {
+        "MATURITY_SETTLEMENT": { "state": "AVAILABLE", "requiredPermission": "maturities.settlement.verify", "checkerPermission": "maturities.settlement.verify" }
+      },
+      "investmentReference": "SYNTH-INV-001",
+      "accountReference": "SYNTH-ACC-001",
+      "settledAt": null,
+      "settledAmountMinor": null
+    },
+    {
+      "$comment": "Due but NOT settled — the state an operator most often misreads. payableMinor is null until settlement exists.",
+      "maturityId": "77777777-7777-4777-8777-777777777772",
+      "investmentId": "33333333-3333-4333-8333-333333333331",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "currency": "NGN",
+      "dueDate": "2026-04-01",
+      "principalMinor": "50000000",
+      "expectedReturnMinor": null,
+      "payableMinor": null,
+      "status": "DUE",
+      "settlementTransactionId": null,
+      "version": 3,
+      "etag": "\"3\"",
+      "availableActions": {
+        "MATURITY_SETTLEMENT": { "state": "BLOCKED", "requiredPermission": "maturities.settlement.verify", "blockers": ["POLICY_NOT_CONFIGURED"] }
+      },
+      "investmentReference": "SYNTH-INV-001",
+      "accountReference": "SYNTH-ACC-001",
+      "settledAt": null,
+      "settledAmountMinor": null
+    }
+  ],
+
+  "transactions": [
+    {
+      "$comment": "POSTED — the only status that means the ledger recorded movement. journalId and settledAt present.",
+      "transactionId": "55555555-5555-4555-8555-555555555551",
+      "transactionReference": "SYNTH-TXN-001",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "accountReference": "SYNTH-ACC-001",
+      "investmentId": "33333333-3333-4333-8333-333333333331",
+      "type": "INVESTMENT_FUNDING",
+      "status": "POSTED",
+      "amountMinor": "100000000",
+      "currency": "NGN",
+      "occurredAt": "2026-03-01T09:00:00Z",
+      "createdAt": "2026-02-28T16:00:00Z",
+      "version": 4,
+      "etag": "\"4\"",
+      "approvalRequestId": "66666666-6666-4666-8666-666666666662",
+      "settlementReferenceMasked": "SYNTH-REF-****-001",
+      "journalId": "88888888-8888-4888-8888-888888888881",
+      "availableActions": {
+        "TRANSACTION_REVERSE": { "state": "AVAILABLE", "requiredPermission": "transactions.reverse.request", "checkerPermission": "transactions.reverse.approve" }
+      },
+      "direction": "CREDIT",
+      "settlementEvidenceLabel": "Synthetic bank credit advice SYNTH-REF-001",
+      "settledAt": "2026-03-01T09:00:00Z",
+      "reversalOfTransactionId": null,
+      "reversedByTransactionId": null,
+      "journal": {
+        "journalId": "88888888-8888-4888-8888-888888888881",
+        "journalReference": "SYNTH-JRN-001",
+        "sourceType": "TRANSACTION",
+        "sourceId": "55555555-5555-4555-8555-555555555551",
+        "currency": "NGN",
+        "postedAt": "2026-03-01T09:00:05Z",
+        "entries": [
+          { "entryId": "99999999-9999-4999-8999-999999999991", "ledgerAccountCode": "BANK_SETTLEMENT", "direction": "DEBIT", "amountMinor": "100000000", "investmentAccountId": null },
+          { "entryId": "99999999-9999-4999-8999-999999999992", "ledgerAccountCode": "INVESTOR_FUNDS", "direction": "CREDIT", "amountMinor": "100000000", "investmentAccountId": "44444444-4444-4444-8444-444444444441" }
+        ],
+        "reversalOfJournalId": null,
+        "reversedByJournalId": null
+      }
+    },
+    {
+      "$comment": "APPROVED, not settled, not posted. Must never render as completed.",
+      "transactionId": "55555555-5555-4555-8555-555555555552",
+      "transactionReference": "SYNTH-TXN-002",
+      "accountId": "44444444-4444-4444-8444-444444444442",
+      "accountReference": "SYNTH-ACC-002",
+      "investmentId": null,
+      "type": "WITHDRAWAL",
+      "status": "APPROVED",
+      "amountMinor": "25000000",
+      "currency": "NGN",
+      "occurredAt": null,
+      "createdAt": "2026-03-08T11:00:00Z",
+      "version": 2,
+      "etag": "\"2\"",
+      "approvalRequestId": "66666666-6666-4666-8666-666666666663",
+      "settlementReferenceMasked": null,
+      "journalId": null,
+      "availableActions": {
+        "TRANSACTION_SETTLE": { "state": "BLOCKED", "requiredPermission": "transactions.settle.verify", "blockers": ["SETTLEMENT_EVIDENCE_REQUIRED"] }
+      },
+      "direction": "DEBIT",
+      "settlementEvidenceLabel": null,
+      "settledAt": null,
+      "reversalOfTransactionId": null,
+      "reversedByTransactionId": null,
+      "journal": null
+    },
+    {
+      "$comment": "A draft that is blocked for insufficient balance — the funds check journey.",
+      "transactionId": "55555555-5555-4555-8555-555555555553",
+      "transactionReference": "SYNTH-TXN-003",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "accountReference": "SYNTH-ACC-001",
+      "investmentId": null,
+      "type": "WITHDRAWAL",
+      "status": "DRAFT",
+      "amountMinor": "900000000",
+      "currency": "NGN",
+      "occurredAt": null,
+      "createdAt": "2026-03-12T15:00:00Z",
+      "version": 1,
+      "etag": "\"1\"",
+      "approvalRequestId": null,
+      "settlementReferenceMasked": null,
+      "journalId": null,
+      "availableActions": {
+        "TRANSACTION_APPROVE": { "state": "BLOCKED", "requiredPermission": "transactions.approve", "blockers": ["INSUFFICIENT_AVAILABLE_BALANCE"] }
+      },
+      "direction": "DEBIT",
+      "settlementEvidenceLabel": null,
+      "settledAt": null,
+      "reversalOfTransactionId": null,
+      "reversedByTransactionId": null,
+      "journal": null
+    },
+    {
+      "$comment": "A REVERSED original: immutable, linked to its reversing journal. Reversal is a SEPARATE journal, so both are shown.",
+      "transactionId": "55555555-5555-4555-8555-555555555554",
+      "transactionReference": "SYNTH-TXN-004",
+      "accountId": "44444444-4444-4444-8444-444444444441",
+      "accountReference": "SYNTH-ACC-001",
+      "investmentId": null,
+      "type": "DEPOSIT",
+      "status": "REVERSED",
+      "amountMinor": "5000000",
+      "currency": "NGN",
+      "occurredAt": "2026-02-10T10:00:00Z",
+      "createdAt": "2026-02-10T09:00:00Z",
+      "version": 5,
+      "etag": "\"5\"",
+      "approvalRequestId": "66666666-6666-4666-8666-666666666664",
+      "settlementReferenceMasked": "SYNTH-REF-****-004",
+      "journalId": "88888888-8888-4888-8888-888888888882",
+      "availableActions": {
+        "TRANSACTION_REVERSE": { "state": "UNAVAILABLE", "requiredPermission": "transactions.reverse.request" }
+      },
+      "direction": "CREDIT",
+      "settlementEvidenceLabel": "Synthetic credit advice SYNTH-REF-004",
+      "settledAt": "2026-02-10T10:00:00Z",
+      "reversalOfTransactionId": null,
+      "reversedByTransactionId": "55555555-5555-4555-8555-555555555555",
+      "journal": {
+        "journalId": "88888888-8888-4888-8888-888888888882",
+        "journalReference": "SYNTH-JRN-002",
+        "sourceType": "TRANSACTION",
+        "sourceId": "55555555-5555-4555-8555-555555555554",
+        "currency": "NGN",
+        "postedAt": "2026-02-10T10:00:05Z",
+        "entries": [
+          { "entryId": "99999999-9999-4999-8999-999999999993", "ledgerAccountCode": "BANK_SETTLEMENT", "direction": "DEBIT", "amountMinor": "5000000", "investmentAccountId": null },
+          { "entryId": "99999999-9999-4999-8999-999999999994", "ledgerAccountCode": "INVESTOR_FUNDS", "direction": "CREDIT", "amountMinor": "5000000", "investmentAccountId": "44444444-4444-4444-8444-444444444441" }
+        ],
+        "reversalOfJournalId": null,
+        "reversedByJournalId": "88888888-8888-4888-8888-888888888883"
+      }
+    }
+  ],
+
+  "journals": [
+    {
+      "journalId": "88888888-8888-4888-8888-888888888883",
+      "$comment": "The reversing journal for SYNTH-JRN-002. Debits and credits mirror the original and balance in NGN.",
+      "journalReference": "SYNTH-JRN-003",
+      "sourceType": "REVERSAL",
+      "sourceId": "55555555-5555-4555-8555-555555555555",
+      "currency": "NGN",
+      "postedAt": "2026-02-12T08:00:00Z",
+      "entries": [
+        { "entryId": "99999999-9999-4999-8999-999999999995", "ledgerAccountCode": "INVESTOR_FUNDS", "direction": "DEBIT", "amountMinor": "5000000", "investmentAccountId": "44444444-4444-4444-8444-444444444441" },
+        { "entryId": "99999999-9999-4999-8999-999999999996", "ledgerAccountCode": "BANK_SETTLEMENT", "direction": "CREDIT", "amountMinor": "5000000", "investmentAccountId": null }
+      ],
+      "reversalOfJournalId": "88888888-8888-4888-8888-888888888882",
+      "reversedByJournalId": null
+    }
+  ],
+
+  "financeSummary": {
+    "asOf": "2026-03-12T18:00:00Z",
+    "totalsByCurrency": [
+      {
+        "currency": "NGN",
+        "postedDebitMinor": "105000000",
+        "postedCreditMinor": "105000000",
+        "extraBalances": { "BANK_SETTLEMENT": "100000000", "INVESTOR_FUNDS": "100000000" }
+      }
+    ],
+    "reconciliationCounts": { "unmatched": 2, "exceptions": 1, "matched": 3 }
+  },
+
+  "statements": [
+    {
+      "statementId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "statementReference": "SYNTH-STMT-001",
+      "currency": "NGN",
+      "sourceLabel": "Synthetic settlement bank",
+      "periodFrom": "2026-03-01",
+      "periodTo": "2026-03-07",
+      "importedAt": "2026-03-08T09:00:00Z",
+      "lineCount": 3,
+      "status": "IMPORTED",
+      "version": 2,
+      "etag": "\"2\"",
+      "availableActions": {},
+      "lines": {
+        "items": [
+          { "statementLineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "occurredAt": "2026-03-01", "currency": "NGN", "direction": "CREDIT", "amountMinor": "100000000", "referenceMasked": "SYNTH-REF-****-001", "matchStatus": "MATCHED", "matchedTransactionId": "55555555-5555-4555-8555-555555555551" },
+          { "statementLineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "occurredAt": "2026-03-03", "currency": "NGN", "direction": "DEBIT", "amountMinor": "25000000", "referenceMasked": "SYNTH-REF-****-002", "matchStatus": "UNMATCHED", "matchedTransactionId": null },
+          { "statementLineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3", "occurredAt": "2026-03-05", "currency": "NGN", "direction": "CREDIT", "amountMinor": "5000000", "referenceMasked": "SYNTH-REF-****-003", "matchStatus": "EXCEPTION", "matchedTransactionId": null }
+        ],
+        "page": 1,
+        "pageSize": 25,
+        "total": 3
+      }
+    }
+  ],
+
+  "reconciliation": [
+    {
+      "$comment": "Ambiguous: two candidates. The UI must refuse to auto-match and require a deliberate choice.",
+      "itemId": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+      "status": "CANDIDATE",
+      "statementLineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+      "candidateTransactionId": "55555555-5555-4555-8555-555555555552",
+      "mismatchReasonCode": "RECONCILIATION_AMBIGUOUS",
+      "amountMinor": "25000000",
+      "currency": "NGN",
+      "version": 2,
+      "etag": "\"2\"",
+      "availableActions": {
+        "RECONCILIATION_MATCH": { "state": "BLOCKED", "requiredPermission": "finance.reconcile", "checkerPermission": "finance.reconcile.approve", "blockers": ["RECONCILIATION_AMBIGUOUS"] },
+        "RECONCILIATION_RESOLVE": { "state": "AVAILABLE", "requiredPermission": "finance.reconcile", "checkerPermission": "finance.reconcile.approve" }
+      },
+      "statementLine": { "statementLineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "occurredAt": "2026-03-03", "currency": "NGN", "direction": "DEBIT", "amountMinor": "25000000", "referenceMasked": "SYNTH-REF-****-002", "matchStatus": "UNMATCHED", "matchedTransactionId": null },
+      "candidateTransaction": null
+    }
+  ],
+
+  "blockerGallery": {
+    "$comment": "Every blocker code in contract §4, so the UI's label table and its unknown-code fallback can both be exercised. These are NOT attached to a record; they are a test surface.",
+    "known": [
+      "ACCOUNT_NOT_ACTIVE", "PRODUCT_NOT_PUBLISHED", "PRODUCT_TERMS_CHANGED", "INSUFFICIENT_AVAILABLE_BALANCE",
+      "FUNDING_NOT_VERIFIED", "DUPLICATE_SETTLEMENT_REFERENCE", "SETTLEMENT_EVIDENCE_REQUIRED", "LEDGER_UNBALANCED",
+      "INDEPENDENT_ACTOR_REQUIRED", "RECONCILIATION_AMBIGUOUS", "POLICY_NOT_CONFIGURED", "FEATURE_DEPENDENCY_UNAVAILABLE"
+    ],
+    "unknown": ["SOME_FUTURE_BLOCKER_NOT_YET_DEFINED"]
+  },
+
+  "unavailablePhase": {
+    "$comment": "The shape of a 503 FEATURE_UNAVAILABLE, so the 'not enabled' state can be tested without a live backend.",
+    "status": 503,
+    "error": {
+      "code": "FEATURE_UNAVAILABLE",
+      "message": "A5 is not enabled on this deployment (ADMIN_FINANCIAL_LEDGER_ENABLED is not set).",
+      "requestId": "00000000-0000-4000-8000-000000000000"
+    }
+  }
+}

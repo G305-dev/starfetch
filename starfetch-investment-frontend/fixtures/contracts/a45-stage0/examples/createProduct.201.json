@@ -1,0 +1,176 @@
+{
+ "synthetic": true,
+ "operation": "POST /products",
+ "operationId": "createProduct",
+ "status": 201,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001"
+  },
+  "body": {
+   "name": "Synthetic 182-day Fixed Note",
+   "solutionCode": "FIXED_NOTE",
+   "terms": {
+    "currency": "NGN",
+    "minAmountMinor": "10000000",
+    "maxAmountMinor": "5000000000",
+    "tenorDays": 182,
+    "annualRateBps": 1250,
+    "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+    "eligibility": [
+     "INDIVIDUAL",
+     "CORPORATE"
+    ],
+    "effectiveFrom": "2026-12-01",
+    "termsReference": "SYNTH-TERMSHEET-001"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "productId": "00000000-0000-4000-8000-000000000201",
+   "productReference": "SFP-0000000069",
+   "name": "Synthetic 182-day Fixed Note",
+   "solutionCode": "FIXED_NOTE",
+   "status": "DRAFT",
+   "version": 1,
+   "etag": "\"1\"",
+   "publishedTermVersionId": null,
+   "publishedTermVersion": null,
+   "createdAt": "2026-12-01T09:00:00.000Z",
+   "updatedAt": "2026-12-02T08:15:00.000Z",
+   "terms": {
+    "draft": {
+     "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+     "version": 1,
+     "status": "DRAFT",
+     "currency": "NGN",
+     "minAmountMinor": "10000000",
+     "maxAmountMinor": "5000000000",
+     "tenorDays": 182,
+     "annualRateBps": 1250,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+     "eligibility": [
+      "INDIVIDUAL",
+      "CORPORATE"
+     ],
+     "effectiveFrom": "2026-12-01",
+     "termsReference": "SYNTH-TERMSHEET-001",
+     "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "approvedAt": null,
+     "approvedByStaffId": null,
+     "approvalRequestId": null,
+     "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "published": null,
+    "latestApproved": null,
+    "versions": [
+     {
+      "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+      "version": 1,
+      "status": "DRAFT",
+      "currency": "NGN",
+      "minAmountMinor": "10000000",
+      "maxAmountMinor": "5000000000",
+      "tenorDays": 182,
+      "annualRateBps": 1250,
+      "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+      "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+      "eligibility": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ],
+      "effectiveFrom": "2026-12-01",
+      "termsReference": "SYNTH-TERMSHEET-001",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "approvedAt": null,
+      "approvedByStaffId": null,
+      "approvalRequestId": null,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+     }
+    ]
+   },
+   "publishedAt": null,
+   "deactivatedAt": null,
+   "investmentCount": 0,
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "PRODUCT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    }
+   ],
+   "availableActions": {
+    "PRODUCT_APPROVE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.draft",
+     "blockers": [],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_PUBLISH": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.publish",
+     "blockers": [
+      "PRODUCT_NOT_APPROVED"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_DEACTIVATE": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.deactivate.request",
+     "blockers": [
+      "PERMISSION_NOT_APPROVED"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.rate-change.request",
+     "blockers": [
+      "PRODUCT_NOT_APPROVED"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "EDIT_DRAFT": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.draft",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "PRODUCT_APPROVE": {
+     "operation": "governance.request.PRODUCT_APPROVE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 1
+    },
+    "PRODUCT_PUBLISH": {
+     "operation": "governance.request.PRODUCT_PUBLISH",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 1
+    },
+    "PRODUCT_DEACTIVATE": {
+     "operation": "governance.request.PRODUCT_DEACTIVATE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 1
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "operation": "governance.request.PRODUCT_TERMS_CHANGE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

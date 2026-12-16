@@ -1,0 +1,74 @@
+{
+ "synthetic": true,
+ "operation": "POST /products/{productId}/change-requests",
+ "operationId": "requestProductChange",
+ "status": 202,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "PRODUCT_APPROVE",
+   "reason": "Synthetic terms reviewed for the fixture.",
+   "productTermVersionId": "00000000-0000-4000-8000-000000000211"
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "PRODUCT_APPROVE",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "product",
+    "id": "00000000-0000-4000-8000-000000000201",
+    "staffId": null,
+    "displayName": null,
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "products.draft",
+   "requiredCheckerPermission": "products.approve",
+   "reason": "Synthetic request reason for the fixture.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "PRODUCT_APPROVE",
+    "productReference": "SFP-0000000069",
+    "productName": "Synthetic 182-day Fixed Note",
+    "termVersion": 1,
+    "solutionCode": "FIXED_NOTE"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2026-12-02T08:15:00.000Z",
+   "expiresAt": "2026-12-09T08:15:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

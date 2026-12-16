@@ -47,10 +47,14 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
  */
 const ViewerPermissionsContext = createContext<readonly string[]>([]);
 
+const ViewerActor=createContext("");
+export function useViewerActor(){return useContext(ViewerActor);}
 export function ViewerPermissionsProvider({
+  staffId="",
   permissions,
   children,
 }: {
+  staffId?: string;
   permissions: readonly string[];
   children: ReactNode;
 }) {
@@ -66,7 +70,7 @@ export function ViewerPermissionsProvider({
     [permissions.join(",")],
   );
 
-  return <ViewerPermissionsContext.Provider value={value}>{children}</ViewerPermissionsContext.Provider>;
+  return <ViewerActor.Provider value={staffId}><ViewerPermissionsContext.Provider value={value}>{children}</ViewerPermissionsContext.Provider></ViewerActor.Provider>;
 }
 
 /** Every permission the viewer holds. Empty outside the provider — see the note above. */

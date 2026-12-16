@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions/{transactionId}/change-requests",
+ "operationId": "requestTransactionChange",
+ "status": 403,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "You do not have permission to perform this action.",
+   "context": {
+    "requiredPermission": "transactions.settle.request"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

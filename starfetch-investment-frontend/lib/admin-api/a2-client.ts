@@ -244,7 +244,7 @@ function readRetryAfter(response?: Response): number | undefined {
 }
 
 export type SendOptions = {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH";
   path: string;
   query?: Record<string, string | number | undefined>;
   /** The EXACT body string. Never re-serialised here. */
@@ -276,7 +276,10 @@ export async function send<T>(options: SendOptions): Promise<SendResult<T>> {
   }
 
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (options.method === "POST") {
+  if (options.method === "PATCH" && (!/^\/products\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/draft$/.test(options.path) || !options.ifMatch || !options.idempotencyKey || !!options.stepUpToken || !options.bodyText)) {
+    throw new Error("Only a versioned product draft can be edited.");
+  }
+  if (options.method !== "GET") {
     headers["Content-Type"] = "application/json";
     headers["X-CSRF-Token"] = readCsrfCookie();
     headers["X-SF-Activity"] = "interactive";
@@ -297,7 +300,9 @@ export async function send<T>(options: SendOptions): Promise<SendResult<T>> {
       credentials: "same-origin",
       cache: "no-store",
       signal: options.signal,
-      body: options.method === "POST" ? options.bodyText ?? "{}" : undefined,
+      ...(options.method === "PATCH"
+        ? { body: options.bodyText }
+        : { body: options.method === "POST" ? options.bodyText ?? "{}" : undefined }),
     });
   } catch (error) {
     if ((error as Error)?.name === "AbortError") throw error;

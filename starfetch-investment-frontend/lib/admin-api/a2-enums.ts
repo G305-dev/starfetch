@@ -92,6 +92,7 @@ export const BLOCKED_REASONS = [
   "NOT_PENDING",
   "EMERGENCY_AUTHORITY_REQUIRED",
   "ROLE_CO_BENEFICIARY",
+  "INDEPENDENT_ACTOR_REQUIRED",
 ] as const;
 export type BlockedReason = (typeof BLOCKED_REASONS)[number];
 

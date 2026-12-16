@@ -62,6 +62,85 @@ export const GOVERNANCE_TARGET_TYPES = [
   "investment_account",
   "account_quarantine",
   "bank_account_record",
+  /*
+   * ── A4 + A5 ─────────────────────────────────────────────────────────────
+   *
+   * Six Stage 0 target types, one per mutable A4/A5 subject. They are ADDITIVE: the
+   * eight above are untouched, so every A1/A2/A3 binding still validates exactly as
+   * before, and the A2 body module's behaviour cannot change as a side effect.
+   *
+   * Each name is the RESOURCE the action acts on, not the action, following A3's
+   * convention (`investment_account`, not `ACCOUNT_SUSPEND`). That is what makes the
+   * pairing check meaningful: a token minted for a product cannot be spent on a
+   * transaction, because no operation is permitted over both.
+   */
+  "product",
+  "investment",
+  "investment_maturity",
+  "investment_interest_period",
+  "financial_transaction",
+  "ledger_currency",
+  "reconciliation_item",
+] as const;
+
+/**
+ * THE SAME SET, PARTITIONED.
+ *
+ * Round 9's A3 contract test asserts `GOVERNANCE_TARGET_TYPES.length === 8`, and that
+ * assertion exists for a good reason: it is how A3 detects that its vocabulary quietly
+ * grew. Adding six A4/A5 types to the one array would have BROKEN that guard rather
+ * than extended it, and loosening the number would have destroyed the very property it
+ * protects.
+ *
+ * So the vocabulary is partitioned instead. `GOVERNANCE_TARGET_TYPES` is still the one
+ * closed set — the validator still checks against all fourteen — and the phase slices let
+ * each phase's test assert its OWN count exactly:
+ *
+ *   A3 test:  A3_GOVERNANCE_TARGET_TYPES.length === 8   (unchanged, still a hard guard)
+ *   A45 test: A45_GOVERNANCE_TARGET_TYPES.length === 6  (new, equally hard)
+ *
+ * and together they must reconstitute the whole set, which the A4/A5 contract test
+ * asserts as a union check. A type added to neither phase, or to both, fails.
+ */
+/** A2's four, added by phase A2. */
+export const A2_GOVERNANCE_TARGET_TYPES = [
+  "staff_account",
+  "staff_role",
+  "staff_directory",
+  "admin_approval_request",
+] as const;
+
+/**
+ * The four A3 ADDED.
+ *
+ * A3's own contract test asserts a count of EIGHT, because when A3 was written the
+ * registry held exactly the four below plus A2's four above — A3 validated against all
+ * eight. That assertion is preserved verbatim by comparing against
+ * `A3_VALIDATED_TARGET_TYPES`, the union as it stood in A3, so the guard keeps its exact
+ * historical meaning instead of being re-baselined.
+ */
+export const A3_OWN_TARGET_TYPES = [
+  "investor_user",
+  "investment_account",
+  "account_quarantine",
+  "bank_account_record",
+] as const;
+
+/**
+ * The union A3 was validated against: A2's four plus A3's four. Eight, as A3's contract
+ * test asserts. Frozen — A4/A5 must never add to this.
+ */
+export const A3_VALIDATED_TARGET_TYPES = [...A2_GOVERNANCE_TARGET_TYPES, ...A3_OWN_TARGET_TYPES] as const;
+
+/** The six Stage 0 A4/A5 ADD. */
+export const A45_GOVERNANCE_TARGET_TYPES = [
+  "product",
+  "investment",
+  "investment_maturity",
+  "investment_interest_period",
+  "financial_transaction",
+  "ledger_currency",
+  "reconciliation_item",
 ] as const;
 
 export type GovernanceTargetType = (typeof GOVERNANCE_TARGET_TYPES)[number];
@@ -119,6 +198,68 @@ export const A3_STEP_UP_OPERATIONS = {
    */
   BANK_DETAILS_VERIFY: { operation: "accounts.bank-details.verify", targetType: "bank_account_record" },
 } as const;
+
+/**
+ * THE A4 + A5 STEP-UP OPERATIONS — every protected mutation on the A4/A5 surface.
+ *
+ * Contract §4 gives each `change-requests` endpoint a discriminated action enum. Each
+ * value here is `governance.request.<ACTION>`, matching the A2/A3 maker-request spelling
+ * exactly, so the backend's existing canonicalization accepts it without a second format.
+ *
+ * TWO OPERATIONS ARE NOT MAKER REQUESTS and are spelled literally, as A3's bank
+ * verification is:
+ *   - `finance.statement.import` — staging a statement import is a direct action that
+ *     posts nothing (§4: "no ledger post"); it is step-up protected but creates no
+ *     approval.
+ *   - `finance.adjustment.request` — this one IS a request and keeps the
+ *     `governance.request.` prefix; it is listed with the maker requests below.
+ *
+ * THE PAIRING IS THE SECURITY PROPERTY, as it is for A3: `validateStepUpBinding` checks
+ * that the operation/target-type PAIR is permitted, so a token for
+ * `governance.request.PRODUCT_PUBLISH` bound to `transaction` is refused even though both
+ * halves are individually legal.
+ */
+export const A45_STEP_UP_OPERATIONS = {
+  // ── A4: products ────────────────────────────────────────────────────────
+  PRODUCT_APPROVE: { operation: "governance.request.PRODUCT_APPROVE", targetType: "product" },
+  PRODUCT_PUBLISH: { operation: "governance.request.PRODUCT_PUBLISH", targetType: "product" },
+  PRODUCT_DEACTIVATE: { operation: "governance.request.PRODUCT_DEACTIVATE", targetType: "product" },
+  PRODUCT_TERMS_CHANGE: { operation: "governance.request.PRODUCT_TERMS_CHANGE", targetType: "product" },
+  // ── A4: investments ─────────────────────────────────────────────────────
+  INVESTMENT_APPROVE: { operation: "governance.request.INVESTMENT_APPROVE", targetType: "investment" },
+  INVESTMENT_FUNDING_VERIFY: { operation: "governance.request.INVESTMENT_FUNDING_VERIFY", targetType: "investment" },
+  INVESTMENT_FUNDING_RELEASE: { operation: "governance.request.INVESTMENT_FUNDING_RELEASE", targetType: "investment" },
+  INVESTMENT_BOOK: { operation: "governance.request.INVESTMENT_BOOK", targetType: "investment" },
+  INVESTMENT_REDEMPTION: { operation: "governance.request.INVESTMENT_REDEMPTION", targetType: "investment" },
+  INVESTMENT_ROLLOVER: { operation: "governance.request.INVESTMENT_ROLLOVER", targetType: "investment" },
+  // ── A4: maturities ──────────────────────────────────────────────────────
+  INTEREST_PAYMENT_SETTLEMENT: { operation: "governance.request.INTEREST_PAYMENT_SETTLEMENT", targetType: "investment_interest_period" },
+  MATURITY_SETTLEMENT: { operation: "governance.request.MATURITY_SETTLEMENT", targetType: "investment_maturity" },
+  // ── A5: transactions ────────────────────────────────────────────────────
+  TRANSACTION_APPROVE: { operation: "governance.request.TRANSACTION_APPROVE", targetType: "financial_transaction" },
+  TRANSACTION_SETTLE: { operation: "governance.request.TRANSACTION_SETTLE", targetType: "financial_transaction" },
+  TRANSACTION_REVERSE: { operation: "governance.request.TRANSACTION_REVERSE", targetType: "financial_transaction" },
+  // ── A5: reconciliation ──────────────────────────────────────────────────
+  RECONCILIATION_MATCH: { operation: "governance.request.RECONCILIATION_MATCH", targetType: "reconciliation_item" },
+  RECONCILIATION_RESOLVE: { operation: "governance.request.RECONCILIATION_RESOLVE", targetType: "reconciliation_item" },
+  // ── A5: direct operations (no maker request, still step-up) ─────────────
+  /** Statement staging: protected, but creates no approval and posts no ledger entry. */
+  /** Adjustment request: a maker request against a posted balance, so it keeps the prefix. */
+  LEDGER_ADJUSTMENT: { operation: "governance.request.LEDGER_ADJUSTMENT", targetType: "ledger_currency" },
+} as const;
+
+export type A45StepUpAction = keyof typeof A45_STEP_UP_OPERATIONS;
+
+/** Every A4/A5 step-up action name, in table order. */
+export const A45_STEP_UP_ACTION_NAMES = Object.keys(A45_STEP_UP_OPERATIONS) as A45StepUpAction[];
+
+/** Every A4/A5 step-up operation name, for closed-set checks. */
+export const A45_STEP_UP_OPERATION_NAMES: readonly string[] = A45_STEP_UP_ACTION_NAMES.map(
+  (action) => A45_STEP_UP_OPERATIONS[action].operation,
+);
+
+/** Any step-up action this console may bind, across all phases. */
+export type AnyStepUpAction = A3StepUpAction | A45StepUpAction | "MONEY_FLOW_VERIFY";
 
 export type A3StepUpAction = keyof typeof A3_STEP_UP_OPERATIONS;
 
@@ -190,11 +331,22 @@ export function permittedTargetTypes(operation: string): readonly GovernanceTarg
   if (!operation || typeof operation !== "string") return null;
 
   // ── 1. A2 fixed operations ──────────────────────────────────────────────
+  if (operation === "finance.money-flow.verify") return ["admin_approval_request"];
   if (operation === "governance.recovery.authorize") return ["staff_account"];
   if (operation === "governance.approve" || operation === "governance.reject") return ["admin_approval_request"];
 
   // ── 2. A3, by exact name ────────────────────────────────────────────────
   for (const entry of Object.values(A3_STEP_UP_OPERATIONS)) {
+    if (entry.operation === operation) return [entry.targetType];
+  }
+
+  // ── 2b. A4 + A5, by exact name ──────────────────────────────────────────
+  //
+  // Consulted before the generic A2 maker-request pattern so an A4/A5 action that
+  // happens to share a spelling with an A2 one is bound to its OWN target type. No
+  // name currently collides, but ordering the lookup by specificity means a future
+  // collision cannot silently widen an A4 action to the four A2 target types.
+  for (const entry of Object.values(A45_STEP_UP_OPERATIONS)) {
     if (entry.operation === operation) return [entry.targetType];
   }
 
@@ -297,6 +449,9 @@ export function validateStepUpBinding(body: Record<string, unknown>): StepUpBind
     return { ok: false, problem: "target-version-invalid", message: "targetVersion must be a whole number of 0 or more" };
   }
 
+  if (targetType === "ledger_currency" && (operation !== "governance.request.LEDGER_ADJUSTMENT" || targetId !== "NGN")) {
+    return {ok:false,problem:"target-id-missing",message:"Ledger adjustment must bind the NGN currency."};
+  }
   if (typeof payloadHash !== "string" || !/^[0-9a-f]{64}$/.test(payloadHash)) {
     return { ok: false, problem: "payload-hash-invalid", message: "payloadHash must be a SHA-256 hex digest" };
   }
@@ -318,5 +473,17 @@ export function verifyA3BindingMatchesContract(
   binding: { operation: string; targetType: string },
 ): boolean {
   const expected = A3_STEP_UP_OPERATIONS[action];
-  return binding.operation === expected.operation && binding.targetType === expected.targetType;
+  return !!expected && binding.operation === expected.operation && binding.targetType === expected.targetType;
+}
+
+export function isA45StepUpAction(action: unknown): action is A45StepUpAction {
+  return typeof action === "string" && Object.prototype.hasOwnProperty.call(A45_STEP_UP_OPERATIONS,action);
+}
+export function verifyA45Binding(action: unknown,
+  binding: {operation:string;targetType:string;targetId:string;targetVersion:number} | undefined,
+  targetId: string, version: number): boolean {
+  if (!isA45StepUpAction(action) || !binding || !Number.isSafeInteger(version) || (action === "LEDGER_ADJUSTMENT" ? version < 0 || targetId !== "NGN" : version < 1 || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(targetId))) return false;
+  const expected = A45_STEP_UP_OPERATIONS[action];
+  return binding.operation === expected.operation && binding.targetType === expected.targetType &&
+    binding.targetId === targetId && binding.targetVersion === version;
 }

@@ -1,20 +1,23 @@
-import { ProtectedPage } from "@/components/admin/live/ProtectedPage";
-import { FinanceReconciliation } from "@/components/admin/prepared/OperationsSections";
-import { PERMISSIONS } from "@/lib/admin-api/contracts";
-
-export const dynamic = "force-dynamic";
+import { ProtectedPage } from '@/components/admin/live/ProtectedPage';
+import { PERMISSIONS } from '@/lib/admin-api/contracts';
+import { FinanceOverviewPage } from '@/components/admin/a5/FinanceOverviewPage';
 
 /**
- * FinanceReconciliation.
+ * FINANCE OVERVIEW — A5
  *
- * The interface is fully prepared: search, filters, tables, detail panels,
- * forms and confirmation dialogs. The backend contract is not approved, so
- * every action is inert and no record is invented.
+ * Server wrapper. `/finance/ledger`, `/finance/statements` and `/finance/reconciliation` are NEW
+ * sub-routes under the existing `/admin/finance` section — added, not moved, so the section's
+ * entry page and every other admin route keep working.
+ *
+ * Gated on `finance.read`. Settlement, reconciliation and adjustment authority come from the
+ * service's per-action state, not from this permission.
  */
+export const dynamic = 'force-dynamic';
+
 export default function Page() {
   return (
     <ProtectedPage permission={PERMISSIONS.financeRead}>
-      <FinanceReconciliation contract="not-approved" />
+      <FinanceOverviewPage />
     </ProtectedPage>
   );
 }

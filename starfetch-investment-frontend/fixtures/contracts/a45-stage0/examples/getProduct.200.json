@@ -1,0 +1,219 @@
+{
+ "synthetic": true,
+ "operation": "GET /products/{productId}",
+ "operationId": "getProduct",
+ "status": 200,
+ "note": "Published v1; approved v2 not yet published (PUBLISH available); deactivation blocked by the unapproved proposed permission.",
+ "request": null,
+ "response": {
+  "data": {
+   "productId": "00000000-0000-4000-8000-000000000201",
+   "productReference": "SFP-0000000069",
+   "name": "Synthetic 182-day Fixed Note",
+   "solutionCode": "FIXED_NOTE",
+   "status": "PUBLISHED",
+   "version": 5,
+   "etag": "\"5\"",
+   "publishedTermVersionId": "00000000-0000-4000-8000-000000000211",
+   "publishedTermVersion": 1,
+   "createdAt": "2026-12-01T09:00:00.000Z",
+   "updatedAt": "2026-12-02T08:15:00.000Z",
+   "terms": {
+    "draft": null,
+    "published": {
+     "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+     "version": 1,
+     "status": "APPROVED",
+     "currency": "NGN",
+     "minAmountMinor": "10000000",
+     "maxAmountMinor": "5000000000",
+     "tenorDays": 182,
+     "annualRateBps": 1250,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+     "eligibility": [
+      "INDIVIDUAL",
+      "CORPORATE"
+     ],
+     "effectiveFrom": "2026-12-01",
+     "termsReference": "SYNTH-TERMSHEET-001",
+     "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "approvedAt": "2026-12-01T10:30:00.000Z",
+     "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000950",
+     "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "latestApproved": {
+     "productTermVersionId": "00000000-0000-4000-8000-000000000212",
+     "version": 2,
+     "status": "APPROVED",
+     "currency": "NGN",
+     "minAmountMinor": "10000000",
+     "maxAmountMinor": "5000000000",
+     "tenorDays": 182,
+     "annualRateBps": 1300,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+     "eligibility": [
+      "INDIVIDUAL",
+      "CORPORATE"
+     ],
+     "effectiveFrom": "2026-12-01",
+     "termsReference": "SYNTH-TERMSHEET-001",
+     "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "approvedAt": "2026-12-02T08:15:00.000Z",
+     "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000959",
+     "createdAt": "2026-12-02T08:15:00.000Z"
+    },
+    "versions": [
+     {
+      "productTermVersionId": "00000000-0000-4000-8000-000000000212",
+      "version": 2,
+      "status": "APPROVED",
+      "currency": "NGN",
+      "minAmountMinor": "10000000",
+      "maxAmountMinor": "5000000000",
+      "tenorDays": 182,
+      "annualRateBps": 1300,
+      "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+      "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+      "eligibility": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ],
+      "effectiveFrom": "2026-12-01",
+      "termsReference": "SYNTH-TERMSHEET-001",
+      "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "approvedAt": "2026-12-02T08:15:00.000Z",
+      "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+      "approvalRequestId": "00000000-0000-4000-8000-000000000959",
+      "createdAt": "2026-12-02T08:15:00.000Z"
+     },
+     {
+      "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+      "version": 1,
+      "status": "APPROVED",
+      "currency": "NGN",
+      "minAmountMinor": "10000000",
+      "maxAmountMinor": "5000000000",
+      "tenorDays": 182,
+      "annualRateBps": 1250,
+      "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+      "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+      "eligibility": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ],
+      "effectiveFrom": "2026-12-01",
+      "termsReference": "SYNTH-TERMSHEET-001",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "approvedAt": "2026-12-01T10:30:00.000Z",
+      "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+      "approvalRequestId": "00000000-0000-4000-8000-000000000950",
+      "createdAt": "2026-12-01T09:00:00.000Z"
+     }
+    ]
+   },
+   "publishedAt": "2026-12-01T10:30:00.000Z",
+   "deactivatedAt": null,
+   "investmentCount": 1,
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "PRODUCT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    },
+    {
+     "occurredAt": "2026-12-01T10:30:00.000Z",
+     "event": "PRODUCT_APPROVED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000950",
+     "fromStatus": "DRAFT",
+     "toStatus": "APPROVED"
+    },
+    {
+     "occurredAt": "2026-12-01T10:30:00.000Z",
+     "event": "PRODUCT_PUBLISHED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000952",
+     "fromStatus": "APPROVED",
+     "toStatus": "PUBLISHED"
+    },
+    {
+     "occurredAt": "2026-12-02T08:15:00.000Z",
+     "event": "PRODUCT_TERMS_VERSION_APPROVED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000959",
+     "fromStatus": "PUBLISHED",
+     "toStatus": "PUBLISHED"
+    }
+   ],
+   "availableActions": {
+    "PRODUCT_APPROVE": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.draft",
+     "blockers": [
+      "PRODUCT_NOT_DRAFT"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_PUBLISH": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.publish",
+     "blockers": [],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_DEACTIVATE": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.deactivate.request",
+     "blockers": [
+      "PERMISSION_NOT_APPROVED"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.rate-change.request",
+     "blockers": [],
+     "checkerPermission": "products.approve"
+    },
+    "EDIT_DRAFT": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.draft",
+     "blockers": [
+      "PRODUCT_NOT_DRAFT"
+     ]
+    }
+   },
+   "stepUp": {
+    "PRODUCT_APPROVE": {
+     "operation": "governance.request.PRODUCT_APPROVE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 5
+    },
+    "PRODUCT_PUBLISH": {
+     "operation": "governance.request.PRODUCT_PUBLISH",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 5
+    },
+    "PRODUCT_DEACTIVATE": {
+     "operation": "governance.request.PRODUCT_DEACTIVATE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 5
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "operation": "governance.request.PRODUCT_TERMS_CHANGE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 5
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

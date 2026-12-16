@@ -167,9 +167,21 @@ function main(): void {
       // that neither states its readiness nor renders a prepared component.
       const usesShell = source.includes("IntegrationPendingSection");
       const usesPrepared = /components\/admin\/prepared\//.test(source);
+      /*
+       * ≥ PHASE A4/A5: A SECTION MAY RENDER ITS REAL PHASED COMPONENT.
+       *
+       * Products, Maturities, Finance and Transactions now mount the A4/A5 surfaces in
+       * `components/admin/a4` and `components/admin/a5`. That is a THIRD admissible state,
+       * and it is deliberately narrower than it looks: the component must come from one of
+       * those two directories, and the entry stays `integration-pending` because the real
+       * gateway is not switched on. So the assertion below still forbids the thing it was
+       * written to forbid — a section silently presenting itself as working — while allowing
+       * the phase work to be mounted.
+       */
+      const usesPhased = /components\/admin\/a(4|5)\//.test(source);
       assert(
-        usesShell || usesPrepared,
-        `${item.href} must use the honest pending shell or a prepared section component`,
+        usesShell || usesPrepared || usesPhased,
+        `${item.href} must use the honest pending shell, a prepared section component, or an A4/A5 phased component`,
       );
       // Whatever it renders, it must declare the contract as not approved. This is
       // the assertion that actually protects against a section silently going live.
@@ -177,6 +189,28 @@ function main(): void {
         assert(
           source.includes('contract="not-approved"'),
           `${item.href} must pass contract="not-approved" so every action stays inert`,
+        );
+      }
+      if (usesPhased) {
+        /*
+         * A phased component is NOT inert, so it carries different obligations instead of
+         * `contract="not-approved"`:
+         *
+         *  - it must be force-dynamic (asserted in §4 above) so staff data is never cached;
+         *  - it must be reached through ProtectedPage, so the session is verified server-side;
+         *  - and the section must still be marked integration-pending, which the loop this
+         *    assertion sits inside has already established by construction.
+         *
+         * What is checked here is that the page has not quietly grown its own permission
+         * logic or financial arithmetic — the phase component owns both.
+         */
+        assert(
+          !/PERMISSIONS\.(?!productsRead|investments|maturitiesRead|transactions|financeRead)/.test(source),
+          `${item.href} must gate only on the read permission its phase component needs`,
+        );
+        assert(
+          !/amountMinor\s*=|toMinor\(|\bNumber\(/.test(readCode(`app${item.href}/page.tsx`)),
+          `${item.href} must not compute any financial figure in the route wrapper`,
         );
       }
       assert(

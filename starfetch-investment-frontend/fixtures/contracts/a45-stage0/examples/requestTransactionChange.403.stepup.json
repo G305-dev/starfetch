@@ -1,0 +1,15 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions/{transactionId}/change-requests",
+ "operationId": "requestTransactionChange",
+ "status": 403,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "STEP_UP_INVALID",
+   "message": "Re-authentication is required for this action.",
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

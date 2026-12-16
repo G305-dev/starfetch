@@ -40,7 +40,7 @@ import { Modal, State } from "@/components/admin/live/UI";
 import { button, secondary, input } from "@/components/admin/live/UI";
 import { startStepUp, verifyStepUp, A2ApiError } from "@/lib/admin-api/a3-client";
 import type { A3StepUpBinding } from "@/lib/admin-api/operations-a3";
-import { validateStepUpBinding, type A3StepUpAction, verifyA3BindingMatchesContract } from "@/lib/admin-api/step-up-registry";
+import { validateStepUpBinding, type AnyStepUpAction, isA45StepUpAction, verifyA45Binding, verifyA3BindingMatchesContract } from "@/lib/admin-api/step-up-registry";
 import { mayAuthorize, maySubmit, type LifecycleState, type StepUpIntent } from "@/lib/admin-api/a3-race";
 import {
   DIALOG_CLOCK,
@@ -57,6 +57,8 @@ export function A3StepUpDialog({
   title,
   binding,
   action,
+  selectedId,
+  selectedVersion,
   bodyText,
   summary,
   consequence,
@@ -76,7 +78,9 @@ export function A3StepUpDialog({
    * authorisation to suspend when the operator asked to close. Naming the intended
    * action lets the dialog refuse a mismatch instead of submitting it.
    */
-  action: A3StepUpAction;
+  action: AnyStepUpAction;
+  selectedId?: string;
+  selectedVersion?: number;
   /** The EXACT body the mutation will send. Hashed here, sent unchanged by the caller. */
   bodyText: string;
   summary: Array<[string, React.ReactNode]>;
@@ -173,7 +177,7 @@ export function A3StepUpDialog({
     }
 
     // 3. The binding does not match the CONTRACT for the action the operator chose.
-    if (!verifyA3BindingMatchesContract(action, binding)) {
+    if (action === "MONEY_FLOW_VERIFY" ? !(binding.operation === "finance.money-flow.verify" && binding.targetType === "admin_approval_request" && binding.targetId === selectedId && binding.targetVersion === selectedVersion) : isA45StepUpAction(action) ? !verifyA45Binding(action,binding,selectedId ?? "",selectedVersion ?? -1) : !verifyA3BindingMatchesContract(action, binding)) {
       setStage("error");
       setError(
         "The record's re-authentication binding does not match the action you selected. Nothing was submitted. Reload the record and try again.",
@@ -263,7 +267,7 @@ export function A3StepUpDialog({
       // which is the truthful reason for a dialog the operator dismissed.
       if (lifecycle.current === "UNCHANGED") lifecycle.current = open ? "CLOSED" : "UNMOUNTED";
     };
-  }, [open, binding, bodyText, action]);
+  }, [open, binding, bodyText, action, selectedId, selectedVersion]);
 
   if (!open) return null;
 

@@ -1,0 +1,15 @@
+{
+ "synthetic": true,
+ "operation": "GET /transactions",
+ "operationId": "listTransactions",
+ "status": 401,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "UNAUTHENTICATED",
+   "message": "Sign in again.",
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

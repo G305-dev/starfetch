@@ -5,6 +5,7 @@ import { matchProposedRoute } from '@/lib/admin/proposed-routes';
 import { readCsrfHeader, adminBffHostDenial, denyHeaders } from '@/lib/admin/host-policy';
 import { handleA2Request, matchA2Route } from '@/lib/admin-api/a2-bff';
 import { handleA3Request, matchA3Route } from '@/lib/admin-api/a3-bff';
+import { handleA45Request, matchA45Route } from '@/lib/admin-api/a45-bff';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
@@ -115,6 +116,33 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
   const a3 = matchA3Route(segments);
   if (a3.ok) {
     return handleA3Request(req as unknown as Parameters<typeof handleA3Request>[0], { operation: a3.operation, path: a3.path }, segments);
+  }
+
+  /**
+   * ── PHASES A4 + A5 PRODUCT, INVESTMENT AND FINANCIAL SURFACE ─────────────
+   * TWO MORE disjoint allow-lists, consulted after A3 and before the A1 business
+   * list. They sit here for the reason A2 and A3 do: A4/A5 own their own header
+   * requirements, query vocabularies and per-action body shapes, none of which the
+   * method/pattern/permission triple below can express.
+   *
+   * They are checked BEFORE the A1 list because the A1 list is method+pattern based
+   * and `/transactions` already exists there as a legacy business route. Putting A4/A5
+   * after it would send an A5 read to the legacy handler, which has no allow-list for
+   * A5's query parameters and no phase gate — the two things that make this surface
+   * safe to expose. Ordering here is therefore load-bearing, exactly as it is for A3.
+   *
+   * The phase gate itself lives INSIDE the handler (step 3), so a path belonging to a
+   * disabled phase answers 503 rather than 404: "exists but switched off" is the truth,
+   * and "does not exist" is not.
+   */
+  const a45 = matchA45Route(segments, method);
+  if (a45) {
+    if (!a45.ok) return fail(404, 'RESOURCE_NOT_FOUND', 'Unknown Admin operation');
+    return handleA45Request(
+      req as unknown as Parameters<typeof handleA45Request>[0],
+      { operation: a45.operation, path: a45.path, gate: a45.gate },
+      segments,
+    );
   }
 
   const path = '/' + segments.join('/'); const route = matchRoute(method, path);

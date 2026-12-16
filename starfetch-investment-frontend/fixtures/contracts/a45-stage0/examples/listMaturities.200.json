@@ -1,0 +1,40 @@
+{
+ "synthetic": true,
+ "operation": "GET /maturities",
+ "operationId": "listMaturities",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "maturityId": "00000000-0000-4000-8000-000000000401",
+     "investmentId": "00000000-0000-4000-8000-000000000301",
+     "investmentReference": "SFV-000000009D",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "accountReference": "SFI-0000000035",
+     "currency": "NGN",
+     "dueDate": "2027-06-02",
+     "principalMinor": "25000000",
+     "expectedReturnMinor": "1558219",
+     "payableMinor": "26558219",
+     "actualReturnMinor": null,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "status": "SCHEDULED",
+     "settlementJournalId": null,
+     "settledAt": null,
+     "version": 1,
+     "etag": "\"1\"",
+     "createdAt": "2026-12-02T08:15:00.000Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

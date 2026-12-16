@@ -65,7 +65,7 @@ export async function ProtectedPage({
    */
   return (
     <AdminShell session={session}>
-      <ViewerPermissionsProvider permissions={session.permissions}>{children}</ViewerPermissionsProvider>
+      <ViewerPermissionsProvider staffId={session.staffId} permissions={session.permissions}>{children}</ViewerPermissionsProvider>
     </AdminShell>
   );
 }

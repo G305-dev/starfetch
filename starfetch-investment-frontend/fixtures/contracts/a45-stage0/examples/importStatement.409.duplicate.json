@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/statements",
+ "operationId": "importStatement",
+ "status": 409,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "STATEMENT_ALREADY_IMPORTED",
+   "message": "This statement has already been imported.",
+   "context": {
+    "statementId": "00000000-0000-4000-8000-000000000701"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

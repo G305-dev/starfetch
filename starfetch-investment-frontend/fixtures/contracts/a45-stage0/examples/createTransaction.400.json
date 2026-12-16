@@ -1,0 +1,15 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions",
+ "operationId": "createTransaction",
+ "status": 400,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "VALIDATION_FAILED",
+   "message": "The request is invalid.",
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}
