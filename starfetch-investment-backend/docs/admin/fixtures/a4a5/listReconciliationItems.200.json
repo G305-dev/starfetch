@@ -1,0 +1,40 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/reconciliation",
+ "operationId": "listReconciliationItems",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "itemId": "00000000-0000-4000-8000-000000000801",
+     "status": "CANDIDATE",
+     "statementId": "00000000-0000-4000-8000-000000000701",
+     "statementReference": "SFS-00000000NX",
+     "statementLineId": "00000000-0000-4000-8000-000000000711",
+     "lineDate": "2026-12-01",
+     "direction": "CREDIT",
+     "amountMinor": "50000000",
+     "currency": "NGN",
+     "referenceMasked": "********7Q2K",
+     "candidateTransactionId": "00000000-0000-4000-8000-000000000501",
+     "matchedTransactionId": null,
+     "mismatchReasonCode": null,
+     "resolutionCode": null,
+     "version": 1,
+     "etag": "\"1\"",
+     "createdAt": "2026-12-02T08:15:00.000Z",
+     "resolvedAt": null
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

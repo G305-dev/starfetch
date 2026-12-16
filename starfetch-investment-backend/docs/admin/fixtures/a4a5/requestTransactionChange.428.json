@@ -1,0 +1,15 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions/{transactionId}/change-requests",
+ "operationId": "requestTransactionChange",
+ "status": 428,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "PRECONDITION_REQUIRED",
+   "message": "If-Match is required.",
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

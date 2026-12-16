@@ -1,0 +1,173 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/interest-schedule",
+ "operationId": "getInterestSchedule",
+ "status": 200,
+ "note": "QUARTERLY, 1,000,000.00 NGN at 12 %, ACT/365 nearest kobo (x-starfetch-worked-examples.policy050.quarterlySchedule): period 1 settled, period 2 due, period 3 not due, the final period settles with the maturity. Σ = 12,000,000 exactly.",
+ "request": null,
+ "response": {
+  "data": {
+   "investmentId": "00000000-0000-4000-8000-000000000305",
+   "investmentReference": "SFV-000000009H",
+   "currency": "NGN",
+   "status": "BOOKED",
+   "frequency": "QUARTERLY",
+   "calculationPolicyCode": "SIMPLE_ACT365_HALFUP_V2",
+   "dayCountConvention": "ACT_365",
+   "roundingMode": "HALF_UP",
+   "annualRateBps": 1200,
+   "startDate": "2027-01-01",
+   "maturityDate": "2028-01-01",
+   "outstandingPrincipalMinor": "100000000",
+   "lifetimeInterestMinor": "12000000",
+   "paidGrossMinor": "2958904",
+   "paidTaxMinor": "295890",
+   "entries": [
+    {
+     "periodId": "00000000-0000-4000-8000-000000000331",
+     "sequence": 1,
+     "periodStart": "2027-01-01",
+     "periodEnd": "2027-04-01",
+     "daysInPeriod": 90,
+     "isFinal": false,
+     "state": "SETTLED",
+     "status": "SETTLED",
+     "principalMinor": "100000000",
+     "grossInterestMinor": "2958904",
+     "taxWithheldMinor": "295890",
+     "netInterestMinor": "2663014",
+     "cumulativeGrossMinor": "2958904",
+     "cumulativeTaxMinor": "295890",
+     "estimated": false,
+     "settlementJournalId": "00000000-0000-4000-8000-000000000621",
+     "settledAt": "2027-04-01T09:00:00.000Z",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000971",
+     "version": 2,
+     "etag": "\"2\"",
+     "availableActions": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "state": "UNAVAILABLE",
+       "requiredPermission": "maturities.settlement.request",
+       "blockers": []
+      }
+     },
+     "stepUp": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "operation": "governance.request.INTEREST_PAYMENT_SETTLEMENT",
+       "targetType": "investment_interest_period",
+       "targetId": "00000000-0000-4000-8000-000000000331",
+       "targetVersion": 2
+      }
+     }
+    },
+    {
+     "periodId": "00000000-0000-4000-8000-000000000332",
+     "sequence": 2,
+     "periodStart": "2027-04-01",
+     "periodEnd": "2027-07-01",
+     "daysInPeriod": 91,
+     "isFinal": false,
+     "state": "DUE",
+     "status": "SCHEDULED",
+     "principalMinor": "100000000",
+     "grossInterestMinor": "2991781",
+     "taxWithheldMinor": "299179",
+     "netInterestMinor": "2692602",
+     "cumulativeGrossMinor": "5950685",
+     "cumulativeTaxMinor": "595069",
+     "estimated": true,
+     "settlementJournalId": null,
+     "settledAt": null,
+     "approvalRequestId": null,
+     "version": 1,
+     "etag": "\"1\"",
+     "availableActions": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "state": "AVAILABLE",
+       "requiredPermission": "maturities.settlement.request",
+       "blockers": [],
+       "checkerPermission": "maturities.settlement.verify"
+      }
+     },
+     "stepUp": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "operation": "governance.request.INTEREST_PAYMENT_SETTLEMENT",
+       "targetType": "investment_interest_period",
+       "targetId": "00000000-0000-4000-8000-000000000332",
+       "targetVersion": 1
+      }
+     }
+    },
+    {
+     "periodId": "00000000-0000-4000-8000-000000000333",
+     "sequence": 3,
+     "periodStart": "2027-07-01",
+     "periodEnd": "2027-10-01",
+     "daysInPeriod": 92,
+     "isFinal": false,
+     "state": "SCHEDULED",
+     "status": "SCHEDULED",
+     "principalMinor": "100000000",
+     "grossInterestMinor": "3024657",
+     "taxWithheldMinor": "302465",
+     "netInterestMinor": "2722192",
+     "cumulativeGrossMinor": "8975342",
+     "cumulativeTaxMinor": "897534",
+     "estimated": true,
+     "settlementJournalId": null,
+     "settledAt": null,
+     "approvalRequestId": null,
+     "version": 1,
+     "etag": "\"1\"",
+     "availableActions": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "state": "BLOCKED",
+       "requiredPermission": "maturities.settlement.request",
+       "blockers": [
+        "INTEREST_PERIOD_NOT_DUE",
+        "PREVIOUS_INTEREST_PERIOD_UNPAID"
+       ],
+       "checkerPermission": "maturities.settlement.verify"
+      }
+     },
+     "stepUp": {
+      "INTEREST_PAYMENT_SETTLEMENT": {
+       "operation": "governance.request.INTEREST_PAYMENT_SETTLEMENT",
+       "targetType": "investment_interest_period",
+       "targetId": "00000000-0000-4000-8000-000000000333",
+       "targetVersion": 1
+      }
+     }
+    },
+    {
+     "periodId": null,
+     "sequence": 4,
+     "periodStart": "2027-10-01",
+     "periodEnd": "2028-01-01",
+     "daysInPeriod": 92,
+     "isFinal": true,
+     "state": "FINAL",
+     "status": null,
+     "principalMinor": "100000000",
+     "grossInterestMinor": "3024658",
+     "taxWithheldMinor": "302466",
+     "netInterestMinor": "2722192",
+     "cumulativeGrossMinor": "12000000",
+     "cumulativeTaxMinor": "1200000",
+     "estimated": true,
+     "settlementJournalId": null,
+     "settledAt": null,
+     "approvalRequestId": null,
+     "version": null,
+     "etag": null,
+     "availableActions": null,
+     "stepUp": null
+    }
+   ],
+   "businessDate": "2027-07-02"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,24 @@
+# Local HTTPS for the A4/A5 integration environment (loopback only). Caddy's internal CA issues the certificates.
+# Trust the CA once with `caddy trust`, and give Node the root certificate:
+#   NODE_EXTRA_CA_CERTS=%APPDATA%\Caddy\pki\authorities\local\root.crt (Windows default data directory).
+{
+	local_certs
+	admin 127.0.0.1:2019
+}
+
+# Admin frontend + BFF (Emmanuel's dev server on 127.0.0.1:3000). The BFF signs every backend call (HMAC). The
+# backend never trusts X-Forwarded-* from the browser; only the signed BFF context counts.
+admin.starfetch.localhost:8443 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:3000 {
+		header_up Host {host}
+		header_up X-Forwarded-Proto https
+	}
+}
+
+# Rate-limit store: Upstash-compatible REST (serverless-redis-http on 127.0.0.1:8079), reached over HTTPS because
+# the backend requires https:// for ADMIN_RATE_LIMIT_REDIS_REST_URL.
+redis.starfetch.localhost:8443 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:8079
+}

@@ -1,0 +1,59 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/redemption-quote",
+ "operationId": "getRedemptionQuote",
+ "status": 200,
+ "note": "Production (another investment, SFV-307, on a legacy SIMPLE_ACT365_FLOOR_V1 term): interest and penalty are shown, tax and net are null (WHT base/applicability unconfirmed) and the request is blocked. No quoteHash.",
+ "request": null,
+ "response": {
+  "data": {
+   "quote": {
+    "investmentId": "00000000-0000-4000-8000-000000000307",
+    "investmentReference": "SFV-000000009K",
+    "investmentVersion": 4,
+    "maturityId": "00000000-0000-4000-8000-000000000407",
+    "maturityVersion": 1,
+    "currency": "NGN",
+    "valueDate": "2027-03-12",
+    "startDate": "2026-12-02",
+    "maturityDate": "2027-06-02",
+    "calculationPolicyCode": "SIMPLE_ACT365_FLOOR_V1",
+    "dayCountConvention": "ACT_365",
+    "roundingMode": "FLOOR",
+    "productTermVersionId": "00000000-0000-4000-8000-000000000217",
+    "termContentHash": "8888888888888888888888888888888888888888888888888888888888888888",
+    "whtPolicyCode": "WHT_10PCT_V1",
+    "whtPolicyStatus": "PENDING_CONFIRMATION",
+    "redemptionType": "FULL",
+    "daysElapsed": 100,
+    "annualRateBps": 1200,
+    "principalMinor": "40000000",
+    "outstandingBeforeMinor": "40000000",
+    "outstandingAfterMinor": "0",
+    "accruedInterestMinor": "1315068",
+    "penaltyBps": 3000,
+    "penaltyMinor": "394520",
+    "whtRateBps": 1000,
+    "whtBase": null,
+    "taxableInterestMinor": null,
+    "taxWithheldMinor": null,
+    "netInterestMinor": null,
+    "netPayableMinor": null,
+    "remainingExpectedReturnMinor": null,
+    "quoteHash": null
+   },
+   "blockers": [
+    "POLICY_NOT_CONFIGURED",
+    "TAX_POLICY_NOT_CONFIRMED"
+   ],
+   "requiredPermission": "investments.redemption.request",
+   "checkerPermission": "investments.redemption.approve",
+   "canRequest": false,
+   "policyMode": "PRODUCTION",
+   "quotedAt": "2027-03-12T08:00:00.000Z"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

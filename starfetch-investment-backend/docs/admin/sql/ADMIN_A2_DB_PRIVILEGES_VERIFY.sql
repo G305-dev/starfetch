@@ -41,6 +41,7 @@ INSERT INTO sf_expected VALUES
   ('onboarding_application_ruleset_pins','app','S'), ('onboarding_applications','app','SIU'), ('portfolios','app','S'),
   ('investment_accounts','app','SI'), ('investment_account_backfill_runs','app','S'), ('investment_account_quarantine','app','S'),
   ('investor_deactivations','app','SI'), ('bank_account_records','app','SI'),
+  ('ledger_currencies','app','S'), ('ledger_accounts','app','S'), ('products','app','SI'), ('product_term_versions','app','SI'), ('investments','app','SI'), ('investment_maturities','app','SI'), ('financial_transactions','app','SI'), ('financial_settlements','app','SI'), ('ledger_journals','app','SI'), ('ledger_entries','app','SI'), ('ledger_positions','app','S'), ('ledger_reservations','app','SI'), ('ledger_reference_keys','app','SI'), ('bank_statements','app','SI'), ('bank_statement_lines','app','SI'), ('reconciliation_items','app','SI'), ('investment_redemptions','app','SI'), ('investment_rollovers','app','SI'), ('investment_interest_periods','app','SI'), ('money_flow_verifications','app','SI'),
   ('provider_verification_attempts','app','SI'), ('provider_verification_evidence_events','app','SI'),
   ('refresh_tokens','app','SIU'), ('transactions','app','S'), ('users','app','SIU'),
   ('verification_check_definitions','app','SID'), ('verification_consent_events','app','SI'),
@@ -74,6 +75,17 @@ INSERT INTO sf_expected_cols VALUES
   ('investment_accounts','app','UPDATE', ARRAY['status','displayName','kycClearedAt','activatedAt','activationApprovalId','suspendedAt','suspensionApprovalId','closedAt','closureApprovalId','lastChangeApprovalId','version','updatedAt','authzEvidence']),
   ('investment_account_quarantine','app','UPDATE', ARRAY['status','resolution','resolvedAccountId','resolutionApprovalId','resolvedAt','version','updatedAt','authzEvidence']),
   ('bank_account_records','app','UPDATE', ARRAY['status','verifiedAt','verifiedByStaffId','verificationMethod','verificationReference','verificationNote','supersededAt','supersededByApprovalId','version','updatedAt','authzEvidence']),
+  ('ledger_currencies','app','UPDATE', ARRAY['adjustmentVersion','lastAdjustmentApprovalId','updatedAt','authzEvidence']),
+  ('products','app','UPDATE', ARRAY['name','status','publishedTermVersionId','lastChangeApprovalId','publishedAt','deactivatedAt','version','updatedAt','authzEvidence']),
+  ('product_term_versions','app','UPDATE', ARRAY['currency','minAmountMinor','maxAmountMinor','tenorDays','annualRateBps','calculationPolicyCode','eligibility','effectiveFrom','termsReference','status','approvedAt','approvedByStaffId','approvalRequestId','interestPaymentFrequency','earlyRedemptionAllowed','earlyRedemptionPenaltyBps','partialRedemptionAllowed','minRedemptionMinor','minRemainingPrincipalMinor','rolloverOptions','withholdingTaxPolicyCode','updatedAt','authzEvidence']),
+  ('investments','app','UPDATE', ARRAY['status','amountInvestedMinor','startDate','maturityDate','bookedAt','maturedAt','approvalRequestId','fundingApprovalId','bookingApprovalId','maturityApprovalId','releaseApprovalId','releasedAt','redeemedPrincipalMinor','closedApprovalId','closedAt','version','updatedAt','authzEvidence']),
+  ('investment_maturities','app','UPDATE', ARRAY['status','actualReturnMinor','settlementJournalId','settledAt','settlementApprovalId','principalMinor','expectedReturnMinor','taxableReturnMinor','taxWithheldMinor','whtPolicyCode','whtRateBps','periodicInterestPaidMinor','periodicTaxPaidMinor','version','updatedAt','authzEvidence']),
+  ('investment_interest_periods','app','UPDATE', ARRAY['status','principalMinor','cumulativeGrossMinor','priorGrossMinor','grossInterestMinor','whtPolicyCode','whtRateBps','cumulativeTaxMinor','priorTaxMinor','taxWithheldMinor','settlementJournalId','settlementApprovalId','settledAt','version','updatedAt','authzEvidence']),
+  ('financial_transactions','app','UPDATE', ARRAY['status','approvalRequestId','payoutBankRecordId','payoutBankRecordVersion','settlementApprovalId','occurredAt','journalId','reversalApprovalId','reversalJournalId','reversedAt','version','updatedAt','authzEvidence']),
+  ('ledger_positions','app','UPDATE', ARRAY['cashMinor','principalMinor','reservedMinor','updatedAt']),
+  ('ledger_reservations','app','UPDATE', ARRAY['status','closedAt','closeApprovalId','updatedAt','authzEvidence']),
+  ('reconciliation_items','app','UPDATE', ARRAY['status','matchedTransactionId','resolutionCode','resolutionApprovalId','resolvedAt','version','updatedAt','authzEvidence']),
+  ('ledger_positions','app','INSERT', ARRAY['investmentAccountId','currency']),
   ('staff_provisioning_tickets','app','INSERT', ARRAY['id','staffAccountId','purpose','approvalRequestId','status','expiresAt','createdAt']),
   ('staff_provisioning_tickets','app','UPDATE', ARRAY['status','cancelledAt','cancelReason']),
   ('staff_provisioning_tickets','cli','INSERT', ARRAY['id','staffAccountId','purpose','approvalRequestId','status','expiresAt','createdAt']),
@@ -114,13 +126,15 @@ BEGIN
     END LOOP;
     -- Column level on the governance tables: exactly the listed columns, no others.
     FOR gt IN SELECT * FROM (VALUES ('admin_approval_requests'), ('staff_provisioning_tickets'), ('joint_accounts'), ('portfolios'),
-                               ('investment_accounts'), ('investment_account_quarantine'), ('bank_account_records')) v(tbl)
+                               ('investment_accounts'), ('investment_account_quarantine'), ('bank_account_records'),
+                               ('ledger_currencies'), ('products'), ('product_term_versions'), ('investments'), ('investment_maturities'), ('financial_transactions'), ('ledger_positions'), ('ledger_reservations'), ('reconciliation_items')) v(tbl)
                WHERE to_regclass(format('public.%I', v.tbl)) IS NOT NULL LOOP
       FOREACH p IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
         IF p = 'SELECT' AND rk <> 'aud' THEN CONTINUE; END IF;
         IF p = 'SELECT' AND gt.tbl <> 'admin_approval_requests' THEN CONTINUE; END IF;
         -- table-level INSERT (or none), checked above
-        IF p = 'INSERT' AND gt.tbl IN ('joint_accounts', 'portfolios', 'investment_accounts', 'investment_account_quarantine', 'bank_account_records') THEN CONTINUE; END IF;
+        IF p = 'INSERT' AND gt.tbl IN ('joint_accounts', 'portfolios', 'investment_accounts', 'investment_account_quarantine', 'bank_account_records',
+                                       'ledger_currencies', 'products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions', 'ledger_reservations', 'reconciliation_items') THEN CONTINUE; END IF;
         FOR col IN SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = gt.tbl LOOP
           want := EXISTS (SELECT 1 FROM sf_expected_cols e WHERE e.tbl = gt.tbl AND e.who = rk AND e.priv = p AND col = ANY (e.cols));
           have := has_column_privilege(r, format('public.%I', gt.tbl), col, p);

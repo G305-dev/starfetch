@@ -49,7 +49,23 @@ export type EvidenceTable =
   | 'investment_account_quarantine'
   | 'investor_deactivations'
   | 'bank_account_records'
-  | 'portfolios';
+  | 'portfolios'
+  // Phase A4/A5 (ADMIN_A4A5_AUTHZ_GUARDS.sql)
+  | 'products'
+  | 'product_term_versions'
+  | 'investments'
+  | 'investment_maturities'
+  | 'investment_redemptions'
+  | 'investment_rollovers'
+  | 'investment_interest_periods'
+  | 'money_flow_verifications'
+  | 'financial_transactions'
+  | 'financial_settlements'
+  | 'ledger_journals'
+  | 'ledger_reservations'
+  | 'ledger_currencies'
+  | 'bank_statements'
+  | 'reconciliation_items';
 
 export interface EvidenceClaim {
   v: 1;

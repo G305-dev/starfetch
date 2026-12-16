@@ -1,0 +1,64 @@
+{
+ "synthetic": true,
+ "operation": "GET /maturities/{maturityId}",
+ "operationId": "getMaturity",
+ "status": 200,
+ "note": "Settled in synthetic mode: the term code WHT_10PCT_V1 (PENDING_CONFIRMATION, blocked in production) applied at its synthetic 10 % gross base. Journal DR 2020 / DR 5010 / CR 2310 (tax) / CR 2010 (net). Gross, tax and net are separate fields.",
+ "request": null,
+ "response": {
+  "data": {
+   "maturityId": "00000000-0000-4000-8000-000000000401",
+   "investmentId": "00000000-0000-4000-8000-000000000301",
+   "investmentReference": "SFV-000000009D",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "currency": "NGN",
+   "dueDate": "2027-06-02",
+   "principalMinor": "25000000",
+   "expectedReturnMinor": "1558219",
+   "payableMinor": "26558219",
+   "actualReturnMinor": "1558219",
+   "taxableReturnMinor": "1558219",
+   "taxWithheldMinor": "155821",
+   "whtPolicyCode": "WHT_10PCT_V1",
+   "whtRateBps": 1000,
+   "netReturnMinor": "1402398",
+   "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+   "status": "SETTLED",
+   "settlementJournalId": "00000000-0000-4000-8000-000000000603",
+   "periodicInterestPaidMinor": "0",
+   "periodicTaxPaidMinor": "0",
+   "settledAt": "2027-06-02T09:00:00.000Z",
+   "version": 2,
+   "etag": "\"2\"",
+   "createdAt": "2026-12-02T08:15:00.000Z",
+   "history": [
+    {
+     "occurredAt": "2027-06-02T09:00:00.000Z",
+     "event": "MATURITY_SETTLED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000960",
+     "fromStatus": null,
+     "toStatus": null
+    }
+   ],
+   "availableActions": {
+    "MATURITY_SETTLEMENT": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "maturities.settlement.request",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "MATURITY_SETTLEMENT": {
+     "operation": "governance.request.MATURITY_SETTLEMENT",
+     "targetType": "investment_maturity",
+     "targetId": "00000000-0000-4000-8000-000000000401",
+     "targetVersion": 2
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

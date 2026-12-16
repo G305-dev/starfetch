@@ -1,0 +1,75 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/reconciliation/{itemId}/change-requests",
+ "operationId": "requestReconciliationChange",
+ "status": 202,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "RECONCILIATION_MATCH",
+   "reason": "Exact amount and reference match.",
+   "transactionId": "00000000-0000-4000-8000-000000000501"
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "RECONCILIATION_MATCH",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "reconciliation_item",
+    "id": "00000000-0000-4000-8000-000000000801",
+    "staffId": null,
+    "displayName": null,
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "finance.reconcile",
+   "requiredCheckerPermission": "finance.reconcile.approve",
+   "reason": "Exact amount and reference match.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "RECONCILIATION_MATCH",
+    "statementReference": "SFS-00000000NX",
+    "transactionReference": "SFT-00000000FN",
+    "amountMinor": "50000000",
+    "currency": "NGN",
+    "settlementReferenceMasked": "********7Q2K"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2026-12-02T08:20:00.000Z",
+   "expiresAt": "2026-12-09T08:20:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

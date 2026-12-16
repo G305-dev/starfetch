@@ -1,0 +1,21 @@
+{
+ "synthetic": true,
+ "operation": "POST /interest-periods/{periodId}/change-requests",
+ "operationId": "requestInterestPaymentSettlement",
+ "status": 422,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This action is blocked.",
+   "context": {
+    "blockers": [
+     "INTEREST_PERIOD_NOT_DUE",
+     "PREVIOUS_INTEREST_PERIOD_UNPAID"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

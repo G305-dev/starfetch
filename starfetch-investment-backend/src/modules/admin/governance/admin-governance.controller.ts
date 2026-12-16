@@ -30,6 +30,7 @@ import { AdminExceptionsFilter, AdminNoStoreInterceptor } from '../core/admin-ht
 import { AdminRequest } from '../core/admin-request';
 import { AdminServiceAuthGuard } from '../core/service-auth.guard';
 import { PermissionResolver } from '../rbac/permission.resolver';
+import { BLOCKERS } from '../a4a5/a4a5.constants';
 import { ApprovalService, GovernanceCall } from './approval.service';
 import { GovernanceExecutor, isRoleKey } from './governance-executor';
 import { APPROVAL_ACTION_NAMES, APPROVAL_ACTIONS, APPROVAL_STATUSES, ApprovalAction, DECISION_MODES, GOVERNANCE_STEP_UP, INDEPENDENT_RECOVERY } from './governance.constants';
@@ -122,9 +123,52 @@ export class AdminGovernanceController {
   @StaffSelfService()
   @GovernanceAlwaysAvailable()
   async capabilities(@Req() req: AdminRequest) {
-    const resolved = await this.resolver.resolve(req.adminSession!.staffId);
+    const staffId = req.adminSession!.staffId;
+    const [resolved, me] = await Promise.all([
+      this.resolver.resolve(staffId),
+      this.prisma.staffAccount.findUnique({ where: { id: staffId }, select: { id: true, email: true, displayName: true, status: true } }),
+    ]);
     const can = (p: string) => resolved.permissions.includes(p);
+    // 0.4.0 (Emmanuel finding 4): feature state with its dependencies, and collection-level direct actions (no target yet).
+    const state = (on: boolean) => (on ? 'ENABLED' : 'UNAVAILABLE');
+    const features = {
+      GOVERNANCE: { state: state(this.config.governanceEnabled), dependsOn: [] as string[] },
+      INVESTOR_ACCOUNTS: { state: state(this.config.governanceEnabled && this.config.investorAccountsEnabled), dependsOn: ['GOVERNANCE'] },
+      PRODUCTS_INVESTMENTS: { state: state(this.config.productsInvestmentsEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
+      FINANCIAL_LEDGER: { state: state(this.config.financialLedgerEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
+      // Funding verification, booking, maturity settlement, redemption and rollover post to the ledger: both flags.
+      INVESTMENT_LIFECYCLE: { state: state(this.config.productsInvestmentsEnabled && this.config.financialLedgerEnabled), dependsOn: ['PRODUCTS_INVESTMENTS', 'FINANCIAL_LEDGER'] },
+    };
+    const direct = (o: { feature: keyof typeof features; permission: string; completesWith?: keyof typeof features }) => {
+      const enabled = features[o.feature].state === 'ENABLED';
+      const allowed = can(o.permission);
+      const completes = o.completesWith ? features[o.completesWith].state === 'ENABLED' : true;
+      return {
+        state: !enabled ? 'UNAVAILABLE' : !allowed ? 'DENIED' : 'AVAILABLE',
+        available: enabled && allowed,
+        requiredPermission: o.permission,
+        hasPermission: allowed,
+        feature: o.feature,
+        featureState: features[o.feature].state,
+        blockers: enabled ? [] : [BLOCKERS.FEATURE_DEPENDENCY_UNAVAILABLE],
+        // A draft can be prepared, but its lifecycle cannot finish while this dependency is off.
+        completionDependsOn: o.completesWith ?? null,
+        completionAvailable: completes,
+        requiresStepUp: false,
+        requiresIdempotencyKey: true,
+      };
+    };
     return {
+      viewer: me
+        ? { staffId: me.id, email: me.email, displayName: me.displayName, status: me.status, roles: [...resolved.roles] }
+        : { staffId, email: null, displayName: null, status: null, roles: [...resolved.roles] },
+      features,
+      directActions: {
+        PRODUCT_DRAFT_CREATE: direct({ feature: 'PRODUCTS_INVESTMENTS', permission: 'products.draft' }),
+        INVESTMENT_PREPARE: direct({ feature: 'PRODUCTS_INVESTMENTS', permission: 'investments.prepare', completesWith: 'INVESTMENT_LIFECYCLE' }),
+        TRANSACTION_PREPARE: direct({ feature: 'FINANCIAL_LEDGER', permission: 'transactions.prepare' }),
+        STATEMENT_IMPORT: direct({ feature: 'FINANCIAL_LEDGER', permission: 'finance.statement-import' }),
+      },
       governance: this.config.governanceEnabled ? 'ENABLED' : 'UNAVAILABLE',
       emergencyRecovery: this.config.recoveryAuthority.state === 'enabled' ? 'ENABLED' : 'DISABLED',
       credentialDelivery: 'OPERATOR_CLI',
@@ -151,7 +195,13 @@ export class AdminGovernanceController {
           p.startsWith('investors.deactivate.') ||
           p.startsWith('accounts.') ||
           p.startsWith('bank-details.') ||
-          p === 'portfolios.read',
+          p === 'portfolios.read' ||
+          // Phase A4/A5 families
+          p.startsWith('products.') ||
+          p.startsWith('investments.') ||
+          p.startsWith('maturities.') ||
+          p.startsWith('transactions.') ||
+          p.startsWith('finance.'),
       ),
       actions: Object.fromEntries([
         ...APPROVAL_ACTION_NAMES.map((a) => [a, { request: can(APPROVAL_ACTIONS[a].maker), decide: can(APPROVAL_ACTIONS[a].checker), makerPermission: APPROVAL_ACTIONS[a].maker, checkerPermission: APPROVAL_ACTIONS[a].checker }]),
@@ -213,7 +263,10 @@ export class AdminGovernanceController {
       const handler = this.approvals.handlerFor(action)!;
       handler.assertEnabled();
       const spec = handler.spec(action);
-      if (targetType !== spec.targetType || !/^[0-9a-f-]{36}$/i.test(targetId)) throw validationFailed('Step-up target is not valid for this operation.');
+      // A4/A5: a handler may declare its exact target-id format (LEDGER_ADJUSTMENT: an existing ISO currency code such as
+      // NGN); otherwise a UUID is required exactly as before. handler.lock() below still returns null for an unknown id.
+      const idOk = handler.validTargetId ? handler.validTargetId(action, targetId) : /^[0-9a-f-]{36}$/i.test(targetId);
+      if (targetType !== spec.targetType || !idOk) throw validationFailed('Step-up target is not valid for this operation.');
       if (!perms.includes(spec.maker)) throw forbidden();
       resolveVersion = async (tx) => handler.lock(tx, action, targetId);
     } else {

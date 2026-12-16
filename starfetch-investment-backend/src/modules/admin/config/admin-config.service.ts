@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MfaKeyring } from '../crypto/mfa-secret.cipher';
 import { parseRecoveryAuthorityConfig, RecoveryAuthorityConfig } from '../governance/recovery-authority';
+import { A4A5Config, parseA4A5Config } from '../a4a5/a4a5-config';
 
 /**
  * Admin activation and secret configuration (A1 item 1).
@@ -220,12 +221,22 @@ export class AdminConfigService {
   readonly governanceEnabled: boolean;
   readonly investorAccountsEnabled: boolean;
   readonly recoveryAuthority: RecoveryAuthorityConfig;
+  /** Phase A4/A5 flags, policy mode and the keyed bank-reference digest key (see a4a5-config.ts). */
+  readonly a4a5: A4A5Config;
 
   constructor() {
     this.runtime = parseAdminRuntime(process.env);
     this.governanceEnabled = parseGovernanceEnabled(process.env);
     this.investorAccountsEnabled = parseInvestorAccountsEnabled(process.env);
     this.recoveryAuthority = parseRecoveryAuthorityConfig(process.env);
+    const others = this.runtime.state === 'enabled'
+      ? [this.runtime.authzEvidenceKey, this.runtime.csrfSecret, this.runtime.rateLimitSecret, this.runtime.recoveryCodeSecret, ...this.runtime.hmacKeys.values()]
+      : [];
+    this.a4a5 = parseA4A5Config(process.env, (v) => decodeSecret(v), others);
+    if (this.a4a5.problems.length > 0) {
+      // Variable names only — never values.
+      this.logger.error(`ADMIN_A4A5_MISCONFIGURED: affected A4/A5 features stay off. Invalid: ${this.a4a5.problems.join(', ')}`);
+    }
     if (this.recoveryAuthority.state === 'disabled' && this.recoveryAuthority.problems.length > 0) {
       this.logger.error(`ADMIN_EMERGENCY_RECOVERY_MISCONFIGURED: emergency recovery stays disabled. Invalid: ${this.recoveryAuthority.problems.join(', ')}`);
     }
@@ -241,6 +252,16 @@ export class AdminConfigService {
 
   get enabled(): boolean {
     return this.runtime.state === 'enabled';
+  }
+
+  /** Phase A4: products / investments / maturities (needs A2 governance + A3 accounts: decisions and account binding). */
+  get productsInvestmentsEnabled(): boolean {
+    return this.governanceEnabled && this.investorAccountsEnabled && this.a4a5.productsInvestmentsEnabled;
+  }
+
+  /** Phase A5: transactions / ledger / statements / reconciliation (same prerequisites + the reference digest key). */
+  get financialLedgerEnabled(): boolean {
+    return this.governanceEnabled && this.investorAccountsEnabled && this.a4a5.financialLedgerEnabled;
   }
 
   /** Secrets for an enabled runtime. Callers run only behind the service-auth guard. */

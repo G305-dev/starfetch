@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /money-flow-verifications",
+ "operationId": "verifyMoneyFlow",
+ "status": 409,
+ "note": "The presented requestPayloadHash is not the current payload hash of the request (context.currentVersion = the request version). Reload GET /money-flow-verifications/{approvalRequestId} and verify again.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "RESOURCE_VERSION_STALE",
+   "message": "The record changed. Reload and try again.",
+   "context": {
+    "currentVersion": 1
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

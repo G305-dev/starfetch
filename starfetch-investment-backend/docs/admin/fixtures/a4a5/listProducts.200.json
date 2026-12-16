@@ -1,0 +1,33 @@
+{
+ "synthetic": true,
+ "operation": "GET /products",
+ "operationId": "listProducts",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "productId": "00000000-0000-4000-8000-000000000201",
+     "productReference": "SFP-0000000069",
+     "name": "Synthetic 182-day Fixed Note",
+     "solutionCode": "FIXED_NOTE",
+     "status": "PUBLISHED",
+     "version": 5,
+     "etag": "\"5\"",
+     "publishedTermVersionId": "00000000-0000-4000-8000-000000000211",
+     "publishedTermVersion": 1,
+     "createdAt": "2026-12-01T09:00:00.000Z",
+     "updatedAt": "2026-12-02T08:15:00.000Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

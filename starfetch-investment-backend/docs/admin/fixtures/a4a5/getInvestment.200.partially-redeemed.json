@@ -1,0 +1,239 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}",
+ "operationId": "getInvestment",
+ "status": 200,
+ "note": "Synthetic mode, cash-funded 40,000,000 (funding = the consumed reservation of the original booking, i.e. historical), after one PARTIAL redemption of 10,000,000 on day 100: still BOOKED, version 5, outstanding 30,000,000; the maturity was rescheduled on the remaining principal.",
+ "request": null,
+ "response": {
+  "data": {
+   "investmentId": "00000000-0000-4000-8000-000000000303",
+   "investmentReference": "SFV-000000009F",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "productId": "00000000-0000-4000-8000-000000000203",
+   "productReference": "SFP-000000006B",
+   "productTermVersionId": "00000000-0000-4000-8000-000000000213",
+   "termVersion": 1,
+   "solutionCode": "FIXED_NOTE",
+   "solutionName": "Synthetic 182-day Fixed Note (12 %)",
+   "requestedAmountMinor": "40000000",
+   "amountInvestedMinor": "40000000",
+   "currency": "NGN",
+   "status": "BOOKED",
+   "startDate": "2026-12-02",
+   "maturityDate": "2027-06-02",
+   "currentValueMinor": "30000000",
+   "totalReturnMinor": null,
+   "redeemedPrincipalMinor": "10000000",
+   "outstandingPrincipalMinor": "30000000",
+   "rolledOverFromInvestmentId": null,
+   "closedAt": null,
+   "valuationStatus": "BOOK_VALUE_PRINCIPAL",
+   "valuationAsOf": "2026-12-02T09:00:00.000Z",
+   "version": 5,
+   "etag": "\"5\"",
+   "createdAt": "2026-12-01T09:05:00.000Z",
+   "updatedAt": "2027-03-12T10:00:00.000Z",
+   "terms": {
+    "productTermVersionId": "00000000-0000-4000-8000-000000000213",
+    "version": 1,
+    "status": "APPROVED",
+    "currency": "NGN",
+    "minAmountMinor": "10000000",
+    "maxAmountMinor": "5000000000",
+    "tenorDays": 182,
+    "annualRateBps": 1200,
+    "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+    "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+    "dayCountConvention": "ACT_365",
+    "roundingMode": "FLOOR",
+    "eligibility": [
+     "INDIVIDUAL",
+     "CORPORATE"
+    ],
+    "effectiveFrom": "2026-12-01",
+    "termsReference": "SYNTH-TERMSHEET-003",
+    "interestPaymentFrequency": "AT_MATURITY",
+    "earlyRedemptionAllowed": true,
+    "earlyRedemptionPenaltyBps": 3000,
+    "partialRedemptionAllowed": true,
+    "minRedemptionMinor": "1000000",
+    "minRemainingPrincipalMinor": "10000000",
+    "rolloverOptions": [
+     "PRINCIPAL_ONLY",
+     "PRINCIPAL_PLUS_NET_INTEREST",
+     "CUSTOM_PARTIAL_PRINCIPAL"
+    ],
+    "withholdingTaxPolicyCode": "SYNTHETIC_WHT_10PCT_GROSS",
+    "withholdingTaxPolicyStatus": "SYNTHETIC_TEST_ONLY",
+    "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "approvedAt": "2026-12-01T10:30:00.000Z",
+    "approvedByStaffId": "00000000-0000-4000-8000-000000000902",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000968",
+    "createdAt": "2026-12-01T09:00:00.000Z"
+   },
+   "funding": {
+    "reservationId": "00000000-0000-4000-8000-000000000313",
+    "status": "CONSUMED",
+    "amountMinor": "40000000",
+    "currency": "NGN",
+    "reservedAt": "2026-12-02T08:45:00.000Z",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000964"
+   },
+   "booking": {
+    "journalId": "00000000-0000-4000-8000-000000000604",
+    "journalReference": "SFL-00000000JW",
+    "bookedAt": "2026-12-02T09:00:00.000Z",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000965"
+   },
+   "maturity": {
+    "maturityId": "00000000-0000-4000-8000-000000000403",
+    "dueDate": "2027-06-02",
+    "status": "SCHEDULED",
+    "principalMinor": "30000000",
+    "expectedReturnMinor": "1795068"
+   },
+   "redemptions": [
+    {
+     "redemptionId": "00000000-0000-4000-8000-000000000321",
+     "redemptionReference": "SFR-00000000A1",
+     "type": "PARTIAL",
+     "valueDate": "2027-03-12",
+     "principalMinor": "10000000",
+     "accruedInterestMinor": "328767",
+     "penaltyMinor": "98630",
+     "taxWithheldMinor": "32876",
+     "netPayableMinor": "10197261",
+     "outstandingAfterMinor": "30000000",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000961",
+     "createdAt": "2027-03-12T10:00:00.000Z"
+    }
+   ],
+   "rollover": null,
+   "periodicInterest": {
+    "frequency": "AT_MATURITY",
+    "interimPeriodCount": 0,
+    "settledPeriodCount": 0,
+    "paidGrossMinor": "0",
+    "paidTaxMinor": "0",
+    "paidNetMinor": "0",
+    "nextDueDate": null
+   },
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:05:00.000Z",
+     "event": "INVESTMENT_DRAFT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    },
+    {
+     "occurredAt": "2026-12-01T09:35:00.000Z",
+     "event": "INVESTMENT_APPROVED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000966",
+     "fromStatus": "DRAFT",
+     "toStatus": "FUNDING_PENDING"
+    },
+    {
+     "occurredAt": "2026-12-02T08:45:00.000Z",
+     "event": "INVESTMENT_FUNDED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000964",
+     "fromStatus": "FUNDING_PENDING",
+     "toStatus": "FUNDED"
+    },
+    {
+     "occurredAt": "2026-12-02T09:00:00.000Z",
+     "event": "INVESTMENT_BOOKED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000965",
+     "fromStatus": "FUNDED",
+     "toStatus": "BOOKED"
+    },
+    {
+     "occurredAt": "2027-03-12T10:00:00.000Z",
+     "event": "INVESTMENT_PARTIALLY_REDEEMED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000961",
+     "fromStatus": "BOOKED",
+     "toStatus": "BOOKED"
+    }
+   ],
+   "availableActions": {
+    "INVESTMENT_APPROVE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_FUNDING_VERIFY": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_FUNDING_RELEASE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_BOOK": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "investments.prepare",
+     "blockers": []
+    },
+    "INVESTMENT_REDEMPTION": {
+     "state": "AVAILABLE",
+     "requiredPermission": "investments.redemption.request",
+     "blockers": [],
+     "checkerPermission": "investments.redemption.approve"
+    },
+    "INVESTMENT_ROLLOVER": {
+     "state": "BLOCKED",
+     "requiredPermission": "investments.rollover.request",
+     "blockers": [
+      "MATURITY_NOT_DUE"
+     ],
+     "checkerPermission": "investments.rollover.approve"
+    }
+   },
+   "stepUp": {
+    "INVESTMENT_APPROVE": {
+     "operation": "governance.request.INVESTMENT_APPROVE",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    },
+    "INVESTMENT_FUNDING_VERIFY": {
+     "operation": "governance.request.INVESTMENT_FUNDING_VERIFY",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    },
+    "INVESTMENT_FUNDING_RELEASE": {
+     "operation": "governance.request.INVESTMENT_FUNDING_RELEASE",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    },
+    "INVESTMENT_BOOK": {
+     "operation": "governance.request.INVESTMENT_BOOK",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    },
+    "INVESTMENT_REDEMPTION": {
+     "operation": "governance.request.INVESTMENT_REDEMPTION",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    },
+    "INVESTMENT_ROLLOVER": {
+     "operation": "governance.request.INVESTMENT_ROLLOVER",
+     "targetType": "investment",
+     "targetId": "00000000-0000-4000-8000-000000000303",
+     "targetVersion": 5
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

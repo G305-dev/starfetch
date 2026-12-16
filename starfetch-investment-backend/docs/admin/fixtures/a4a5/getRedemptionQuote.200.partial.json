@@ -1,0 +1,56 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/redemption-quote",
+ "operationId": "getRedemptionQuote",
+ "status": 200,
+ "note": "PARTIAL 10,000,000 of 40,000,000 after 100 days at 1200 bps: interest on the redeemed principal only; 30 % penalty on that interest; 10 % synthetic WHT on gross interest.",
+ "request": null,
+ "response": {
+  "data": {
+   "quote": {
+    "investmentId": "00000000-0000-4000-8000-000000000303",
+    "investmentReference": "SFV-000000009F",
+    "investmentVersion": 4,
+    "maturityId": "00000000-0000-4000-8000-000000000403",
+    "maturityVersion": 1,
+    "currency": "NGN",
+    "valueDate": "2027-03-12",
+    "startDate": "2026-12-02",
+    "maturityDate": "2027-06-02",
+    "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+    "dayCountConvention": "ACT_365",
+    "roundingMode": "FLOOR",
+    "productTermVersionId": "00000000-0000-4000-8000-000000000213",
+    "termContentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "whtPolicyCode": "SYNTHETIC_WHT_10PCT_GROSS",
+    "whtPolicyStatus": "SYNTHETIC_TEST_ONLY",
+    "redemptionType": "PARTIAL",
+    "daysElapsed": 100,
+    "annualRateBps": 1200,
+    "principalMinor": "10000000",
+    "outstandingBeforeMinor": "40000000",
+    "outstandingAfterMinor": "30000000",
+    "accruedInterestMinor": "328767",
+    "penaltyBps": 3000,
+    "penaltyMinor": "98630",
+    "whtRateBps": 1000,
+    "whtBase": "GROSS_INTEREST",
+    "taxableInterestMinor": "328767",
+    "taxWithheldMinor": "32876",
+    "netInterestMinor": "197261",
+    "netPayableMinor": "10197261",
+    "remainingExpectedReturnMinor": "1795068",
+    "quoteHash": "1111111111111111111111111111111111111111111111111111111111111111"
+   },
+   "blockers": [],
+   "requiredPermission": "investments.redemption.request",
+   "checkerPermission": "investments.redemption.approve",
+   "canRequest": true,
+   "policyMode": "SYNTHETIC_TEST_ONLY",
+   "quotedAt": "2027-03-12T08:00:00.000Z"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

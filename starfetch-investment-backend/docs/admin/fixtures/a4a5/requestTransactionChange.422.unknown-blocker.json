@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions/{transactionId}/change-requests",
+ "operationId": "requestTransactionChange",
+ "status": 422,
+ "note": "A blocker code the client does not know must show x-starfetch-blocker-fallback-label and stay blocked.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "The action is blocked.",
+   "context": {
+    "blockers": [
+     "INSUFFICIENT_AVAILABLE_BALANCE"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

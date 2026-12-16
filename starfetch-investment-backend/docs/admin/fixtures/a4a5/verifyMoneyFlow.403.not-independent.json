@@ -1,0 +1,20 @@
+{
+ "synthetic": true,
+ "operation": "POST /money-flow-verifications",
+ "operationId": "verifyMoneyFlow",
+ "status": 403,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "VERIFIER_NOT_INDEPENDENT",
+   "message": "The verifier must be a different person from the initiator and the approver.",
+   "context": {
+    "blockers": [
+     "VERIFIER_NOT_INDEPENDENT"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

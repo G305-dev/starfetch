@@ -1,0 +1,71 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/rollover-quote",
+ "operationId": "getRolloverQuote",
+ "status": 200,
+ "note": "PRINCIPAL_PLUS_NET_INTEREST at maturity into the currently published term version 3. Consent is recorded with the request, bound to target.contentHash.",
+ "request": null,
+ "response": {
+  "data": {
+   "quote": {
+    "investmentId": "00000000-0000-4000-8000-000000000301",
+    "investmentReference": "SFV-000000009D",
+    "investmentVersion": 4,
+    "maturityId": "00000000-0000-4000-8000-000000000401",
+    "currency": "NGN",
+    "dueDate": "2027-06-02",
+    "valueDate": "2027-06-02",
+    "rolloverOptions": [
+     "PRINCIPAL_ONLY",
+     "PRINCIPAL_PLUS_NET_INTEREST",
+     "CUSTOM_PARTIAL_PRINCIPAL"
+    ],
+    "option": "PRINCIPAL_PLUS_NET_INTEREST",
+    "sourcePrincipalMinor": "25000000",
+    "grossInterestMinor": "1558219",
+    "whtPolicyCode": "WHT_10PCT_V1",
+    "whtPolicyStatus": "PENDING_CONFIRMATION",
+    "whtRateBps": 1000,
+    "taxableInterestMinor": "1558219",
+    "taxWithheldMinor": "155821",
+    "netInterestMinor": "1402398",
+    "newPrincipalMinor": "26402398",
+    "periodicInterestPaidMinor": "0",
+    "periodicTaxPaidMinor": "0",
+    "remainingInterestMinor": "1558219",
+    "remainingTaxMinor": "155821",
+    "rolloverPrincipalMinor": null,
+    "cashCreditMinor": "0",
+    "target": {
+     "productTermVersionId": "00000000-0000-4000-8000-000000000214",
+     "productId": "00000000-0000-4000-8000-000000000201",
+     "termVersion": 3,
+     "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "annualRateBps": 1250,
+     "tenorDays": 182,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "newStartDate": "2027-06-02",
+     "newMaturityDate": "2027-12-01",
+     "newExpectedReturnMinor": "1645628"
+    },
+    "quoteHash": "4444444444444444444444444444444444444444444444444444444444444444"
+   },
+   "blockers": [],
+   "consentRequired": true,
+   "consentMethods": [
+    "SIGNED_INSTRUCTION",
+    "RECORDED_CALL",
+    "REGISTERED_EMAIL",
+    "INVESTOR_PORTAL"
+   ],
+   "requiredPermission": "investments.rollover.request",
+   "checkerPermission": "investments.rollover.approve",
+   "canRequest": true,
+   "policyMode": "SYNTHETIC_TEST_ONLY",
+   "quotedAt": "2027-06-02T08:00:00.000Z"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -128,6 +128,33 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('investment_account_quarantine',               'SELECT, UPDATE ("status", "resolution", "resolvedAccountId", "resolutionApprovalId", "resolvedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
   ('investor_deactivations',                      'SELECT, INSERT',         NULL, NULL),
   ('bank_account_records',                        'SELECT, INSERT, UPDATE ("status", "verifiedAt", "verifiedByStaffId", "verificationMethod", "verificationReference", "verificationNote", "supersededAt", "supersededByApprovalId", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  -- Phase A4/A5 (migration 20261214090000): products, investments, maturities, transactions and the double-entry ledger.
+  -- Column-limited UPDATE only where a state machine moves; every write is additionally refused by the integrity triggers and
+  -- by zz_authz_evidence_guard without verifier evidence (ADMIN_A4A5_AUTHZ_GUARDS.sql). ledger_positions: written only by
+  -- the entry/reservation triggers (ledger_positions_guard refuses direct writes). No CLI or auditor access.
+  ('ledger_currencies',                             'SELECT, UPDATE ("adjustmentVersion", "lastAdjustmentApprovalId", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('ledger_accounts',                               'SELECT', NULL, NULL),
+  ('products',                                      'SELECT, INSERT, UPDATE ("name", "status", "publishedTermVersionId", "lastChangeApprovalId", "publishedAt", "deactivatedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('product_term_versions',                         'SELECT, INSERT, UPDATE ("currency", "minAmountMinor", "maxAmountMinor", "tenorDays", "annualRateBps", "calculationPolicyCode", "eligibility", "effectiveFrom", "termsReference", "status", "approvedAt", "approvedByStaffId", "approvalRequestId", "interestPaymentFrequency", "earlyRedemptionAllowed", "earlyRedemptionPenaltyBps", "partialRedemptionAllowed", "minRedemptionMinor", "minRemainingPrincipalMinor", "rolloverOptions", "withholdingTaxPolicyCode", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('investments',                                   'SELECT, INSERT, UPDATE ("status", "amountInvestedMinor", "startDate", "maturityDate", "bookedAt", "maturedAt", "approvalRequestId", "fundingApprovalId", "bookingApprovalId", "maturityApprovalId", "releaseApprovalId", "releasedAt", "redeemedPrincipalMinor", "closedApprovalId", "closedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('investment_maturities',                         'SELECT, INSERT, UPDATE ("status", "actualReturnMinor", "settlementJournalId", "settledAt", "settlementApprovalId", "principalMinor", "expectedReturnMinor", "taxableReturnMinor", "taxWithheldMinor", "whtPolicyCode", "whtRateBps", "periodicInterestPaidMinor", "periodicTaxPaidMinor", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('financial_transactions',                        'SELECT, INSERT, UPDATE ("status", "approvalRequestId", "payoutBankRecordId", "payoutBankRecordVersion", "settlementApprovalId", "occurredAt", "journalId", "reversalApprovalId", "reversalJournalId", "reversedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('financial_settlements',                         'SELECT, INSERT', NULL, NULL),
+  -- 0.4.0 (migration 20261215090000): append-only redemption and rollover records (consent evidence).
+  ('investment_redemptions',                        'SELECT, INSERT', NULL, NULL),
+  ('investment_rollovers',                          'SELECT, INSERT', NULL, NULL),
+  -- 0.5.0 (migration 20261216090000): interim interest periods (settled once, column-limited) and the append-only
+  -- independent money-flow verification record (three-person flows).
+  ('investment_interest_periods',                   'SELECT, INSERT, UPDATE ("status", "principalMinor", "cumulativeGrossMinor", "priorGrossMinor", "grossInterestMinor", "whtPolicyCode", "whtRateBps", "cumulativeTaxMinor", "priorTaxMinor", "taxWithheldMinor", "settlementJournalId", "settlementApprovalId", "settledAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('money_flow_verifications',                      'SELECT, INSERT', NULL, NULL),
+  ('ledger_journals',                               'SELECT, INSERT', NULL, NULL),
+  ('ledger_entries',                                'SELECT, INSERT', NULL, NULL),
+  ('ledger_positions',                              'SELECT, INSERT ("investmentAccountId", "currency"), UPDATE ("cashMinor", "principalMinor", "reservedMinor", "updatedAt")', NULL, NULL),
+  ('ledger_reservations',                           'SELECT, INSERT, UPDATE ("status", "closedAt", "closeApprovalId", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('ledger_reference_keys',                         'SELECT, INSERT', NULL, NULL),
+  ('bank_statements',                               'SELECT, INSERT', NULL, NULL),
+  ('bank_statement_lines',                          'SELECT, INSERT', NULL, NULL),
+  ('reconciliation_items',                          'SELECT, INSERT, UPDATE ("status", "matchedTransactionId", "resolutionCode", "resolutionApprovalId", "resolvedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
   ('provider_verification_attempts',              'SELECT, INSERT',         NULL, NULL),
   ('provider_verification_evidence_events',       'SELECT, INSERT',         NULL, NULL),
   ('refresh_tokens',                              'SELECT, INSERT, UPDATE', NULL, NULL),
@@ -167,6 +194,16 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
 DELETE FROM sf_priv_matrix WHERE tbl IN ('investment_accounts', 'investment_account_backfill_runs', 'investment_account_quarantine',
   'investor_deactivations', 'bank_account_records') AND to_regclass(format('public.%I', tbl)) IS NULL;
 UPDATE sf_priv_matrix SET app = 'SELECT' WHERE tbl = 'portfolios' AND to_regclass('public.investment_accounts') IS NULL;
+-- Phase A4/A5 rows likewise apply only once the A4/A5 migration exists.
+DELETE FROM sf_priv_matrix WHERE tbl IN ('ledger_currencies', 'ledger_accounts', 'products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions', 'financial_settlements', 'ledger_journals', 'ledger_entries', 'ledger_positions', 'ledger_reservations', 'ledger_reference_keys', 'bank_statements', 'bank_statement_lines', 'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods', 'money_flow_verifications')
+  AND to_regclass(format('public.%I', tbl)) IS NULL;
+-- 0.5.0 columns (migration 20261216090000) likewise only once they exist.
+UPDATE sf_priv_matrix SET app = replace(app, ', "periodicInterestPaidMinor", "periodicTaxPaidMinor"', '') WHERE tbl = 'investment_maturities' AND to_regclass('public.investment_interest_periods') IS NULL;
+-- 0.4.0 columns (migration 20261215090000) are granted only once they exist: an A4/A5-only (migration 25) database keeps
+-- the 0.3.0 column grants.
+UPDATE sf_priv_matrix SET app = replace(app, ', "interestPaymentFrequency", "earlyRedemptionAllowed", "earlyRedemptionPenaltyBps", "partialRedemptionAllowed", "minRedemptionMinor", "minRemainingPrincipalMinor", "rolloverOptions", "withholdingTaxPolicyCode"', '') WHERE tbl = 'product_term_versions' AND to_regclass('public.investment_redemptions') IS NULL;
+UPDATE sf_priv_matrix SET app = replace(app, ', "redeemedPrincipalMinor", "closedApprovalId", "closedAt"', '') WHERE tbl = 'investments' AND to_regclass('public.investment_redemptions') IS NULL;
+UPDATE sf_priv_matrix SET app = replace(app, ', "principalMinor", "expectedReturnMinor", "taxableReturnMinor", "taxWithheldMinor", "whtPolicyCode", "whtRateBps"', '') WHERE tbl = 'investment_maturities' AND to_regclass('public.investment_redemptions') IS NULL;
 
 DO $$
 DECLARE

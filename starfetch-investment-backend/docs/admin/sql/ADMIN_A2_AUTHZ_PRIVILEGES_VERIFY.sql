@@ -22,6 +22,7 @@ DECLARE
   aud_r text := current_setting('starfetch.auditor_role');
   diffs text[] := '{}';
   r record; who text; p text; t text;
+  read_only text[] := '{}';  -- unguarded tables the custody guards read (SELECT only)
   protected text[] := ARRAY['staff_sessions', 'staff_step_up_grants', 'admin_approval_requests', 'staff_role_assignments',
                             'staff_role_approvals', 'staff_accounts', 'staff_mfa_factors', 'staff_password_resets',
                             'staff_auth_challenges'];
@@ -43,6 +44,43 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.portfolios'::regclass AND t.tgname = 'zz_authz_evidence_guard_insert' AND t.tgenabled = 'O') THEN
       diffs := diffs || 'zz_authz_evidence_guard_insert missing or not enabled on portfolios'::text;
     END IF;
+  END IF;
+  -- Phase A4/A5: once its migration exists, the A4/A5 tables are protected too. Until ADMIN_A4A5_AUTHZ_GUARDS.sql runs
+  -- they carry the fail-closed placeholder (every write refused), which this check reports as a difference.
+  IF to_regclass('public.ledger_journals') IS NOT NULL THEN
+    protected := protected || ARRAY['products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions',
+                                    'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements',
+                                    'reconciliation_items'];
+    IF to_regclass('public.investment_redemptions') IS NOT NULL THEN
+      protected := protected || ARRAY['investment_redemptions', 'investment_rollovers'];
+    END IF;
+    IF to_regclass('public.investment_interest_periods') IS NOT NULL THEN
+      protected := protected || ARRAY['investment_interest_periods', 'money_flow_verifications'];
+    END IF;
+    FOR r IN SELECT c.relname, t.tgname, p.pronamespace::regnamespace::text nsp
+               FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+              WHERE c.relnamespace = 'public'::regnamespace AND t.tgname = 'zz_authz_evidence_guard'
+                AND c.relname IN ('products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions',
+                                  'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements',
+                                  'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods',
+                                  'money_flow_verifications') LOOP
+      IF r.nsp <> 'admin_authz' THEN
+        diffs := diffs || format('%s.%s still uses the fail-closed placeholder (run ADMIN_A4A5_AUTHZ_GUARDS.sql)', r.relname, r.tgname);
+      END IF;
+    END LOOP;
+    -- Unguarded tables the custody role reads (SELECT only): bank_statement_lines (reconciliation-item guard: import
+    -- transaction binding) and ledger_entries / ledger_positions (independent financial reconciliation, CC-19:
+    -- entries digests, journal balance and positions re-derived from entries + reservations).
+    FOREACH t IN ARRAY ARRAY['bank_statement_lines', 'ledger_entries', 'ledger_positions'] LOOP
+      read_only := read_only || t;
+      IF NOT has_table_privilege(z, format('public.%I', t), 'SELECT') THEN
+        diffs := diffs || format('%s lacks SELECT on %s', z, t);
+      END IF;
+      IF has_table_privilege(z, format('public.%I', t), 'INSERT') OR has_table_privilege(z, format('public.%I', t), 'UPDATE')
+         OR has_table_privilege(z, format('public.%I', t), 'DELETE') THEN
+        diffs := diffs || format('%s may write %s', z, t);
+      END IF;
+    END LOOP;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = z AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb) THEN
     diffs := diffs || format('%s must exist as NOLOGIN without privileged attributes', z);
@@ -90,7 +128,7 @@ BEGIN
     FOREACH p IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER','REFERENCES'] LOOP
       IF has_table_privilege(z, format('public.%I', r.relname), p) THEN diffs := diffs || format('%s has %s on public.%s', z, p, r.relname); END IF;
     END LOOP;
-    IF has_table_privilege(z, format('public.%I', r.relname), 'SELECT') AND NOT (r.relname = ANY (protected)) THEN
+    IF has_table_privilege(z, format('public.%I', r.relname), 'SELECT') AND NOT (r.relname = ANY (protected || read_only)) THEN
       diffs := diffs || format('%s has SELECT on unprotected public.%s', z, r.relname);
     END IF;
   END LOOP;

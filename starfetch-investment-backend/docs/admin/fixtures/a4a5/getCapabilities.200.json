@@ -1,0 +1,135 @@
+{
+ "synthetic": true,
+ "operation": "GET /governance/capabilities",
+ "operationId": "getCapabilities",
+ "status": 200,
+ "note": "Both flags on. STATEMENT_IMPORT is DENIED (no finance.statement-import). `actions` is abbreviated to one entry here; the runtime lists every approval action.",
+ "request": null,
+ "response": {
+  "data": {
+   "viewer": {
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "email": "maker@synthetic.invalid",
+    "displayName": "Synthetic Maker",
+    "status": "ACTIVE",
+    "roles": [
+     "OPERATIONS"
+    ]
+   },
+   "features": {
+    "GOVERNANCE": {
+     "state": "ENABLED",
+     "dependsOn": []
+    },
+    "INVESTOR_ACCOUNTS": {
+     "state": "ENABLED",
+     "dependsOn": [
+      "GOVERNANCE"
+     ]
+    },
+    "PRODUCTS_INVESTMENTS": {
+     "state": "ENABLED",
+     "dependsOn": [
+      "GOVERNANCE",
+      "INVESTOR_ACCOUNTS"
+     ]
+    },
+    "FINANCIAL_LEDGER": {
+     "state": "ENABLED",
+     "dependsOn": [
+      "GOVERNANCE",
+      "INVESTOR_ACCOUNTS"
+     ]
+    },
+    "INVESTMENT_LIFECYCLE": {
+     "state": "ENABLED",
+     "dependsOn": [
+      "PRODUCTS_INVESTMENTS",
+      "FINANCIAL_LEDGER"
+     ]
+    }
+   },
+   "directActions": {
+    "PRODUCT_DRAFT_CREATE": {
+     "state": "AVAILABLE",
+     "available": true,
+     "requiredPermission": "products.draft",
+     "hasPermission": true,
+     "feature": "PRODUCTS_INVESTMENTS",
+     "featureState": "ENABLED",
+     "blockers": [],
+     "completionDependsOn": null,
+     "completionAvailable": true,
+     "requiresStepUp": false,
+     "requiresIdempotencyKey": true
+    },
+    "INVESTMENT_PREPARE": {
+     "state": "AVAILABLE",
+     "available": true,
+     "requiredPermission": "investments.prepare",
+     "hasPermission": true,
+     "feature": "PRODUCTS_INVESTMENTS",
+     "featureState": "ENABLED",
+     "blockers": [],
+     "completionDependsOn": "INVESTMENT_LIFECYCLE",
+     "completionAvailable": true,
+     "requiresStepUp": false,
+     "requiresIdempotencyKey": true
+    },
+    "TRANSACTION_PREPARE": {
+     "state": "AVAILABLE",
+     "available": true,
+     "requiredPermission": "transactions.prepare",
+     "hasPermission": true,
+     "feature": "FINANCIAL_LEDGER",
+     "featureState": "ENABLED",
+     "blockers": [],
+     "completionDependsOn": null,
+     "completionAvailable": true,
+     "requiresStepUp": false,
+     "requiresIdempotencyKey": true
+    },
+    "STATEMENT_IMPORT": {
+     "state": "DENIED",
+     "available": false,
+     "requiredPermission": "finance.statement-import",
+     "hasPermission": false,
+     "feature": "FINANCIAL_LEDGER",
+     "featureState": "ENABLED",
+     "blockers": [],
+     "completionDependsOn": null,
+     "completionAvailable": true,
+     "requiresStepUp": false,
+     "requiresIdempotencyKey": true
+    }
+   },
+   "governance": "ENABLED",
+   "emergencyRecovery": "DISABLED",
+   "credentialDelivery": "OPERATOR_CLI",
+   "independentRecoveryAuthorization": {
+    "allowed": false
+   },
+   "permissions": [
+    "investments.prepare",
+    "investments.read",
+    "investments.redemption.request",
+    "products.draft",
+    "products.read",
+    "transactions.prepare",
+    "transactions.read"
+   ],
+   "actions": {
+    "INVESTMENT_REDEMPTION": {
+     "request": true,
+     "decide": false,
+     "makerPermission": "investments.redemption.request",
+     "checkerPermission": "investments.redemption.approve",
+     "feature": "ENABLED"
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /investments/{investmentId}/change-requests",
+ "operationId": "requestInvestmentChange",
+ "status": 409,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "APPROVAL_ALREADY_PENDING",
+   "message": "A request for this action is already pending.",
+   "context": {
+    "approvalRequestId": "00000000-0000-4000-8000-000000000951"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

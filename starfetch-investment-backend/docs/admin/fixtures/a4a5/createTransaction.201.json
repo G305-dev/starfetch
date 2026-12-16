@@ -1,0 +1,97 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions",
+ "operationId": "createTransaction",
+ "status": 201,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001"
+  },
+  "body": {
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "type": "DEPOSIT",
+   "amountMinor": "50000000",
+   "currency": "NGN",
+   "note": null
+  }
+ },
+ "response": {
+  "data": {
+   "transactionId": "00000000-0000-4000-8000-000000000501",
+   "transactionReference": "SFT-00000000FN",
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "type": "DEPOSIT",
+   "direction": "CREDIT",
+   "status": "DRAFT",
+   "amountMinor": "50000000",
+   "currency": "NGN",
+   "occurredAt": null,
+   "createdAt": "2026-12-01T09:00:00.000Z",
+   "updatedAt": "2026-12-01T09:00:00.000Z",
+   "version": 1,
+   "etag": "\"1\"",
+   "approvalRequestId": null,
+   "settlementReferenceMasked": null,
+   "journalId": null,
+   "note": null,
+   "settlement": null,
+   "payoutBankDetails": null,
+   "reservation": null,
+   "journal": null,
+   "reversal": null,
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "TRANSACTION_DRAFT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    }
+   ],
+   "availableActions": {
+    "TRANSACTION_APPROVE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "transactions.prepare",
+     "blockers": [],
+     "checkerPermission": "transactions.approve"
+    },
+    "TRANSACTION_SETTLE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "transactions.settle.request",
+     "blockers": []
+    },
+    "TRANSACTION_REVERSE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "transactions.reverse.request",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "TRANSACTION_APPROVE": {
+     "operation": "governance.request.TRANSACTION_APPROVE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 1
+    },
+    "TRANSACTION_SETTLE": {
+     "operation": "governance.request.TRANSACTION_SETTLE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 1
+    },
+    "TRANSACTION_REVERSE": {
+     "operation": "governance.request.TRANSACTION_REVERSE",
+     "targetType": "financial_transaction",
+     "targetId": "00000000-0000-4000-8000-000000000501",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

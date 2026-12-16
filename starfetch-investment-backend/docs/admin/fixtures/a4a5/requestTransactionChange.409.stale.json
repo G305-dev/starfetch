@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "POST /transactions/{transactionId}/change-requests",
+ "operationId": "requestTransactionChange",
+ "status": 409,
+ "note": "",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "RESOURCE_VERSION_STALE",
+   "message": "The record changed. Reload and try again.",
+   "context": {
+    "currentVersion": 3
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

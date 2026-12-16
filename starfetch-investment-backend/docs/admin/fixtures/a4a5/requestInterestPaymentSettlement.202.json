@@ -1,0 +1,105 @@
+{
+ "synthetic": true,
+ "operation": "POST /interest-periods/{periodId}/change-requests",
+ "operationId": "requestInterestPaymentSettlement",
+ "status": 202,
+ "note": "Three-person flow: next, an independent verifier records POST /money-flow-verifications; then a third person approves. Credits investor cash only.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "INTEREST_PAYMENT_SETTLEMENT",
+   "reason": "Quarter 2 interest is due (synthetic)."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "INTEREST_PAYMENT_SETTLEMENT",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "investment_interest_period",
+    "id": "00000000-0000-4000-8000-000000000332",
+    "staffId": null,
+    "displayName": null,
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "maturities.settlement.request",
+   "requiredCheckerPermission": "maturities.settlement.verify",
+   "reason": "Quarter 2 interest is due (synthetic).",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "INTEREST_PAYMENT_SETTLEMENT",
+    "investmentReference": "SFV-000000009H",
+    "accountReference": "SFI-0000000035",
+    "currency": "NGN",
+    "periodId": "00000000-0000-4000-8000-000000000332",
+    "sequence": 2,
+    "periodStart": "2027-04-01",
+    "periodEnd": "2027-07-01",
+    "principalMinor": "100000000",
+    "calculationPolicyCode": "SIMPLE_ACT365_HALFUP_V2",
+    "cumulativeGrossMinor": "5950685",
+    "priorGrossMinor": "2958904",
+    "grossInterestMinor": "2991781",
+    "whtPolicyCode": "SYNTHETIC_WHT_10PCT_GROSS",
+    "whtRateBps": 1000,
+    "cumulativeTaxMinor": "595069",
+    "priorTaxMinor": "295890",
+    "taxWithheldMinor": "299179",
+    "netInterestMinor": "2692602",
+    "journalLines": [
+     {
+      "ledgerAccountCode": "5010",
+      "direction": "DEBIT",
+      "amountMinor": "2991781"
+     },
+     {
+      "ledgerAccountCode": "2310",
+      "direction": "CREDIT",
+      "amountMinor": "299179"
+     },
+     {
+      "ledgerAccountCode": "2010",
+      "direction": "CREDIT",
+      "amountMinor": "2692602"
+     }
+    ],
+    "requiresIndependentVerification": true
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2027-07-02T08:30:00.000Z",
+   "expiresAt": "2027-07-09T08:30:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

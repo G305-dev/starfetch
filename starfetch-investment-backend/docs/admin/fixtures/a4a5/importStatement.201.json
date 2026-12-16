@@ -1,0 +1,86 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/statements",
+ "operationId": "importStatement",
+ "status": 201,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001"
+  },
+  "body": {
+   "sourceLabel": "Client account (synthetic)",
+   "currency": "NGN",
+   "periodFrom": "2026-12-01",
+   "periodTo": "2026-12-01",
+   "lines": [
+    {
+     "lineNo": 1,
+     "valueDate": "2026-12-01",
+     "direction": "CREDIT",
+     "amountMinor": "50000000",
+     "reference": "SYNTHREF0001ABC7Q2K"
+    },
+    {
+     "lineNo": 2,
+     "valueDate": "2026-12-01",
+     "direction": "CREDIT",
+     "amountMinor": "1500",
+     "reference": "SYNTHREF0002XYZ9ZZ1"
+    }
+   ]
+  }
+ },
+ "response": {
+  "data": {
+   "statementId": "00000000-0000-4000-8000-000000000701",
+   "statementReference": "SFS-00000000NX",
+   "currency": "NGN",
+   "sourceLabel": "Client account (synthetic)",
+   "periodFrom": "2026-12-01",
+   "periodTo": "2026-12-01",
+   "importedAt": "2026-12-02T08:15:00.000Z",
+   "importedByStaffId": "00000000-0000-4000-8000-000000000904",
+   "lineCount": 2,
+   "duplicateLineCount": 0,
+   "openItemCount": 1,
+   "status": "IMPORTED",
+   "version": 1,
+   "lines": {
+    "items": [
+     {
+      "statementLineId": "00000000-0000-4000-8000-000000000711",
+      "lineNo": 1,
+      "occurredAt": "2026-12-01",
+      "currency": "NGN",
+      "direction": "CREDIT",
+      "amountMinor": "50000000",
+      "referenceMasked": "********7Q2K",
+      "matchStatus": "CANDIDATE",
+      "matchedTransactionId": null,
+      "reconciliationItemId": "00000000-0000-4000-8000-000000000801"
+     },
+     {
+      "statementLineId": "00000000-0000-4000-8000-000000000712",
+      "lineNo": 2,
+      "occurredAt": "2026-12-01",
+      "currency": "NGN",
+      "direction": "CREDIT",
+      "amountMinor": "1500",
+      "referenceMasked": "********9ZZ1",
+      "matchStatus": "UNMATCHED",
+      "matchedTransactionId": null,
+      "reconciliationItemId": "00000000-0000-4000-8000-000000000802"
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "total": 2
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

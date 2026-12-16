@@ -1,0 +1,193 @@
+{
+ "synthetic": true,
+ "operation": "PATCH /products/{productId}/draft",
+ "operationId": "updateProductDraft",
+ "status": 200,
+ "note": "If-Match \"1\" → the response is version 2: etag \"2\" and every stepUp.targetVersion = 2 (bind the NEXT step-up to the new version). The name is echoed.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\""
+  },
+  "body": {
+   "name": "Synthetic 182-day Fixed Note (rev)"
+  }
+ },
+ "response": {
+  "data": {
+   "productId": "00000000-0000-4000-8000-000000000201",
+   "productReference": "SFP-0000000069",
+   "name": "Synthetic 182-day Fixed Note (rev)",
+   "solutionCode": "FIXED_NOTE",
+   "status": "DRAFT",
+   "version": 2,
+   "etag": "\"2\"",
+   "publishedTermVersionId": null,
+   "publishedTermVersion": null,
+   "createdAt": "2026-12-01T09:00:00.000Z",
+   "updatedAt": "2026-12-02T08:15:00.000Z",
+   "terms": {
+    "draft": {
+     "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+     "version": 1,
+     "status": "DRAFT",
+     "currency": "NGN",
+     "minAmountMinor": "10000000",
+     "maxAmountMinor": "5000000000",
+     "tenorDays": 182,
+     "annualRateBps": 1250,
+     "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+     "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+     "dayCountConvention": "ACT_365",
+     "roundingMode": "FLOOR",
+     "eligibility": [
+      "INDIVIDUAL",
+      "CORPORATE"
+     ],
+     "effectiveFrom": "2026-12-01",
+     "termsReference": "SYNTH-TERMSHEET-001",
+     "interestPaymentFrequency": "AT_MATURITY",
+     "earlyRedemptionAllowed": true,
+     "earlyRedemptionPenaltyBps": 3000,
+     "partialRedemptionAllowed": true,
+     "minRedemptionMinor": "1000000",
+     "minRemainingPrincipalMinor": "10000000",
+     "rolloverOptions": [
+      "PRINCIPAL_ONLY",
+      "PRINCIPAL_PLUS_NET_INTEREST",
+      "CUSTOM_PARTIAL_PRINCIPAL"
+     ],
+     "withholdingTaxPolicyCode": "WHT_10PCT_V1",
+     "withholdingTaxPolicyStatus": "PENDING_CONFIRMATION",
+     "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "approvedAt": null,
+     "approvedByStaffId": null,
+     "approvalRequestId": null,
+     "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "published": null,
+    "latestApproved": null,
+    "versions": [
+     {
+      "productTermVersionId": "00000000-0000-4000-8000-000000000211",
+      "version": 1,
+      "status": "DRAFT",
+      "currency": "NGN",
+      "minAmountMinor": "10000000",
+      "maxAmountMinor": "5000000000",
+      "tenorDays": 182,
+      "annualRateBps": 1250,
+      "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+      "calculationPolicyStatus": "SYNTHETIC_TEST_ONLY",
+      "dayCountConvention": "ACT_365",
+      "roundingMode": "FLOOR",
+      "eligibility": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ],
+      "effectiveFrom": "2026-12-01",
+      "termsReference": "SYNTH-TERMSHEET-001",
+      "interestPaymentFrequency": "AT_MATURITY",
+      "earlyRedemptionAllowed": true,
+      "earlyRedemptionPenaltyBps": 3000,
+      "partialRedemptionAllowed": true,
+      "minRedemptionMinor": "1000000",
+      "minRemainingPrincipalMinor": "10000000",
+      "rolloverOptions": [
+       "PRINCIPAL_ONLY",
+       "PRINCIPAL_PLUS_NET_INTEREST",
+       "CUSTOM_PARTIAL_PRINCIPAL"
+      ],
+      "withholdingTaxPolicyCode": "WHT_10PCT_V1",
+      "withholdingTaxPolicyStatus": "PENDING_CONFIRMATION",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "approvedAt": null,
+      "approvedByStaffId": null,
+      "approvalRequestId": null,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+     }
+    ]
+   },
+   "publishedAt": null,
+   "deactivatedAt": null,
+   "investmentCount": 0,
+   "history": [
+    {
+     "occurredAt": "2026-12-01T09:00:00.000Z",
+     "event": "PRODUCT_DRAFT_CREATED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    },
+    {
+     "occurredAt": "2026-12-02T08:15:00.000Z",
+     "event": "PRODUCT_DRAFT_UPDATED",
+     "approvalRequestId": null,
+     "fromStatus": "DRAFT",
+     "toStatus": "DRAFT"
+    }
+   ],
+   "availableActions": {
+    "PRODUCT_APPROVE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.draft",
+     "blockers": [],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_PUBLISH": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "products.publish",
+     "blockers": []
+    },
+    "PRODUCT_DEACTIVATE": {
+     "state": "BLOCKED",
+     "requiredPermission": "products.deactivate.request",
+     "blockers": [
+      "PERMISSION_NOT_APPROVED"
+     ],
+     "checkerPermission": "products.approve"
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "products.rate-change.request",
+     "blockers": []
+    },
+    "EDIT_DRAFT": {
+     "state": "AVAILABLE",
+     "requiredPermission": "products.draft",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "PRODUCT_APPROVE": {
+     "operation": "governance.request.PRODUCT_APPROVE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 2
+    },
+    "PRODUCT_PUBLISH": {
+     "operation": "governance.request.PRODUCT_PUBLISH",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 2
+    },
+    "PRODUCT_DEACTIVATE": {
+     "operation": "governance.request.PRODUCT_DEACTIVATE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 2
+    },
+    "PRODUCT_TERMS_CHANGE": {
+     "operation": "governance.request.PRODUCT_TERMS_CHANGE",
+     "targetType": "product",
+     "targetId": "00000000-0000-4000-8000-000000000201",
+     "targetVersion": 2
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

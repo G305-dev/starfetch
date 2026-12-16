@@ -1,0 +1,32 @@
+{
+ "synthetic": true,
+ "operation": "GET /investments/{investmentId}/interest-schedule",
+ "operationId": "getInterestSchedule",
+ "status": 200,
+ "note": "AT_MATURITY terms: no periodic entries; everything settles with the maturity.",
+ "request": null,
+ "response": {
+  "data": {
+   "investmentId": "00000000-0000-4000-8000-000000000301",
+   "investmentReference": "SFV-000000009D",
+   "currency": "NGN",
+   "status": "BOOKED",
+   "frequency": "AT_MATURITY",
+   "calculationPolicyCode": "SYNTHETIC_SIMPLE_ACT365_FLOOR",
+   "dayCountConvention": "ACT_365",
+   "roundingMode": "FLOOR",
+   "annualRateBps": 1250,
+   "startDate": "2026-12-02",
+   "maturityDate": "2027-06-02",
+   "outstandingPrincipalMinor": "25000000",
+   "lifetimeInterestMinor": "1558219",
+   "paidGrossMinor": "0",
+   "paidTaxMinor": "0",
+   "entries": [],
+   "businessDate": "2026-12-02"
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}
