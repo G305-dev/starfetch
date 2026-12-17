@@ -2131,6 +2131,63 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
     }
   }
 
+  it('FL-27 inspection keeps all A4/A5 writes and policy quotes off, even with both full flags present', async () => {
+    const t = await boot({ ADMIN_A4A5_READ_ONLY_ENABLED: 'approved-v1', ADMIN_LEDGER_REFERENCE_DIGEST_KEY: undefined });
+    try {
+      await cleanAdminTables(t.prisma);
+      const c = new SignedAdminClient(t);
+      const live = await financeLogin(t, c);
+      // A cleanup resets every approved definition. Use the existing reviewed baseline
+      // via the same synthetic approval helper as the other RBAC tests.
+      await approveRoleDefinitionForTest(t.prisma, 'SUPER_ADMIN', { now: t.clock.now() });
+      await approveRoleDefinitionForTest(t.prisma, 'MARKETING', { now: t.clock.now() });
+      const sa = await seedActiveStaff(t, 'inspection-admin@synthetic.test', ['SUPER_ADMIN']);
+      const admin = await loginStaff(t, c, sa);
+      const mkt = await seedActiveStaff(t, 'inspection-marketing@synthetic.test', ['MARKETING']);
+      const marketing = await loginStaff(t, c, mkt);
+      const reads = ['products', 'investments', 'maturities', 'transactions'];
+      for (const path of reads) {
+        expect((await c.send('GET', `${API}/${path}`)).status).toBe(401);
+        expect([path, (await c.send('GET', `${API}/${path}`, admin)).status]).toEqual([path, 200]);
+        expect((await c.send('GET', `${API}/${path}`, live)).status).toBe(200);
+        expect([path, (await c.send('GET', `${API}/${path}`, marketing)).status]).toEqual([path, path === 'products' ? 200 : 403]);
+      }
+      for (const path of ['finance/summary', 'finance/ledger', 'finance/statements', 'finance/reconciliation']) {
+        expect((await c.send('GET', `${API}/${path}`, live)).status).toBe(200);
+      }
+      const caps = await c.send('GET', `${API}/governance/capabilities`, live);
+      expect(caps.status).toBe(200);
+      expect(OPENAPI.validate(OPENAPI.responseSchema('GET', '/governance/capabilities', 200), caps.body)).toEqual([]);
+      expect(caps.body.data.features.PRODUCTS_INVESTMENTS.state).toBe('ENABLED');
+      expect(caps.body.data.features.FINANCIAL_LEDGER.state).toBe('ENABLED');
+      expect(caps.body.data.features.INVESTMENT_LIFECYCLE.state).toBe('UNAVAILABLE');
+      for (const a of Object.values(caps.body.data.directActions)) expect(a).toMatchObject({ state: 'UNAVAILABLE', available: false });
+      const id = randomUUID();
+      const before = await Promise.all([t.prisma.investment.count(), t.prisma.ledgerJournal.count(), t.prisma.adminApprovalRequest.count()]);
+      const writes = ['products', `products/${id}/change-requests`, 'investments', `investments/${id}/change-requests`, `maturities/${id}/change-requests`,
+        `interest-periods/${id}/change-requests`, 'transactions', `transactions/${id}/change-requests`, 'finance/statements',
+        `finance/reconciliation/${id}/change-requests`, 'finance/adjustment-requests', 'money-flow-verifications'];
+      for (const path of writes) {
+        const r = await c.send('POST', `${API}/${path}`, { ...live, body: {}, idempotencyKey: `idem_${randomBytes(12).toString('hex')}` });
+        expect([path, r.status, r.body.error?.code]).toEqual([path, 503, 'FEATURE_UNAVAILABLE']);
+      }
+      const patch = await c.send('PATCH', `${API}/products/${id}/draft`, { ...live, body: {}, idempotencyKey: `idem_${randomBytes(12).toString('hex')}` });
+      expect(patch.status).toBe(503);
+      for (const quote of ['redemption-quote', 'rollover-quote', 'interest-schedule']) {
+        expect((await c.send('GET', `${API}/investments/${id}/${quote}`, live)).status).toBe(503);
+      }
+      const st = await c.send('POST', `${API}/governance/step-up`, { ...live, body: {
+        operation: 'governance.request.LEDGER_ADJUSTMENT', targetType: 'ledger_currency', targetId: 'NGN', targetVersion: 0,
+        payloadHash: sha256Hex(JSON.stringify({})),
+      } });
+      expect(st.status).toBe(503);
+      expect(await Promise.all([t.prisma.investment.count(), t.prisma.ledgerJournal.count(), t.prisma.adminApprovalRequest.count()])).toEqual(before);
+    } finally {
+      await cleanAdminTables(t.prisma);
+      await t.app.close();
+    }
+  });
+
   it('FL-07 both off by default; each flag independent; ledger off without a valid key; both require the A2 + A3 flags; capabilities report ENABLED|UNAVAILABLE', async () => {
     await check({ ADMIN_PRODUCTS_INVESTMENTS_ENABLED: undefined, ADMIN_FINANCIAL_LEDGER_ENABLED: undefined }, { products: 503, transactions: 503, productsFeature: 'PRODUCTS_INVESTMENTS', ledgerFeature: 'FINANCIAL_LEDGER' });
     const capsA4 = await check({ ADMIN_FINANCIAL_LEDGER_ENABLED: undefined }, { products: 200, transactions: 503, ledgerFeature: 'FINANCIAL_LEDGER' });
@@ -2141,6 +2198,8 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
     await check({ ADMIN_LEDGER_REFERENCE_DIGEST_PREVIOUS_KEYS: 'ref-test-1:' + REF_KEY.toString('base64url') }, { products: 200, transactions: 503, ledgerFeature: 'FINANCIAL_LEDGER' });
     // A flag value other than exactly approved-v1 is off.
     await check({ ADMIN_PRODUCTS_INVESTMENTS_ENABLED: 'true' }, { products: 503, transactions: 200, productsFeature: 'PRODUCTS_INVESTMENTS' });
+    // Explicit malformed inspection settings fail closed even when both full flags are on.
+    await check({ ADMIN_A4A5_READ_ONLY_ENABLED: 'true' }, { products: 503, transactions: 503, productsFeature: 'PRODUCTS_INVESTMENTS', ledgerFeature: 'FINANCIAL_LEDGER' });
     // Without the A3 flag, neither A4/A5 feature is on.
     await check({ ADMIN_INVESTOR_ACCOUNTS_ENABLED: undefined }, { products: 503, transactions: 503, productsFeature: 'PRODUCTS_INVESTMENTS', ledgerFeature: 'FINANCIAL_LEDGER' });
   });

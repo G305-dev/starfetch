@@ -20,6 +20,8 @@ import { A4A5_FLAGS, A4A5_POLICY_MODE_ENV, A4A5_POLICY_MODE_SYNTHETIC } from './
  *   reconciliation break). A malformed entry, a duplicate key id or a secret reused by another key keeps the ledger OFF.
  */
 export const ADMIN_A4A5_ENABLED_VALUE = 'approved-v1';
+/** Separate inspection-only rollout. If present, even an invalid value prevents full release. */
+export const ADMIN_A4A5_READ_ONLY_ENV = 'ADMIN_A4A5_READ_ONLY_ENABLED';
 export const REFERENCE_DIGEST_KEY_ENV = 'ADMIN_LEDGER_REFERENCE_DIGEST_KEY';
 export const REFERENCE_DIGEST_KEY_ID_ENV = 'ADMIN_LEDGER_REFERENCE_DIGEST_KEY_ID';
 export const REFERENCE_DIGEST_PREVIOUS_KEYS_ENV = 'ADMIN_LEDGER_REFERENCE_DIGEST_PREVIOUS_KEYS';
@@ -32,6 +34,7 @@ export interface ReferenceDigestKey {
 }
 
 export interface A4A5Config {
+  readOnlyEnabled: boolean;
   productsInvestmentsEnabled: boolean;
   financialLedgerEnabled: boolean;
   /** true only when ADMIN_A4A5_POLICY_MODE=synthetic-test-only AND NODE_ENV !== 'production'. */
@@ -45,8 +48,12 @@ export interface A4A5Config {
 
 export function parseA4A5Config(env: NodeJS.ProcessEnv, decode: (v: unknown) => Buffer | null, otherAdminSecrets: Buffer[] = []): A4A5Config {
   const problems: string[] = [];
-  const products = env[A4A5_FLAGS.PRODUCTS_INVESTMENTS] === ADMIN_A4A5_ENABLED_VALUE;
-  let ledger = env[A4A5_FLAGS.FINANCIAL_LEDGER] === ADMIN_A4A5_ENABLED_VALUE;
+  const inspectionRequested = env[ADMIN_A4A5_READ_ONLY_ENV] !== undefined;
+  const readOnlyEnabled = env[ADMIN_A4A5_READ_ONLY_ENV] === ADMIN_A4A5_ENABLED_VALUE;
+  if (inspectionRequested && !readOnlyEnabled) problems.push(ADMIN_A4A5_READ_ONLY_ENV);
+  // An explicit inspection setting takes precedence over BOTH write flags.
+  const products = !inspectionRequested && env[A4A5_FLAGS.PRODUCTS_INVESTMENTS] === ADMIN_A4A5_ENABLED_VALUE;
+  let ledger = !inspectionRequested && env[A4A5_FLAGS.FINANCIAL_LEDGER] === ADMIN_A4A5_ENABLED_VALUE;
   const wantsSynthetic = env[A4A5_POLICY_MODE_ENV] === A4A5_POLICY_MODE_SYNTHETIC;
   const production = env.NODE_ENV === 'production';
   if (wantsSynthetic && production) problems.push(`${A4A5_POLICY_MODE_ENV} (ignored in production)`);
@@ -81,7 +88,7 @@ export function parseA4A5Config(env: NodeJS.ProcessEnv, decode: (v: unknown) => 
     if (!KEY_ID_RE.test(keyId)) problems.push(REFERENCE_DIGEST_KEY_ID_ENV);
     ledger = false;
   }
-  return { productsInvestmentsEnabled: products, financialLedgerEnabled: ledger, syntheticPolicies: wantsSynthetic && !production, referenceDigest, referenceKeyring: referenceDigest ? keyring : [], problems };
+  return { readOnlyEnabled, productsInvestmentsEnabled: products, financialLedgerEnabled: ledger, syntheticPolicies: !inspectionRequested && wantsSynthetic && !production, referenceDigest, referenceKeyring: referenceDigest ? keyring : [], problems };
 }
 
 /** Canonical form of a bank reference before digesting: trimmed, inner whitespace collapsed, upper-case. */

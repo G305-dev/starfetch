@@ -134,13 +134,16 @@ export class AdminGovernanceController {
     const features = {
       GOVERNANCE: { state: state(this.config.governanceEnabled), dependsOn: [] as string[] },
       INVESTOR_ACCOUNTS: { state: state(this.config.governanceEnabled && this.config.investorAccountsEnabled), dependsOn: ['GOVERNANCE'] },
-      PRODUCTS_INVESTMENTS: { state: state(this.config.productsInvestmentsEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
-      FINANCIAL_LEDGER: { state: state(this.config.financialLedgerEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
+      PRODUCTS_INVESTMENTS: { state: state(this.config.productsInvestmentsEnabled || this.config.a4a5ReadOnlyEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
+      FINANCIAL_LEDGER: { state: state(this.config.financialLedgerEnabled || this.config.a4a5ReadOnlyEnabled), dependsOn: ['GOVERNANCE', 'INVESTOR_ACCOUNTS'] },
       // Funding verification, booking, maturity settlement, redemption and rollover post to the ledger: both flags.
       INVESTMENT_LIFECYCLE: { state: state(this.config.productsInvestmentsEnabled && this.config.financialLedgerEnabled), dependsOn: ['PRODUCTS_INVESTMENTS', 'FINANCIAL_LEDGER'] },
     };
     const direct = (o: { feature: keyof typeof features; permission: string; completesWith?: keyof typeof features }) => {
-      const enabled = features[o.feature].state === 'ENABLED';
+      // Feature state describes the surface (which may be read-only). Direct action
+      // authority always uses the FULL write gate, never the inspection feature.
+      const enabled = o.feature === 'PRODUCTS_INVESTMENTS' ? this.config.productsInvestmentsEnabled
+        : o.feature === 'FINANCIAL_LEDGER' ? this.config.financialLedgerEnabled : false;
       const allowed = can(o.permission);
       const completes = o.completesWith ? features[o.completesWith].state === 'ENABLED' : true;
       return {

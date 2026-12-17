@@ -30,6 +30,17 @@ describe('parseA4A5Config', () => {
     expect(parseA4A5Config({ ...base, ADMIN_FINANCIAL_LEDGER_ENABLED: 'APPROVED-V1' }, decode).financialLedgerEnabled).toBe(false);
   });
 
+  it('inspection takes precedence over both full flags and synthetic mode, including a malformed setting', () => {
+    expect(parseA4A5Config({}, decode).readOnlyEnabled).toBe(false);
+    for (const v of ['approved-v1', '', 'true', 'APPROVED-V1']) {
+      expect(parseA4A5Config({ ...base, ADMIN_A4A5_READ_ONLY_ENABLED: v, ADMIN_A4A5_POLICY_MODE: 'synthetic-test-only' }, decode))
+        .toMatchObject({ readOnlyEnabled: v === 'approved-v1', productsInvestmentsEnabled: false, financialLedgerEnabled: false, syntheticPolicies: false });
+    }
+    expect(parseA4A5Config({ ADMIN_A4A5_READ_ONLY_ENABLED: 'approved-v1' }, decode)).toMatchObject({
+      readOnlyEnabled: true, productsInvestmentsEnabled: false, financialLedgerEnabled: false, referenceDigest: null,
+    });
+  });
+
   it('synthetic policy mode is ignored (and reported by name) in production', () => {
     expect(parseA4A5Config({ ADMIN_A4A5_POLICY_MODE: 'synthetic-test-only' }, decode).syntheticPolicies).toBe(true);
     const prod = parseA4A5Config({ ADMIN_A4A5_POLICY_MODE: 'synthetic-test-only', NODE_ENV: 'production' }, decode);

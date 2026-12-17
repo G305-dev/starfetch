@@ -254,6 +254,11 @@ export class AdminConfigService {
     return this.runtime.state === 'enabled';
   }
 
+  /** Inspection is separate from financial action authorization; A2 and A3 are still prerequisites. */
+  get a4a5ReadOnlyEnabled(): boolean {
+    return this.governanceEnabled && this.investorAccountsEnabled && this.a4a5.readOnlyEnabled;
+  }
+
   /** Phase A4: products / investments / maturities (needs A2 governance + A3 accounts: decisions and account binding). */
   get productsInvestmentsEnabled(): boolean {
     return this.governanceEnabled && this.investorAccountsEnabled && this.a4a5.productsInvestmentsEnabled;
