@@ -99,6 +99,22 @@ async function main(){
   assert.equal((await requestFor(sample).run()).status,503);assert.equal(calls,before);
   process.env.ADMIN_INVESTOR_ACCOUNTS_ENABLED="approved-v1";Object.assign(process.env,{NODE_ENV:"production"});
   assert.equal((await requestFor(sample).run()).status,503);assert.equal(calls,before);
+  // Inspection mode is deliberately exercised WITH both full flags still set.
+  Object.assign(process.env,{NODE_ENV:"development",ADMIN_A4A5_READ_ONLY_ENABLED:"approved-v1"});
+  const allowed=new Set(["products","product","investments","investment","maturities","maturity",
+    "transactions","transaction","financeSummary","financeLedger","financeJournal","financeStatements","financeStatement","financeReconciliation","financeReconciliationItem"]);
+  for(const op of A45_OPERATIONS){
+   const f=fixtures.find(x=>x.operation===op.method+" "+op.path&&x.status<300);
+   assert.ok(f,op.id);selected=f;const n=calls;
+   const res=await requestFor(f).run();
+   assert.equal(res.status,allowed.has(op.id)?f.status:503,op.id);
+   assert.equal(calls,n+(allowed.has(op.id)?1:0),op.id+" forwarding");
+  }
+  process.env.ADMIN_A4A5_READ_ONLY_ENABLED="true";
+  selected=fixtures.find(f=>f.operation==="GET /products"&&f.status===200)!;
+  const n=calls;assert.equal((await requestFor(selected).run()).status,503);assert.equal(calls,n);
+  delete process.env.ADMIN_A4A5_READ_ONLY_ENABLED;
+  console.log("PASS — inspection allowlist through BFF, no quote or mutation forwarded, malformed setting fails closed.");
   assert.ok(validateStepUpBinding({operation:"governance.request.LEDGER_ADJUSTMENT",targetType:"ledger_currency",targetId:"NGN",targetVersion:0,payloadHash:"a".repeat(64)}).ok);
   console.log("PASS — host, trusted IP, origin, CSRF, credential, required headers, attestation, A2/A3/A5 gates and production-write denial; NGN version-zero binding.");
  }finally{

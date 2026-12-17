@@ -1,4 +1,4 @@
-import { Body, CanActivate, Controller, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseFilters, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Patch, Post, Query, Req, Type, UseFilters, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ADMIN_HEADERS } from '../admin.constants';
 import { AdminConfigService } from '../config/admin-config.service';
 import { AdminAuthorizationGuard, AdminCsrfGuard, StaffCredentialGuard } from '../core/admin-access.guards';
@@ -12,6 +12,17 @@ import { FinanceService } from './finance.service';
 import { ProductsInvestmentsService } from './products-investments.service';
 
 /**
+ * Explicit, controller-bound inspection allowlists. A new GET is not implicitly approved.
+ * Quote endpoints (policy-dependent calculations) are intentionally excluded.
+ */
+const A4_INSPECTION = new Set(['products', 'product', 'investments', 'investment', 'maturities', 'maturity']);
+const A5_INSPECTION = new Set(['transactions', 'transaction', 'summary', 'journals', 'journal', 'statements', 'statement', 'reconciliation', 'reconciliationItem']);
+
+function inspectionAllowed(ctx: ExecutionContext, controller: Type<unknown>, handlers: ReadonlySet<string>): boolean {
+  return ctx.getClass() === controller && ctx.switchToHttp().getRequest<AdminRequest>().method === 'GET' && handlers.has(ctx.getHandler().name);
+}
+
+/**
  * Phase A4 feature gate (ADMIN_PRODUCTS_INVESTMENTS_ENABLED=approved-v1 + the A2 governance and A3 investor-accounts
  * flags). Runs after service auth, credential and CSRF, before authorization: "unavailable" dominates "denied".
  */
@@ -19,8 +30,11 @@ import { ProductsInvestmentsService } from './products-investments.service';
 export class ProductsInvestmentsFeatureGuard implements CanActivate {
   constructor(private readonly config: AdminConfigService) {}
 
-  canActivate(): boolean {
-    if (!this.config.productsInvestmentsEnabled) throw governanceUnavailable('PRODUCTS_INVESTMENTS');
+  canActivate(ctx: ExecutionContext): boolean {
+    if (!this.config.productsInvestmentsEnabled &&
+        !(this.config.a4a5ReadOnlyEnabled && inspectionAllowed(ctx, AdminProductsInvestmentsController, A4_INSPECTION))) {
+      throw governanceUnavailable('PRODUCTS_INVESTMENTS');
+    }
     return true;
   }
 }
@@ -30,8 +44,11 @@ export class ProductsInvestmentsFeatureGuard implements CanActivate {
 export class FinancialLedgerFeatureGuard implements CanActivate {
   constructor(private readonly config: AdminConfigService) {}
 
-  canActivate(): boolean {
-    if (!this.config.financialLedgerEnabled) throw governanceUnavailable('FINANCIAL_LEDGER');
+  canActivate(ctx: ExecutionContext): boolean {
+    if (!this.config.financialLedgerEnabled &&
+        !(this.config.a4a5ReadOnlyEnabled && inspectionAllowed(ctx, AdminFinanceController, A5_INSPECTION))) {
+      throw governanceUnavailable('FINANCIAL_LEDGER');
+    }
     return true;
   }
 }

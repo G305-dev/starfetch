@@ -87,9 +87,15 @@ export type A45HandlerInput = {
 export function readPhaseGate(
   phase: "A4" | "A5",
   env: NodeJS.ProcessEnv = process.env,
-): { enabled: boolean; reason: string } {
+): { enabled: boolean; reason: string; readOnly?: true } {
   if (env.ADMIN_STAFF_GOVERNANCE_ENABLED !== "approved-v1" || env.ADMIN_INVESTOR_ACCOUNTS_ENABLED !== "approved-v1")
     return {enabled:false,reason:"A2 governance and A3 investment accounts must be enabled."};
+  const inspection = env.ADMIN_A4A5_READ_ONLY_ENABLED;
+  if (inspection !== undefined) {
+    return inspection === "approved-v1"
+      ? { enabled: true, readOnly: true, reason: "A4/A5 read-only inspection is enabled." }
+      : { enabled: false, reason: "A4/A5 inspection setting is invalid; all financial operations are closed." };
+  }
   const variable = phase === "A4" ? "ADMIN_PRODUCTS_INVESTMENTS_ENABLED" : "ADMIN_FINANCIAL_LEDGER_ENABLED";
   const value = env[variable];
   if (value === undefined || value === "") {
@@ -102,6 +108,16 @@ export function readPhaseGate(
     };
   }
   return { enabled: true, reason: `${phase} is enabled.` };
+}
+
+// Match the backend's explicit inspection allowlist; never widen to all GETs.
+const INSPECTION_OPERATIONS = {
+  A4: new Set(["products", "product", "investments", "investment", "maturities", "maturity"]),
+  A5: new Set(["transactions", "transaction", "financeSummary", "financeLedger", "financeJournal", "financeStatements", "financeStatement", "financeReconciliation", "financeReconciliationItem"]),
+};
+
+export function inspectionOperationAllowed(phase: "A4" | "A5", operation: string, method: string): boolean {
+  return method === "GET" && INSPECTION_OPERATIONS[phase].has(operation);
 }
 
 /** Does this path belong to this phase? Used by the gateway to choose a handler. */
@@ -200,6 +216,8 @@ export async function handleA45Request(
   // ── 3. PHASE GATE ──────────────────────────────────────────────────────
   const gate = readPhaseGate(input.gate);
   if (!gate.enabled) return fail(503, "FEATURE_UNAVAILABLE", gate.reason);
+  if (gate.readOnly && !inspectionOperationAllowed(input.gate, input.operation, request.method))
+    return fail(503, "FEATURE_UNAVAILABLE", "Financial changes and quotes are disabled during read-only inspection.");
   // Both quote endpoints depend on the financial ledger even though they are A4 reads.
   if (["redemptionQuote", "rolloverQuote", "interestSchedule", "interestPeriodChangeRequest"].includes(input.operation) && !readPhaseGate("A5").enabled)
     return NextResponse.json({error:{code:"FEATURE_UNAVAILABLE",message:"Financial ledger is unavailable.",context:{feature:"FINANCIAL_LEDGER"}}},{status:503,headers:NO_STORE});

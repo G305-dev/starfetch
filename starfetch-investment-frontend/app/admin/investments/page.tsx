@@ -16,6 +16,11 @@ export default async function Page() {
   }
   return (
     <ProtectedPage permission={PERMISSIONS.investments}>
+      {readPhaseGate("A4").readOnly && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Read-only inspection. Financial changes and approval requests are disabled. Records shown are those recorded in A4/A5, not verified opening balances or a complete historical ledger.
+        </div>
+      )}
       <InvestmentsPage />
     </ProtectedPage>
   );

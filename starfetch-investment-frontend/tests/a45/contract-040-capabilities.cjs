@@ -29,3 +29,14 @@ test("missing or conflicting authority always fails closed",()=>{
  ]) {const e=structuredClone(f["getCapabilities.200.json"].response);change(e);assert.equal(directDecision040(e,viewer,"PRODUCT_DRAFT_CREATE").allowed,false);}
  assert.equal(directDecision040(null,viewer,"PRODUCT_DRAFT_CREATE").allowed,false);
 });
+
+test("inspection exposes the surfaces, not any direct action",()=>{
+ const e=structuredClone(f["getCapabilities.200.json"].response);
+ e.data.features.INVESTMENT_LIFECYCLE.state="UNAVAILABLE";
+ for(const [action,a] of Object.entries(e.data.directActions)){
+  a.state="UNAVAILABLE";a.available=false;a.blockers=["FEATURE_DEPENDENCY_UNAVAILABLE"];
+  if(a.completionDependsOn!==null)a.completionAvailable=false;
+  const verdict=directDecision040(e,viewer,action);
+  assert.equal(verdict.state,"UNAVAILABLE");assert.equal(verdict.allowed,false);
+ }
+});
