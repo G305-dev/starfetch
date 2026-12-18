@@ -29,6 +29,7 @@ import { mfaKeyRetirementCheck, mfaKeyUsage, mfaReencrypt } from '../modules/adm
 import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher';
 import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
 import { BackfillError, BackfillSummary, runAccountBackfill, verifyAccountBackfill } from '../modules/admin/investor-accounts/account-backfill';
+import { NotificationWorkerError, runNotificationWorker } from '../modules/admin/a7/notification-worker';
 
 /**
  * Starfetch admin operator CLI (Phase A1). Build, then:
@@ -72,6 +73,11 @@ import { BackfillError, BackfillSummary, runAccountBackfill, verifyAccountBackfi
  *                                     (recurring provisioning run; same engine; needs a completed backfill)
  *   investment-accounts-backfill-verify                         (read-only report incl. provisioning backlog; exit 3 if not ok)
  *   Never activates an account; ambiguous ownership is quarantined; the run verifies itself before it commits.
+ *
+ * Phase A7 notification worker (isolated job; disabled unless NOTIFICATION_DISPATCH_ENABLED=approved-v1). Connects ONLY
+ * with NOTIFICATION_WORKER_DATABASE_URL as the dedicated starfetch_notification_worker role (never DATABASE_URL):
+ *   notifications-dispatch [--batch-size 1-50] [--time-budget-seconds 5-280] [--max-batches 1-200]
+ *   Prints a JSON summary (counts and request ids only; no addresses or content). Exit 0 = ran, 2 = refused.
  *
  * Mutating commands require the per-invocation operator flag and an approval reference. The A1 bootstrap commands
  * print their one-time tokens/PINs to this terminal once; the A2 credential commands never print secrets and write
@@ -399,6 +405,27 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
       if (!r.ok) process.exitCode = 3;
       return;
     }
+    case 'notifications-dispatch': {
+      // Uses its own worker connection; the default client (DATABASE_URL) is never touched by this command.
+      // SIGTERM / SIGINT: stop claiming; in-flight sends finish and are recorded (an abandoned one becomes UNCERTAIN on lease expiry).
+      const stop = new AbortController();
+      const onSignal = () => stop.abort();
+      process.once('SIGTERM', onSignal);
+      process.once('SIGINT', onSignal);
+      try {
+        const summary = await runNotificationWorker(process.env, {
+          batchSize: optionalInt(args, 'batch-size'),
+          timeBudgetSeconds: optionalInt(args, 'time-budget-seconds'),
+          maxBatches: optionalInt(args, 'max-batches'),
+          signal: stop.signal,
+        });
+        console.log(JSON.stringify(summary));
+      } finally {
+        process.off('SIGTERM', onSignal);
+        process.off('SIGINT', onSignal);
+      }
+      return;
+    }
     case 'purge-nonces': {
       console.log(`Expired nonces deleted: ${await purgeExpiredNonces(db)}`);
       return;
@@ -418,7 +445,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
         'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | staff-credentials-issue | staff-credentials-reissue | suspend | ' +
           'recovery-authority-describe | recovery-authority-statement | recovery-authority-approve | recovery-authority-request-statement | recovery-authority-request | ' +
           'mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain | ' +
-          'investment-accounts-backfill | investment-accounts-reconcile | investment-accounts-backfill-verify',
+          'investment-accounts-backfill | investment-accounts-reconcile | investment-accounts-backfill-verify | notifications-dispatch',
       );
   }
 }
@@ -428,7 +455,7 @@ async function main(): Promise<void> {
   try {
     await run(parse(process.argv.slice(2)), db);
   } catch (e) {
-    if (e instanceof AdminCliError || e instanceof EmergencyRecoveryError) {
+    if (e instanceof AdminCliError || e instanceof EmergencyRecoveryError || e instanceof NotificationWorkerError) {
       console.error(`${e.code}: ${e.message}`);
       process.exitCode = 2;
     } else {

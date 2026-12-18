@@ -30,20 +30,26 @@
 //   --limit N            ledger read page size, 1..10000 (default 10000)
 //   --expect-head B:SHA  the previous run's exportHead (stored by the scheduler OUTSIDE the destination): detects removal
 //                        of the newest batches or of the whole destination, which the hash chain alone cannot show
+//   --a7-max-backlog-age-seconds N   A7 outbox: oldest due e-mail older than N seconds is a finding (default 900)
+//   --a7-max-failed-24h N            A7 outbox: more than N FAILED deliveries in 24 h is a finding (default 10)
+//   A7 (when installed): admin_authz.a7_monitor_stats() — counts and ages only — read in the same read-only snapshot;
+//   backlog age, FAILED / UNCERTAIN, expired leases, held / stalled fan-outs, overdue schedules (scheduler health) and
+//   outbox evidence reconciliation. Present but not executable by this credential = the run fails (fail closed).
 // Output: one JSON summary line on stdout (no secrets). Never prints the database URL.
 /* global process, URL */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { BATCH_RE, batchName, buildBatch, canonical, checkExport, checkHead, compareWithDb, headOf, parseHead } from './admin-authz-monitor-lib.mjs';
+import { A7_DEFAULT_THRESHOLDS, BATCH_RE, batchName, buildBatch, canonical, checkExport, checkHead, compareWithDb, evaluateA7, headOf, parseHead } from './admin-authz-monitor-lib.mjs';
 
 const LEGACY_BATCH_RE = /^ledger-\d{12}-\d{12}\.ndjson$/;
 const PROTECTED = ['staff_sessions', 'staff_step_up_grants', 'admin_approval_requests', 'staff_role_assignments', 'staff_role_approvals',
   'staff_accounts', 'staff_mfa_factors', 'staff_password_resets', 'staff_auth_challenges'];
 
 function parseArgs(argv) {
-  const a = { dir: null, bucket: null, prefix: '', retainDays: 400, full: false, lateWindowSeconds: 900, limit: 10000, expectHead: null };
+  const a = { dir: null, bucket: null, prefix: '', retainDays: 400, full: false, lateWindowSeconds: 900, limit: 10000, expectHead: null,
+    a7MaxBacklogAgeSeconds: A7_DEFAULT_THRESHOLDS.maxBacklogAgeSeconds, a7MaxFailed24h: A7_DEFAULT_THRESHOLDS.maxFailed24h };
   for (let i = 0; i < argv.length; i += 1) {
     const k = argv[i];
     if (k === '--dir') a.dir = argv[++i];
@@ -54,12 +60,16 @@ function parseArgs(argv) {
     else if (k === '--late-window-seconds') a.lateWindowSeconds = Number(argv[++i]);
     else if (k === '--limit') a.limit = Number(argv[++i]);
     else if (k === '--expect-head') a.expectHead = parseHead(argv[++i]);
+    else if (k === '--a7-max-backlog-age-seconds') a.a7MaxBacklogAgeSeconds = Number(argv[++i]);
+    else if (k === '--a7-max-failed-24h') a.a7MaxFailed24h = Number(argv[++i]);
     else throw new Error(`unknown argument ${k}`);
   }
   if (!a.dir === !a.bucket) throw new Error('exactly one of --dir or --s3-bucket is required');
   if (!Number.isInteger(a.retainDays) || a.retainDays < 1) throw new Error('--retain-days must be a positive integer');
   if (!Number.isInteger(a.lateWindowSeconds) || a.lateWindowSeconds < 60) throw new Error('--late-window-seconds must be an integer >= 60');
   if (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 10000) throw new Error('--limit must be 1..10000');
+  if (!Number.isInteger(a.a7MaxBacklogAgeSeconds) || a.a7MaxBacklogAgeSeconds < 60) throw new Error('--a7-max-backlog-age-seconds must be an integer >= 60');
+  if (!Number.isInteger(a.a7MaxFailed24h) || a.a7MaxFailed24h < 0) throw new Error('--a7-max-failed-24h must be a non-negative integer');
   return a;
 }
 
@@ -173,7 +183,10 @@ export async function run(argv, env = process.env) {
           after = BigInt(rows[rows.length - 1].seq);
         }
         const findings = await tx.$queryRawUnsafe('SELECT * FROM "admin_authz"."reconcile"()');
-        return { who: who[0], ledger, findings };
+        // A7 outbox aggregates (same snapshot). Not installed (before m29 + ADMIN_A7_AUTHZ_GUARDS.sql) is reported as such.
+        const [a7fn] = await tx.$queryRawUnsafe(`SELECT to_regprocedure('"admin_authz"."a7_monitor_stats"()') IS NOT NULL AS present`);
+        const a7row = a7fn?.present ? (await tx.$queryRawUnsafe('SELECT * FROM "admin_authz"."a7_monitor_stats"()'))[0] : null;
+        return { who: who[0], ledger, findings, a7row, a7present: Boolean(a7fn?.present) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 300_000, maxWait: 30_000 },
     );
@@ -217,8 +230,12 @@ export async function run(argv, env = process.env) {
       exportFindings: [...headFindings, ...exp.findings, ...cmp.findings],
       reconcileFindings: snap.findings.map((f) => ({ tableName: f.tableName, rowId: f.rowId, finding: f.finding })),
       ledgerProblems: ledgerProblems.map((p) => ({ seq: String(p.seq), tableName: p.tableName, rowId: p.rowId, problem: p.problem })),
+      a7: snap.a7present
+        ? { installed: true, ...evaluateA7(snap.a7row, { maxBacklogAgeSeconds: args.a7MaxBacklogAgeSeconds, maxFailed24h: args.a7MaxFailed24h }) }
+        : { installed: false, stats: null, findings: [] },
     };
-    summary.status = summary.exportFindings.length || summary.reconcileFindings.length || summary.ledgerProblems.length ? 'FINDINGS' : 'CLEAN';
+    summary.status =
+      summary.exportFindings.length || summary.reconcileFindings.length || summary.ledgerProblems.length || summary.a7.findings.length ? 'FINDINGS' : 'CLEAN';
     return summary;
   } finally {
     await db.$disconnect();

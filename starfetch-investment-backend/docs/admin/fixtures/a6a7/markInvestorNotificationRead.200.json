@@ -1,0 +1,27 @@
+{
+ "operation": "POST /me/notifications/{messageId}/read",
+ "operationId": "markInvestorNotificationRead",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/me/notifications/d39d3fbc-6160-4633-9a6a-72059557c1a3/read",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "data": {
+   "id": "d39d3fbc-6160-4633-9a6a-72059557c1a3",
+   "read": true,
+   "readAt": "2026-12-17T18:25:24.202Z"
+  },
+  "meta": {
+   "requestId": "50cf249d-53ef-4fca-a868-83d976e04350"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

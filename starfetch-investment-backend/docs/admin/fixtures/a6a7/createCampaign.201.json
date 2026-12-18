@@ -1,0 +1,150 @@
+{
+ "operation": "POST /admin/campaigns",
+ "operationId": "createCampaign",
+ "status": 201,
+ "variant": null,
+ "description": "201 success",
+ "request": {
+  "path": "/api/v1/admin/campaigns",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Synthetic awareness",
+   "objective": "EDUCATION",
+   "templateVersionId": "4f19757d-b834-48dc-8783-6fb726939d61",
+   "purpose": "Educational campaign for synthetic investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "1387dd21-2bed-4f39-8bef-8ed3b1e1da0b"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "data": {
+   "id": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+   "kind": "CAMPAIGN",
+   "reference": "SFC-X033SZ8PD7",
+   "name": "Synthetic awareness",
+   "objective": "EDUCATION",
+   "status": "DRAFT",
+   "version": 2,
+   "etag": "\"2\"",
+   "createdByStaffId": "cc09c7bc-a94f-466a-9bf6-c82d452622de",
+   "approvalRequestId": null,
+   "approvedAt": null,
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": null,
+   "cancelledByStaffId": null,
+   "cancelReason": null,
+   "dispatch": {
+    "startedAt": null,
+    "completedAt": null,
+    "recipientCount": null,
+    "recipientLimit": null,
+    "hold": null
+   },
+   "createdAt": "2026-12-17T18:25:33.752Z",
+   "updatedAt": "2026-12-17T18:25:33.752Z",
+   "currentVersion": {
+    "id": "296d0c4f-aa51-4013-a68f-f77967f4dfe4",
+    "versionNo": 1,
+    "templateVersionId": "4f19757d-b834-48dc-8783-6fb726939d61",
+    "contentHash": "f1fe178838e372828638c7359f5c317bdd0b5c28419c93d7dba34b52a831eda9",
+    "purpose": "Educational campaign for synthetic investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "1387dd21-2bed-4f39-8bef-8ed3b1e1da0b"
+     ]
+    },
+    "audienceDescription": "1 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "1de93b786704af57a87b5084dabcd5a0bf02f60dcecea185667e58b87518e18c",
+    "createdByStaffId": "cc09c7bc-a94f-466a-9bf6-c82d452622de",
+    "createdAt": "2026-12-17T18:25:33.755Z"
+   },
+   "approvedVersion": null,
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 0,
+    "DELIVERED": 0,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "AVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "blockers": []
+    },
+    "submit": {
+     "state": "AVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "checkerPermission": "campaigns.approve",
+     "stepUp": {
+      "operation": "governance.request.CAMPAIGN_APPROVE",
+      "targetType": "notification_request",
+      "targetId": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+      "targetVersion": 2
+     },
+     "blockers": []
+    },
+    "cancel": {
+     "state": "AVAILABLE",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": {
+      "operation": "campaigns.request.cancel",
+      "targetType": "notification_request",
+      "targetId": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+      "targetVersion": 2
+     },
+     "blockers": []
+    },
+    "publish": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": null,
+     "blockers": [
+      "MARKETING_DELIVERY_BLOCKED",
+      "PUBLISHER_NOT_INDEPENDENT"
+     ]
+    }
+   }
+  },
+  "meta": {
+   "requestId": "3a930d13-e436-4ea5-9ee6-04bde96540c3"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

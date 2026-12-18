@@ -1,0 +1,21 @@
+{
+ "operation": "GET /admin/notifications/templates",
+ "operationId": "listNotificationTemplates",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates",
+  "headers": {},
+  "body": null
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "Cannot GET /api/v1/admin/notifications/templates",
+   "requestId": "70a4275a-ae39-4828-867b-8b83094464c5"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

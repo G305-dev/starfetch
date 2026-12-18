@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MfaKeyring } from '../crypto/mfa-secret.cipher';
 import { parseRecoveryAuthorityConfig, RecoveryAuthorityConfig } from '../governance/recovery-authority';
 import { A4A5Config, parseA4A5Config } from '../a4a5/a4a5-config';
+import { A7Config, parseA7Config } from '../a7/a7-config';
 
 /**
  * Admin activation and secret configuration (A1 item 1).
@@ -223,6 +224,8 @@ export class AdminConfigService {
   readonly recoveryAuthority: RecoveryAuthorityConfig;
   /** Phase A4/A5 flags, policy mode and the keyed bank-reference digest key (see a4a5-config.ts). */
   readonly a4a5: A4A5Config;
+  /** Phase A7 notification / campaign / outbox / dispatch flags (see a7-config.ts). */
+  readonly a7: A7Config;
 
   constructor() {
     this.runtime = parseAdminRuntime(process.env);
@@ -236,6 +239,10 @@ export class AdminConfigService {
     if (this.a4a5.problems.length > 0) {
       // Variable names only — never values.
       this.logger.error(`ADMIN_A4A5_MISCONFIGURED: affected A4/A5 features stay off. Invalid: ${this.a4a5.problems.join(', ')}`);
+    }
+    this.a7 = parseA7Config(process.env);
+    if (this.a7.problems.length > 0) {
+      this.logger.error(`ADMIN_A7_MISCONFIGURED: affected A7 features stay off. Invalid: ${this.a7.problems.join(', ')}`);
     }
     if (this.recoveryAuthority.state === 'disabled' && this.recoveryAuthority.problems.length > 0) {
       this.logger.error(`ADMIN_EMERGENCY_RECOVERY_MISCONFIGURED: emergency recovery stays disabled. Invalid: ${this.recoveryAuthority.problems.join(', ')}`);
@@ -267,6 +274,21 @@ export class AdminConfigService {
   /** Phase A5: transactions / ledger / statements / reconciliation (same prerequisites + the reference digest key). */
   get financialLedgerEnabled(): boolean {
     return this.governanceEnabled && this.investorAccountsEnabled && this.a4a5.financialLedgerEnabled;
+  }
+
+  /** Phase A7: admin notifications (templates, manual notifications, settings, channels, staff inbox). Needs A2 governance. */
+  get notificationsEnabled(): boolean {
+    return this.governanceEnabled && this.a7.notifications;
+  }
+
+  /** Phase A7: admin campaigns (draft / approve / publish). Never enables marketing delivery. */
+  get campaignsEnabled(): boolean {
+    return this.notificationsEnabled && this.a7.campaigns;
+  }
+
+  /** Phase A7: outbox events from committed domain evidence (independent of the admin notification routes). */
+  get notificationEventsEnabled(): boolean {
+    return this.a7.events;
   }
 
   /** Secrets for an enabled runtime. Callers run only behind the service-auth guard. */

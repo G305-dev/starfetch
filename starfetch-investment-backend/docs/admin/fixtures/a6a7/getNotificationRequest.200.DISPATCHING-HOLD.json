@@ -1,0 +1,180 @@
+{
+ "operation": "GET /admin/notifications/requests/{requestId}",
+ "operationId": "getNotificationRequest",
+ "status": 200,
+ "variant": "DISPATCHING-HOLD",
+ "description": "200 success — DISPATCHING-HOLD",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/a057b694-efc0-4dcd-abcc-4fe57e5b599f",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "a8254d35-b15a-4a9d-b554-9f6053332443",
+    "displayName": "Synthetic mkt121",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:39:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:39:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:24:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "2279eb84-5051-497c-ac08-6d0df3adecb8"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "id": "a057b694-efc0-4dcd-abcc-4fe57e5b599f",
+   "kind": "MANUAL",
+   "reference": "SFN-BV98TA1JZ7",
+   "name": "Service notice",
+   "objective": null,
+   "status": "DISPATCHING",
+   "version": 3,
+   "etag": "\"3\"",
+   "createdByStaffId": "e827233c-65c4-42ee-b4b4-fc642ad87d8c",
+   "approvalRequestId": "0f119ef9-8754-4c55-993f-e0253d2643dc",
+   "approvedAt": "2026-11-27T11:29:01.000Z",
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": null,
+   "cancelledByStaffId": null,
+   "cancelReason": null,
+   "dispatch": {
+    "startedAt": "2026-12-17T18:25:45.504Z",
+    "completedAt": null,
+    "recipientCount": 4,
+    "recipientLimit": 5,
+    "hold": {
+     "reason": "AUDIENCE_EXCEEDS_CAP",
+     "heldAt": "2026-12-17T18:25:45.780Z"
+    }
+   },
+   "createdAt": "2026-12-17T18:25:45.312Z",
+   "updatedAt": "2026-12-17T18:25:45.780Z",
+   "currentVersion": {
+    "id": "8cfb755e-d358-4353-9688-90c5472df295",
+    "versionNo": 1,
+    "templateVersionId": "6bde36ee-fda8-49cc-83a4-a3deb0c87a66",
+    "contentHash": "ffe1afcdbc11fcdf94d80de7ddbe3509388860a74b0b152a4a697828e5c57201",
+    "purpose": "Planned maintenance notice to affected investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "ACCOUNT_STATUS",
+     "statuses": [
+      "PENDING_ACTIVATION"
+     ]
+    },
+    "audienceDescription": "Investors (not deactivated) who own or co-own an investment account in status PENDING_ACTIVATION.",
+    "channels": [
+     "IN_APP"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "c1f751694a64262c2c8161076817bb42d4ad337cd586dda94f448e63814a0c58",
+    "createdByStaffId": "e827233c-65c4-42ee-b4b4-fc642ad87d8c",
+    "createdAt": "2026-12-17T18:25:45.317Z"
+   },
+   "approvedVersion": {
+    "id": "8cfb755e-d358-4353-9688-90c5472df295",
+    "versionNo": 1,
+    "templateVersionId": "6bde36ee-fda8-49cc-83a4-a3deb0c87a66",
+    "contentHash": "ffe1afcdbc11fcdf94d80de7ddbe3509388860a74b0b152a4a697828e5c57201",
+    "purpose": "Planned maintenance notice to affected investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "ACCOUNT_STATUS",
+     "statuses": [
+      "PENDING_ACTIVATION"
+     ]
+    },
+    "audienceDescription": "Investors (not deactivated) who own or co-own an investment account in status PENDING_ACTIVATION.",
+    "channels": [
+     "IN_APP"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "c1f751694a64262c2c8161076817bb42d4ad337cd586dda94f448e63814a0c58",
+    "createdByStaffId": "e827233c-65c4-42ee-b4b4-fc642ad87d8c",
+    "createdAt": "2026-12-17T18:25:45.317Z"
+   },
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 0,
+    "DELIVERED": 4,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "blockers": []
+    },
+    "submit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "checkerPermission": "notifications.approve",
+     "stepUp": null,
+     "blockers": []
+    },
+    "cancel": {
+     "state": "AVAILABLE",
+     "requiredPermission": "notifications.schedule",
+     "stepUp": {
+      "operation": "notifications.request.cancel",
+      "targetType": "notification_request",
+      "targetId": "a057b694-efc0-4dcd-abcc-4fe57e5b599f",
+      "targetVersion": 3
+     },
+     "blockers": []
+    }
+   }
+  },
+  "meta": {
+   "requestId": "1a192f49-6516-4143-bd60-7b5f523cda62"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

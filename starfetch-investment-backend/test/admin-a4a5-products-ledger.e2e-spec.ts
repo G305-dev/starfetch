@@ -30,6 +30,7 @@ import {
   testSealer,
   totpNow,
 } from './utils/admin-test-kit';
+import { a6a7Results, documentedA6A7Ops, instrumentA6A7 } from './utils/a6a7-contract';
 
 /**
  * Phase A4/A5 — products, investments, deposits / withdrawals, the posted ledger, statements, reconciliation and
@@ -151,7 +152,7 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
 
   beforeAll(async () => {
     t = await createAdminTestApp(seedAdminEnv(), A4A5_ENV, [{ provide: A3_BANK_SOURCE, useValue: bank }]);
-    c = instrument(new SignedAdminClient(t));
+    c = instrument(instrumentA6A7(new SignedAdminClient(t)));
   });
 
   async function cleanKyc() {
@@ -360,7 +361,7 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
     await t.app.close();
     t = await createAdminTestApp(adminEnv, { ...A4A5_ENV, ...env }, [{ provide: A3_BANK_SOURCE, useValue: bank }]);
     t.clock.set(at + 60_000);
-    c = instrument(new SignedAdminClient(t));
+    c = instrument(instrumentA6A7(new SignedAdminClient(t)));
     const fl: Live[] = [];
     for (const s of tm.f) fl.push(await loginStaff(t, c, s));
     pool = { f: tm.f, fl };
@@ -2088,6 +2089,127 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
     console.log(`INTEGRATION_SEED_OK investments=${await t.prisma.investment.count()} journals=${await t.prisma.ledgerJournal.count()} interestPeriods=${await t.prisma.investmentInterestPeriod.count()} verifications=${await t.prisma.moneyFlowVerification.count()} staff=${staff.length} out=${out}`);
   });
 
+  // ── Phase A6: targeted finance reads (trial balance, balance projection, obligations) ────────────────────────────
+
+  it('A6-01 trial balance per explicit currency from posted journals only: balanced, exact minor units, reconciles with the finance summary and the positions; as-of before activity is empty; range opening balances derive from journals', async () => {
+    const tm = await team();
+    const inv = await investorWithAccount(tm);
+    const { productId, termId } = await publishedProduct(tm);
+    await postedDeposit(tm, inv.accountId, '50000000', 'NIP-SYN-0000000A6001');
+    await bookedInvestment(tm, inv.accountId, productId, termId, '20000000');
+    const dbToday = (await t.prisma.$queryRaw<Array<{ d: string }>>`SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d`)[0].d;
+    // An explicit currency is required (no FX, no "all currencies" total); unknown ones are refused.
+    expect((await c.send('GET', `${API}/finance/trial-balance`, tm.fl[1])).status).toBe(400);
+    expect((await c.send('GET', `${API}/finance/trial-balance?currency=USD`, tm.fl[1])).status).toBe(400);
+    const tb = await c.send('GET', `${API}/finance/trial-balance?currency=NGN`, tm.fl[1]);
+    expect([tb.status, tb.headers['cache-control']]).toEqual([200, expect.stringMatching(/no-store/)]);
+    const d = tb.body.data;
+    expect(d).toMatchObject({ currency: 'NGN', mode: 'AS_OF', asOf: dbToday, basis: 'POSTED_JOURNALS_ONLY', fxApplied: false, externalOpeningBalances: 'NOT_RECORDED', journalCount: 2, includesAllPostedJournals: true });
+    const acct = (code: string) => d.accounts.find((a: { ledgerAccountCode: string }) => a.ledgerAccountCode === code);
+    expect([acct('1010').debitMinor, acct('1010').creditMinor, acct('1010').closingBalanceMinor, acct('1010').openingBalanceMinor]).toEqual(['50000000', '0', '50000000', null]);
+    expect([acct('2010').debitMinor, acct('2010').creditMinor, acct('2010').closingBalanceMinor]).toEqual(['20000000', '50000000', '30000000']);
+    expect([acct('2020').creditMinor, acct('2020').closingBalanceMinor]).toEqual(['20000000', '20000000']);
+    expect(d.totals).toEqual({ debitMinor: '70000000', creditMinor: '70000000', closingDebitBalanceMinor: '50000000', closingCreditBalanceMinor: '50000000', balanced: true });
+    expect(d.controlChecks.map((x: { status: string }) => x.status)).toEqual(['MATCH', 'MATCH']);
+    // Reconciles with GET /finance/summary (same posted journals, same positions).
+    const sum = (await c.send('GET', `${API}/finance/summary`, tm.fl[1])).body.data.totalsByCurrency.find((x: { currency: string }) => x.currency === 'NGN');
+    expect([sum.postedDebitMinor, sum.postedCreditMinor, sum.investorCashMinor, sum.investorPrincipalMinor, sum.journalCount]).toEqual([d.totals.debitMinor, d.totals.creditMinor, acct('2010').closingBalanceMinor, acct('2020').closingBalanceMinor, d.journalCount]);
+    // As of the day before: nothing posted yet, no fabricated opening balance, control checks not applicable.
+    const y = new Date(Date.parse(`${dbToday}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+    const before = (await c.send('GET', `${API}/finance/trial-balance?currency=NGN&asOf=${y}`, tm.fl[1])).body.data;
+    expect([before.journalCount, before.totals.debitMinor, before.totals.balanced, before.includesAllPostedJournals]).toEqual([0, '0', true, false]);
+    expect(before.controlChecks.map((x: { status: string }) => x.status)).toEqual(['NOT_APPLICABLE', 'NOT_APPLICABLE']);
+    // Range: opening balances are derived from journals posted before dateFrom (here none → "0").
+    const rg = (await c.send('GET', `${API}/finance/trial-balance?currency=NGN&dateFrom=${y}&dateTo=${dbToday}`, tm.fl[1])).body.data;
+    expect([rg.mode, rg.openingBalanceBasis, rg.journalCountInPeriod, acct('2010').closingBalanceMinor]).toEqual(['RANGE', 'DERIVED_FROM_POSTED_JOURNALS_BEFORE_DATE_FROM', 2, '30000000']);
+    expect(rg.accounts.find((a: { ledgerAccountCode: string }) => a.ledgerAccountCode === '2010').openingBalanceMinor).toBe('0');
+    // Bounded, unambiguous parameters.
+    const tomorrow = new Date(Date.parse(`${dbToday}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+    for (const qs of [`asOf=${tomorrow}`, `asOf=${dbToday}&dateFrom=${y}&dateTo=${dbToday}`, `dateFrom=${y}`, `dateFrom=${dbToday}&dateTo=${y}`, `dateFrom=2020-01-01&dateTo=${dbToday}`, 'asOf=not-a-date']) {
+      expect([qs, (await c.send('GET', `${API}/finance/trial-balance?currency=NGN&${qs}`, tm.fl[1])).status]).toEqual([qs, 400]);
+    }
+    // A role without finance.read is denied.
+    expect((await c.send('GET', `${API}/finance/trial-balance?currency=NGN`, tm.lm)).status).toBe(403);
+  });
+
+  it('A6-02 account balance projection: postedCash = available + reserved (no overlap), principal disjoint, proven against journals / reservations / positions; NO_ACTIVITY zeros; an inconsistent projection states null, never a guess', async () => {
+    const tm = await team();
+    const inv = await investorWithAccount(tm);
+    const other = await investorWithAccount(tm);
+    const { productId, termId } = await publishedProduct(tm);
+    const url = (id: string) => `${API}/finance/account-balances/${id}`;
+    const none = (await c.send('GET', url(other.accountId), tm.fl[1])).body.data.balances;
+    expect(none).toEqual([expect.objectContaining({ currency: 'NGN', status: 'NO_ACTIVITY', postedCashMinor: '0', reservedMinor: '0', availableMinor: '0', postedPrincipalMinor: '0', mismatches: [] })]);
+    await postedDeposit(tm, inv.accountId, '50000000', 'NIP-SYN-0000000A6002');
+    await bookedInvestment(tm, inv.accountId, productId, termId, '20000000');
+    // A second investment approved + funding verified → ACTIVE reservation (cash still in 2010).
+    const cr = await c.send('POST', `${API}/investments`, { ...tm.fl[0], body: { accountId: inv.accountId, productId, productTermVersionId: termId, requestedAmountMinor: '10000000', currency: 'NGN' }, idempotencyKey: key() });
+    const invId = cr.body.data.investmentId as string;
+    await approved(tm, 0, 1, 'INVESTMENT_APPROVE', 'investment', invId, await invVersion(invId), `investments/${invId}/change-requests`, { reason: 'Suitability and terms checked.' });
+    await approved(tm, 0, 2, 'INVESTMENT_FUNDING_VERIFY', 'investment', invId, await invVersion(invId), `investments/${invId}/change-requests`, { reason: 'Available cash verified.' });
+    const r = await c.send('GET', url(inv.accountId), tm.fl[1]);
+    expect([r.status, r.headers['cache-control']]).toEqual([200, expect.stringMatching(/no-store/)]);
+    const b = r.body.data.balances[0];
+    expect(b).toMatchObject({ currency: 'NGN', status: 'CONSISTENT', mismatches: [], postedCashMinor: '30000000', reservedMinor: '10000000', availableMinor: '20000000', postedPrincipalMinor: '20000000' });
+    expect(BigInt(b.availableMinor) + BigInt(b.reservedMinor)).toBe(BigInt(b.postedCashMinor));
+    expect(b.evidence).toMatchObject({ journalCashMinor: '30000000', journalPrincipalMinor: '20000000', positionRecorded: true, positionCashMinor: '30000000', positionReservedMinor: '10000000', activeReservationCount: 1, activeInvestmentFundingReservedMinor: '10000000', activeWithdrawalReservedMinor: '0' });
+    expect(r.body.data.definitions.fundingReleaseOrdering).toMatch(/reservation CONSUMED, INVESTMENT_BOOKED journal, investment BOOKED/);
+    expect(JSON.stringify(r.body)).not.toMatch(SECRET_FIELDS);
+    expect((await c.send('GET', `${url(inv.accountId)}?currency=USD`, tm.fl[1])).status).toBe(400);
+    expect((await c.send('GET', url(randomUUID()), tm.fl[1])).status).toBe(404);
+    expect((await c.send('GET', url(inv.accountId), tm.lm)).status).toBe(403);
+    // Tampering below the guards (owner, trigger disabled): the projection refuses to state figures.
+    assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+    const gate = sideClient();
+    try {
+      await gate.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE "ledger_positions" DISABLE TRIGGER USER`);
+        await tx.$executeRawUnsafe(`UPDATE "ledger_positions" SET "cashMinor" = "cashMinor" + 1 WHERE "investmentAccountId" = $1::uuid`, inv.accountId);
+        await tx.$executeRawUnsafe(`ALTER TABLE "ledger_positions" ENABLE TRIGGER USER`);
+      });
+    } finally {
+      await gate.$disconnect();
+    }
+    const bad = (await c.send('GET', url(inv.accountId), tm.fl[1])).body.data.balances[0];
+    expect(bad).toMatchObject({ status: 'INCONSISTENT', mismatches: ['POSITION_CASH_NE_JOURNALS'], postedCashMinor: null, availableMinor: null, reservedMinor: null, postedPrincipalMinor: null });
+    expect(bad.evidence.journalCashMinor).toBe('30000000');
+  });
+
+  it('A6-03 obligations: derived due state UPCOMING → DUE → OVERDUE on the UTC business date, pending settlement requests linked, SETTLED with the recorded net amount; filters bounded; RBAC', async () => {
+    let tm = await team();
+    const inv = await investorWithAccount(tm);
+    const { productId, termId } = await publishedProduct(tm, { ...TERMS, tenorDays: 1 });
+    await postedDeposit(tm, inv.accountId, '36500000', 'NIP-SYN-0000000A6003');
+    const invId = await bookedInvestment(tm, inv.accountId, productId, termId, '36500000');
+    const m = await t.prisma.investmentMaturity.findUniqueOrThrow({ where: { investmentId: invId } });
+    const list = async (qs = '') => (await c.send('GET', `${API}/obligations${qs}`, tm.fl[2])).body.data;
+    const one = async () => (await list(`?kind=MATURITY&accountId=${inv.accountId}`)).items[0];
+    let o = await one();
+    expect(o).toMatchObject({ kind: 'MATURITY', obligationId: m.id, investmentId: invId, dueState: 'UPCOMING', daysOverdue: null, amountStatus: 'EXPECTED', amountBasis: 'GROSS_EXPECTED_PRINCIPAL_PLUS_RETURN', pendingRequests: [] });
+    expect(o.amountMinor).toBe((m.principalMinor + m.expectedReturnMinor!).toString());
+    tm = await later(tm, 1);
+    expect((await one()).dueState).toBe('DUE');
+    tm = await later(tm, 1);
+    o = await one();
+    expect([o.dueState, o.daysOverdue]).toEqual(['OVERDUE', 1]);
+    const ov = await list('?dueState=OVERDUE');
+    expect([ov.total, ov.countsByDueState.OVERDUE, ov.countsByDueState.UPCOMING, ov.gracePolicy]).toEqual([1, 1, 0, null]);
+    // A pending settlement request is linked (read-only; the read never settles anything).
+    const m1 = await t.prisma.investmentMaturity.findUniqueOrThrow({ where: { id: m.id } });
+    const rq = await makerRequest(tm.fl[0], tm.f[0], 'MATURITY_SETTLEMENT', 'investment_maturity', m.id, m1.version, `maturities/${m.id}/change-requests`, { action: 'MATURITY_SETTLEMENT', reason: 'Maturity reached.' });
+    expect([rq.status, rq.body.error?.code]).toEqual([202, undefined]);
+    expect((await one()).pendingRequests).toEqual([{ approvalRequestId: rq.body.data.id, action: 'MATURITY_SETTLEMENT' }]);
+    expect((await t.prisma.investmentMaturity.findUniqueOrThrow({ where: { id: m.id } })).status).toBe('SCHEDULED');
+    const dd = await decide(tm.fl[1], tm.f[1], rq.body.data.id);
+    expect([dd.status, dd.body.error?.code]).toEqual([200, undefined]);
+    const s = await t.prisma.investmentMaturity.findUniqueOrThrow({ where: { id: m.id } });
+    o = await one();
+    expect(o).toMatchObject({ dueState: 'SETTLED', storedStatus: 'SETTLED', amountStatus: 'RECORDED', amountBasis: 'NET_SETTLED_PRINCIPAL_PLUS_RETURN', settlementJournalId: s.settlementJournalId, pendingRequests: [] });
+    expect(o.amountMinor).toBe((s.principalMinor + s.actualReturnMinor! - (s.taxWithheldMinor ?? 0n)).toString());
+    for (const qs of ['?dueState=LATE', '?kind=COUPON', '?dueFrom=2026-12-02&dueTo=2026-12-01', '?accountId=nope', '?pageSize=500']) expect([qs, (await c.send('GET', `${API}/obligations${qs}`, tm.fl[2])).status]).toEqual([qs, 400]);
+    expect((await c.send('GET', `${API}/obligations`, await loginStaff(t, c, tm.mkt))).status).toBe(403);
+  });
+
 });
 
 /**
@@ -2109,7 +2231,7 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
     const t = await boot(env);
     try {
       await cleanAdminTables(t.prisma);
-      const c = instrument(new SignedAdminClient(t));
+      const c = instrument(instrumentA6A7(new SignedAdminClient(t)));
       // Unauthenticated: the session check runs before the flag (401, never 503).
       expect((await c.send('GET', `${API}/products`)).status).toBe(401);
       expect((await c.send('GET', `${API}/transactions`)).status).toBe(401);
@@ -2188,6 +2310,32 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
     }
   });
 
+  it('FL-28 (A6/A7 x A4/A5 read-only compatibility) the A6 finance reads are NEVER part of inspection: 503 under approved-v1 and under a malformed value, 200 only with the full flags', async () => {
+    const a6 = (id: string) => [['finance/trial-balance?currency=NGN', 'FINANCIAL_LEDGER'], [`finance/account-balances/${id}`, 'FINANCIAL_LEDGER'], ['obligations', 'PRODUCTS_INVESTMENTS']] as const;
+    for (const [env, inspection] of [[{ ADMIN_A4A5_READ_ONLY_ENABLED: 'approved-v1' }, true], [{ ADMIN_A4A5_READ_ONLY_ENABLED: 'true' }, false], [{}, null]] as const) {
+      const t = await boot({ ...env });
+      try {
+        await cleanAdminTables(t.prisma);
+        const c = new SignedAdminClient(t);
+        const live = await financeLogin(t, c);
+        // The A4/A5 inspection surface is on only for exactly approved-v1 (proves the mode under test is active).
+        expect([JSON.stringify(env), (await c.send('GET', `${API}/finance/summary`, live)).status]).toEqual([JSON.stringify(env), inspection === false ? 503 : 200]);
+        for (const [path, feature] of a6(randomUUID())) {
+          expect((await c.send('GET', `${API}/${path}`)).status).toBe(401);
+          const r = await c.send('GET', `${API}/${path}`, live);
+          if (inspection === null) {
+            expect([path, r.status === 503]).toEqual([path, false]);
+          } else {
+            expect([JSON.stringify(env), path, r.status, r.body.error?.code, r.body.error?.context?.feature]).toEqual([JSON.stringify(env), path, 503, 'FEATURE_UNAVAILABLE', feature]);
+          }
+        }
+      } finally {
+        await cleanAdminTables(t.prisma);
+        await t.app.close();
+      }
+    }
+  });
+
   it('FL-07 both off by default; each flag independent; ledger off without a valid key; both require the A2 + A3 flags; capabilities report ENABLED|UNAVAILABLE', async () => {
     await check({ ADMIN_PRODUCTS_INVESTMENTS_ENABLED: undefined, ADMIN_FINANCIAL_LEDGER_ENABLED: undefined }, { products: 503, transactions: 503, productsFeature: 'PRODUCTS_INVESTMENTS', ledgerFeature: 'FINANCIAL_LEDGER' });
     const capsA4 = await check({ ADMIN_FINANCIAL_LEDGER_ENABLED: undefined }, { products: 200, transactions: 503, ledgerFeature: 'FINANCIAL_LEDGER' });
@@ -2218,5 +2366,19 @@ describe('Admin A4/A5 runtime responses ≡ OpenAPI (FL-12)', () => {
     const cov: Record<string, number[]> = {};
     for (const v of validated) cov[v.op] = [...new Set([...(cov[v.op] ?? []), v.status])].sort();
     console.log(`A4A5_OPENAPI_COVERAGE ${JSON.stringify(cov)}`);
+  });
+
+  it('A6-04 every exercised A6 response validates strictly against ADMIN_A6_A7_OPENAPI.json (success and denial, no-store); all 3 A6 operations exercised with a 2xx', () => {
+    const got = a6a7Results();
+    if (got.length === 0) return; // run in isolation (-t): nothing exercised
+    expect(got.filter((v) => v.errors.length > 0).map((b) => `${b.op} ${b.status}: ${b.errors.slice(0, 4).join(' | ')}`)).toEqual([]);
+    expect(got.filter((v) => !v.noStore && !v.unknownRoute).map((v) => `${v.op} ${v.status}`)).toEqual([]);
+    const a6Ops = documentedA6A7Ops((p) => p.startsWith('/admin/finance/') || p === '/admin/obligations');
+    expect(a6Ops).toHaveLength(3);
+    const ok = new Set(got.filter((v) => v.status >= 200 && v.status < 300).map((v) => v.op));
+    expect(a6Ops.filter((o) => !ok.has(o))).toEqual([]);
+    const cov: Record<string, number[]> = {};
+    for (const v of got) cov[v.op] = [...new Set([...(cov[v.op] ?? []), v.status])].sort();
+    console.log(`A6_OPENAPI_COVERAGE ${JSON.stringify(cov)}`);
   });
 });

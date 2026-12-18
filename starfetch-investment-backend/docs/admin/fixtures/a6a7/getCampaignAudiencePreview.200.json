@@ -1,0 +1,75 @@
+{
+ "operation": "GET /admin/campaigns/{campaignId}/audience-preview",
+ "operationId": "getCampaignAudiencePreview",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75/audience-preview",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "04cfbff0-3063-43aa-a90e-2fd7cfe3f226",
+    "displayName": "Synthetic mkt101",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:25:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:25:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:10:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "97424712-3ace-4fbe-be8a-27da48a8c2ca"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "requestId": "bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75",
+   "versionNo": 1,
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "275903d7-7985-4521-a871-3c79111fc0d5"
+    ]
+   },
+   "description": "1 listed investor(s) (role INVESTOR, not deactivated).",
+   "eligibleCount": 1,
+   "asOf": "2026-11-27T11:15:31.000Z",
+   "recipientCap": 5000,
+   "exceedsCap": false,
+   "note": "Eligibility (role, deactivation, account ownership; marketing consent for campaigns) is re-checked for every recipient at send time; the sent count can be lower."
+  },
+  "meta": {
+   "requestId": "538e5dba-1673-42cd-8b5b-3c1b4711aa2b"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

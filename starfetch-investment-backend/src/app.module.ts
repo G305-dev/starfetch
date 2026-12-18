@@ -4,6 +4,7 @@ import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './infrastructure/database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { HealthModule } from './modules/health/health.module';
 import { JointModule } from './modules/joint/joint.module';
 import { MeModule } from './modules/me/me.module';
@@ -37,6 +38,7 @@ import { AdminModule } from './modules/admin/admin.module';
     CorporateKycDocumentsModule,
     MarketDataModule,
     AdminModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

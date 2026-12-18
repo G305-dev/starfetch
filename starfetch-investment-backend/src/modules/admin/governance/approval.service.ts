@@ -25,6 +25,7 @@ import {
   INDEPENDENT_RECOVERY,
 } from './governance.constants';
 import { independentAuthorizerGap } from './independent-recovery';
+import { NotificationOutboxService } from '../a7/notification-outbox.service';
 
 type Tx = Prisma.TransactionClient;
 type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
@@ -159,6 +160,8 @@ export class ApprovalService {
     private readonly config: AdminConfigService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
     private readonly evidence: AuthzEvidenceService,
+    // Phase A7: transactional notification outbox (no-op unless NOTIFICATION_EVENTS_ENABLED=approved-v1).
+    private readonly outbox: NotificationOutboxService,
   ) {
     // A2-FAS: governance effects are signed by the executor; the seal call is lazy (the runtime may be disabled).
     this.executor = new GovernanceExecutor(audit, { seal: (...a) => this.evidence.seal(...a) });
@@ -359,6 +362,7 @@ export class ApprovalService {
           requestId: call.meta.requestId,
           details: { approvalRequestId: row.id, action: draft.action, targetVersion, emergency },
         });
+        if (!emergency) await this.outbox.approvalRequested(tx, row, now);
         return row;
       });
     } catch (e) {
@@ -477,6 +481,7 @@ export class ApprovalService {
           requestId: call.meta.requestId,
           details: { approvalRequestId: id, action: draft.action, targetVersion, emergency: false },
         });
+        await this.outbox.approvalRequested(tx, row, now);
         return row;
       });
     } catch (e) {
@@ -846,6 +851,7 @@ export class ApprovalService {
             requestId: call.meta.requestId,
             details: { approvalRequestId: req.id, action: req.action },
           });
+          await this.outbox.approvalDecided(tx, closed, 'REJECTED', now);
           return closed;
         }
 
@@ -922,6 +928,7 @@ export class ApprovalService {
         const result = handler
           ? await handler.execute(tx, req, { staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now)
           : await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
+        await this.outbox.approvalDecided(tx, req, 'APPROVED', now);
         return tx.adminApprovalRequest.update({ where: { id: req.id }, data: { executionResult: result as Prisma.InputJsonValue } });
       });
     } catch (e) {

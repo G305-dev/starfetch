@@ -1,0 +1,76 @@
+{
+ "operation": "GET /admin/notifications/requests/{requestId}/audience-preview",
+ "operationId": "getNotificationAudiencePreview",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/53632ce1-6a19-4db2-a145-a97393d71406/audience-preview",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "ea528cf1-c184-4d0a-9617-3a9800e46a9b",
+    "displayName": "Synthetic mkt23",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:36:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:36:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:21:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "566af3de-69b5-4465-909d-3242df384457"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "requestId": "53632ce1-6a19-4db2-a145-a97393d71406",
+   "versionNo": 1,
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "0e195bdc-d8d5-4c52-a0fa-efa15cb7c15c",
+     "1a045e60-ddc7-4a13-b413-3433f8f5cb35"
+    ]
+   },
+   "description": "2 listed investor(s) (role INVESTOR, not deactivated).",
+   "eligibleCount": 2,
+   "asOf": "2026-11-27T10:24:01.000Z",
+   "recipientCap": 5000,
+   "exceedsCap": false,
+   "note": "Eligibility (role, deactivation, account ownership; marketing consent for campaigns) is re-checked for every recipient at send time; the sent count can be lower."
+  },
+  "meta": {
+   "requestId": "ef1d3d00-a314-4679-98c1-7b5327a574ae"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

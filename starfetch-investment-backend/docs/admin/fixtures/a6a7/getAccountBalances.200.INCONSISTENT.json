@@ -1,0 +1,124 @@
+{
+ "operation": "GET /admin/finance/account-balances/{accountId}",
+ "operationId": "getAccountBalances",
+ "status": 200,
+ "variant": "INCONSISTENT",
+ "description": "200 success — INCONSISTENT",
+ "request": {
+  "path": "/api/v1/admin/finance/account-balances/d9faf105-4cce-43e7-9dca-eed94c4203f2",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "bf9c6653-d402-4ad3-8ad9-692d121e5db2",
+    "displayName": "Synthetic fin15",
+    "role": "STAFF",
+    "roles": [
+     "FINANCE"
+    ],
+    "permissions": [
+     "approvals.read",
+     "finance.adjustment.request",
+     "finance.approve",
+     "finance.read",
+     "finance.reconcile",
+     "finance.reconcile.approve",
+     "finance.statement-import",
+     "investments.approve",
+     "investments.book",
+     "investments.funding.verify",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.approve",
+     "investments.redemption.request",
+     "investments.rollover.approve",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "maturities.settlement.request",
+     "maturities.settlement.verify",
+     "money-flows.verify",
+     "products.approve",
+     "products.deactivate.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "transactions.approve",
+     "transactions.prepare",
+     "transactions.read",
+     "transactions.reverse.approve",
+     "transactions.reverse.request",
+     "transactions.settle.request",
+     "transactions.settle.verify"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:29:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:29:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:14:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "80ef9167-1e70-4a22-886c-da617dce8ed9"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "accountId": "d9faf105-4cce-43e7-9dca-eed94c4203f2",
+   "accountReference": "SFI-W9QP1FZ12V",
+   "accountStatus": "ACTIVE",
+   "asOf": "2026-12-17T18:28:28.970Z",
+   "definitions": {
+    "postedCash": "Credits minus debits on ledger account 2010 (Investor cash held) for this account, posted journals only.",
+    "reserved": "Sum of ACTIVE reservations (investment funding + withdrawals). Reserved money is still inside posted cash.",
+    "available": "postedCash minus reserved. available + reserved = postedCash (no overlap).",
+    "postedPrincipal": "Credits minus debits on ledger account 2020 (Investor investment principal). Disjoint from posted cash: booking moves money 2010 to 2020 in one journal.",
+    "fundingReleaseOrdering": "Booking: reservation CONSUMED, INVESTMENT_BOOKED journal, investment BOOKED - one transaction. Release: reservation RELEASED, investment FUNDING_RELEASED - one transaction, no journal (cash never left 2010)."
+   },
+   "balances": [
+    {
+     "currency": "NGN",
+     "status": "INCONSISTENT",
+     "mismatches": [
+      "POSITION_CASH_NE_JOURNALS"
+     ],
+     "postedCashMinor": null,
+     "reservedMinor": null,
+     "availableMinor": null,
+     "postedPrincipalMinor": null,
+     "lastLedgerEntryAt": "2026-12-17T18:28:28.456Z",
+     "evidence": {
+      "journalCashMinor": "30000000",
+      "journalPrincipalMinor": "20000000",
+      "positionRecorded": true,
+      "positionCashMinor": "30000001",
+      "positionPrincipalMinor": "20000000",
+      "positionReservedMinor": "10000000",
+      "positionUpdatedAt": "2026-12-17T18:28:28.860Z",
+      "activeReservationCount": 1,
+      "activeInvestmentFundingReservedMinor": "10000000",
+      "activeWithdrawalReservedMinor": "0"
+     },
+     "excludedPending": {
+      "depositsAwaitingPosting": 0,
+      "withdrawalsAwaitingPosting": 0,
+      "investmentsNotYetReserved": 0
+     }
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "5b4ac203-b138-41ce-8deb-571f89c72eb6"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

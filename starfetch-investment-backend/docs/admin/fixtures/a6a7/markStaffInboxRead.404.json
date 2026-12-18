@@ -1,0 +1,23 @@
+{
+ "operation": "POST /admin/notifications/inbox/{messageId}/read",
+ "operationId": "markStaffInboxRead",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/admin/notifications/inbox/ead760ee-4c95-4849-83e2-fc8690c326be/read",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "The notification was not found.",
+   "requestId": "a5632982-98d0-47f1-a3e1-63bf8a00c7ca"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

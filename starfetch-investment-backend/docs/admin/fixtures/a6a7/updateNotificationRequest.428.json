@@ -1,0 +1,44 @@
+{
+ "operation": "PATCH /admin/notifications/requests/{requestId}",
+ "operationId": "updateNotificationRequest",
+ "status": 428,
+ "variant": "PRECONDITION_REQUIRED",
+ "description": "428 PRECONDITION_REQUIRED",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/53632ce1-6a19-4db2-a145-a97393d71406",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "templateVersionId": "1ac5cb47-4f9f-4cce-98e9-774f0a2d7b3d",
+   "purpose": "Planned maintenance notice to affected investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "1a045e60-ddc7-4a13-b413-3433f8f5cb35",
+     "0e195bdc-d8d5-4c52-a0fa-efa15cb7c15c",
+     "31e0ff49-059f-4b68-9b55-f86321a9aedc"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "error": {
+   "code": "PRECONDITION_REQUIRED",
+   "message": "An If-Match header with the request version is required.",
+   "requestId": "0614c5a5-6659-4eb4-8d3b-faa420df2ce9"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

@@ -1,0 +1,21 @@
+{
+ "operation": "GET /admin/notifications/settings",
+ "operationId": "getNotificationSettings",
+ "status": 401,
+ "variant": "UNAUTHENTICATED",
+ "description": "401 UNAUTHENTICATED",
+ "request": {
+  "path": "/api/v1/admin/notifications/settings",
+  "headers": {},
+  "body": null
+ },
+ "response": {
+  "error": {
+   "code": "UNAUTHENTICATED",
+   "message": "Staff authentication required.",
+   "requestId": "e8ea6a8e-9d5e-49d2-a8aa-f8d1b2a04035"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

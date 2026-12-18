@@ -2648,3 +2648,213 @@ model MoneyFlowVerification {
   @@index([verifierStaffId])
   @@map("money_flow_verifications")
 }
+
+// ── Phase A7 (migration 20261218090000): notifications, campaigns, transactional outbox ──────────────────────────
+// Scalar-only models (no Prisma relations): integrity triggers + key-custody guards (ADMIN_A7_AUTHZ_GUARDS.sql) own the rules.
+
+model NotificationTemplate {
+  id               String   @id @db.Uuid
+  templateKey      String   @unique @db.VarChar(64)
+  name             String   @db.VarChar(120)
+  category         String   @db.VarChar(16)
+  audience         String   @db.VarChar(8)
+  eventType        String?  @unique @db.VarChar(48)
+  status           String   @default("ACTIVE") @db.VarChar(10)
+  activeVersionId  String?  @db.Uuid
+  version          Int      @default(1)
+  createdByStaffId String?  @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence    String?
+
+  @@map("notification_templates")
+}
+
+model NotificationTemplateVersion {
+  id                String    @id @db.Uuid
+  templateId        String    @db.Uuid
+  versionNo         Int
+  status            String    @default("DRAFT") @db.VarChar(12)
+  channels          String[]  @db.VarChar(8)
+  subject           String?   @db.VarChar(200)
+  bodyText          String?
+  inAppTitle        String    @db.VarChar(120)
+  inAppBody         String    @db.VarChar(1000)
+  ctaUrl            String?   @db.VarChar(500)
+  variables         String[]  @default([]) @db.VarChar(40)
+  contentHash       String    @db.Char(64)
+  createdByStaffId  String?   @db.Uuid
+  approvalRequestId String?   @unique @db.Uuid
+  approvedByStaffId String?   @db.Uuid
+  approvedAt        DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@unique([templateId, versionNo])
+  @@map("notification_template_versions")
+}
+
+model NotificationRequest {
+  id                  String    @id @db.Uuid
+  kind                String    @db.VarChar(8)
+  reference           String    @unique @db.VarChar(24)
+  name                String    @db.VarChar(120)
+  objective           String?   @db.VarChar(24)
+  status              String    @default("DRAFT") @db.VarChar(12)
+  currentVersionId    String?   @db.Uuid
+  version             Int       @default(1)
+  createdByStaffId    String    @db.Uuid
+  approvalRequestId   String?   @db.Uuid
+  approvedVersionId   String?   @db.Uuid
+  approvedBindingHash String?   @db.Char(64)
+  approvedAt          DateTime? @db.Timestamptz(3)
+  publishedAt         DateTime? @db.Timestamptz(3)
+  publishedByStaffId  String?   @db.Uuid
+  scheduledFor        DateTime? @db.Timestamptz(3)
+  cancelledAt         DateTime? @db.Timestamptz(3)
+  cancelledByStaffId  String?   @db.Uuid
+  cancelReason        String?   @db.VarChar(2000)
+  fanoutCursor        String?   @db.Uuid
+  fanoutStartedAt     DateTime? @db.Timestamptz(3)
+  fanoutCompletedAt   DateTime? @db.Timestamptz(3)
+  recipientCount      Int?
+  fanoutRecipientLimit Int?
+  fanoutHoldReason    String?   @db.VarChar(48)
+  fanoutHeldAt        DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence       String?
+
+  @@index([kind, status, createdAt], map: "notification_requests_status_idx")
+  @@map("notification_requests")
+}
+
+model NotificationRequestVersion {
+  id                String    @id @db.Uuid
+  requestId         String    @db.Uuid
+  versionNo         Int
+  templateVersionId String    @db.Uuid
+  contentHash       String    @db.Char(64)
+  purpose           String    @db.VarChar(500)
+  productId         String?   @db.Uuid
+  variables         Json      @default("{}")
+  audience          Json
+  channels          String[]  @db.VarChar(8)
+  scheduledFor      DateTime? @db.Timestamptz(3)
+  bindingHash       String    @db.Char(64)
+  createdByStaffId  String    @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@unique([requestId, versionNo])
+  @@map("notification_request_versions")
+}
+
+model NotificationSettingsVersion {
+  id                 String   @id @db.Uuid
+  versionNo          Int      @unique
+  settings           Json
+  settingsHash       String   @db.Char(64)
+  approvalRequestId  String   @unique @db.Uuid
+  requestedByStaffId String   @db.Uuid
+  approvedByStaffId  String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence      String?
+
+  @@map("notification_settings_versions")
+}
+
+model NotificationEvent {
+  id                String   @id @db.Uuid
+  eventType         String   @db.VarChar(48)
+  sourceType        String   @db.VarChar(40)
+  sourceId          String   @db.VarChar(80)
+  audience          String   @db.VarChar(8)
+  approvalRequestId String?  @db.Uuid
+  dedupeKey         String   @unique @db.VarChar(200)
+  data              Json     @default("{}")
+  recipientCount    Int      @default(0)
+  occurredAt        DateTime @db.Timestamptz(3)
+  insertTxid        BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@index([eventType, occurredAt], map: "notification_events_type_idx")
+  @@map("notification_events")
+}
+
+model NotificationMessage {
+  id                String   @id @db.Uuid
+  eventId           String?  @db.Uuid
+  requestId         String?  @db.Uuid
+  requestVersionId  String?  @db.Uuid
+  recipientKind     String   @db.VarChar(8)
+  recipientUserId   String?  @db.Uuid
+  recipientStaffId  String?  @db.Uuid
+  category          String   @db.VarChar(16)
+  templateVersionId String   @db.Uuid
+  contentHash       String   @db.Char(64)
+  variables         Json     @default("{}")
+  dedupeKey         String   @unique @db.VarChar(200)
+  insertTxid        BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("notification_messages")
+}
+
+model NotificationDelivery {
+  id                String    @id @db.Uuid
+  messageId         String    @db.Uuid
+  channel           String    @db.VarChar(8)
+  generation        Int       @default(1)
+  status            String    @default("QUEUED") @db.VarChar(12)
+  attemptCount      Int       @default(0)
+  nextAttemptAt     DateTime? @db.Timestamptz(3)
+  leaseToken        String?   @db.Uuid
+  leaseExpiresAt    DateTime? @db.Timestamptz(3)
+  lastErrorCode     String?   @db.VarChar(48)
+  emailMessageId    String?   @db.VarChar(160)
+  suppressionReason String?   @db.VarChar(40)
+  retryOfDeliveryId String?   @db.Uuid
+  retryApprovalId   String?   @unique @db.Uuid
+  queuedAt          DateTime  @default(now()) @db.Timestamptz(3)
+  acceptedAt        DateTime? @db.Timestamptz(3)
+  deliveredAt       DateTime? @db.Timestamptz(3)
+  readAt            DateTime? @db.Timestamptz(3)
+  failedAt          DateTime? @db.Timestamptz(3)
+  cancelledAt       DateTime? @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @db.Timestamptz(3)
+  insertTxid        BigInt    @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+
+  @@unique([messageId, channel, generation], map: "notification_deliveries_message_channel_generation_key")
+  @@index([status, channel, updatedAt], map: "notification_deliveries_status_idx")
+  @@map("notification_deliveries")
+}
+
+model NotificationDeliveryAttempt {
+  id          String    @id @db.Uuid
+  deliveryId  String    @db.Uuid
+  attemptNo   Int
+  leaseToken  String    @db.Uuid
+  workerRunId String    @db.VarChar(64)
+  startedAt   DateTime  @db.Timestamptz(3)
+  finishedAt  DateTime? @db.Timestamptz(3)
+  outcome     String?   @db.VarChar(20)
+  errorCode   String?   @db.VarChar(48)
+
+  @@unique([deliveryId, attemptNo], map: "notification_delivery_attempts_delivery_no_key")
+  @@map("notification_delivery_attempts")
+}
+
+model MarketingConsentEvent {
+  id        String   @id @db.Uuid
+  userId    String   @db.Uuid
+  status    String   @db.VarChar(10)
+  source    String   @db.VarChar(24)
+  messageId String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, createdAt], map: "marketing_consent_events_user_idx")
+  @@map("marketing_consent_events")
+}

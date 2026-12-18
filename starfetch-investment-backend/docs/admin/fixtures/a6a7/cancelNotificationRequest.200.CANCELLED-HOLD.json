@@ -1,0 +1,150 @@
+{
+ "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+ "operationId": "cancelNotificationRequest",
+ "status": 200,
+ "variant": "CANCELLED-HOLD",
+ "description": "200 success — CANCELLED-HOLD",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/341021e0-cf2a-4a1c-9575-298119c2ee75/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>",
+   "X-SF-Step-Up": "<step-up-token>"
+  },
+  "body": {
+   "reason": "The audience no longer matches the approved notice."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "341021e0-cf2a-4a1c-9575-298119c2ee75",
+   "kind": "MANUAL",
+   "reference": "SFN-HRS5HJ5T2J",
+   "name": "Service notice",
+   "objective": null,
+   "status": "CANCELLED",
+   "version": 4,
+   "etag": "\"4\"",
+   "createdByStaffId": "8d36fc81-70b2-4d67-a1f1-3ece88c1cc7b",
+   "approvalRequestId": "107c2eae-0ea9-4c92-9e16-cb099b3856f6",
+   "approvedAt": "2026-11-27T11:36:01.000Z",
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": "2026-11-27T11:37:31.000Z",
+   "cancelledByStaffId": "d63f4813-08d5-40fc-8bb9-b2c4f2b2cea5",
+   "cancelReason": "The audience no longer matches the approved notice.",
+   "dispatch": {
+    "startedAt": "2026-12-17T18:25:47.665Z",
+    "completedAt": null,
+    "recipientCount": 2,
+    "recipientLimit": 100,
+    "hold": {
+     "reason": "RECIPIENT_CAP_REDUCED",
+     "heldAt": "2026-12-17T18:25:47.864Z"
+    }
+   },
+   "createdAt": "2026-12-17T18:25:47.472Z",
+   "updatedAt": "2026-12-17T18:25:47.864Z",
+   "currentVersion": {
+    "id": "6f779c56-bef9-479d-9041-fdc6490d1516",
+    "versionNo": 1,
+    "templateVersionId": "eed320ff-1cf7-487b-a456-c2fbdce4db0c",
+    "contentHash": "6b61e19fd71b79660153e03f8f70449ca8ca5e41cc0998529d2cd72d477647dd",
+    "purpose": "Planned maintenance notice to affected investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "6a54aa61-8a8f-4091-bc0e-7fe91eb707ba",
+      "6cfc8598-57d6-4fc2-a0fa-03ce7da179e4",
+      "bba41334-e23c-4cb6-953f-4bce52cc20f6",
+      "f45ca1b5-813d-4abb-b8d2-71aa6fa50b34"
+     ]
+    },
+    "audienceDescription": "4 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "3eaae46b664df8864d5191d9dc025eec3a310a93d49e89cb9671d9a91837c561",
+    "createdByStaffId": "8d36fc81-70b2-4d67-a1f1-3ece88c1cc7b",
+    "createdAt": "2026-12-17T18:25:47.475Z"
+   },
+   "approvedVersion": {
+    "id": "6f779c56-bef9-479d-9041-fdc6490d1516",
+    "versionNo": 1,
+    "templateVersionId": "eed320ff-1cf7-487b-a456-c2fbdce4db0c",
+    "contentHash": "6b61e19fd71b79660153e03f8f70449ca8ca5e41cc0998529d2cd72d477647dd",
+    "purpose": "Planned maintenance notice to affected investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "6a54aa61-8a8f-4091-bc0e-7fe91eb707ba",
+      "6cfc8598-57d6-4fc2-a0fa-03ce7da179e4",
+      "bba41334-e23c-4cb6-953f-4bce52cc20f6",
+      "f45ca1b5-813d-4abb-b8d2-71aa6fa50b34"
+     ]
+    },
+    "audienceDescription": "4 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "3eaae46b664df8864d5191d9dc025eec3a310a93d49e89cb9671d9a91837c561",
+    "createdByStaffId": "8d36fc81-70b2-4d67-a1f1-3ece88c1cc7b",
+    "createdAt": "2026-12-17T18:25:47.475Z"
+   },
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 2,
+    "DELIVERED": 2,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "blockers": []
+    },
+    "submit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "checkerPermission": "notifications.approve",
+     "stepUp": null,
+     "blockers": []
+    },
+    "cancel": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.schedule",
+     "stepUp": null,
+     "blockers": []
+    }
+   }
+  },
+  "meta": {
+   "requestId": "7dd732de-7c20-470f-ac27-6690ec9ddb31"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

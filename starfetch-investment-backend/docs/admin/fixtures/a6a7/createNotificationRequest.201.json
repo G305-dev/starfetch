@@ -1,0 +1,142 @@
+{
+ "operation": "POST /admin/notifications/requests",
+ "operationId": "createNotificationRequest",
+ "status": 201,
+ "variant": null,
+ "description": "201 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Service notice",
+   "templateVersionId": "1ac5cb47-4f9f-4cce-98e9-774f0a2d7b3d",
+   "purpose": "Planned maintenance notice to affected investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "1a045e60-ddc7-4a13-b413-3433f8f5cb35",
+     "0e195bdc-d8d5-4c52-a0fa-efa15cb7c15c"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "data": {
+   "id": "53632ce1-6a19-4db2-a145-a97393d71406",
+   "kind": "MANUAL",
+   "reference": "SFN-GA0VGY5K93",
+   "name": "Service notice",
+   "objective": null,
+   "status": "DRAFT",
+   "version": 2,
+   "etag": "\"2\"",
+   "createdByStaffId": "69484d0c-64c9-48dd-9f25-de65fa2564db",
+   "approvalRequestId": null,
+   "approvedAt": null,
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": null,
+   "cancelledByStaffId": null,
+   "cancelReason": null,
+   "dispatch": {
+    "startedAt": null,
+    "completedAt": null,
+    "recipientCount": null,
+    "recipientLimit": null,
+    "hold": null
+   },
+   "createdAt": "2026-12-17T18:25:23.666Z",
+   "updatedAt": "2026-12-17T18:25:23.666Z",
+   "currentVersion": {
+    "id": "3a16b1c6-1bda-4482-82f7-2b2d5df7bbd0",
+    "versionNo": 1,
+    "templateVersionId": "1ac5cb47-4f9f-4cce-98e9-774f0a2d7b3d",
+    "contentHash": "62e56821f7f059e475f223360c6c2a7faa296376e8599edac5964fda832e9155",
+    "purpose": "Planned maintenance notice to affected investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "0e195bdc-d8d5-4c52-a0fa-efa15cb7c15c",
+      "1a045e60-ddc7-4a13-b413-3433f8f5cb35"
+     ]
+    },
+    "audienceDescription": "2 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "2aaa4731d7f8c45beea3b3aea81143353a24d3712bcca29db96f316544daab2b",
+    "createdByStaffId": "69484d0c-64c9-48dd-9f25-de65fa2564db",
+    "createdAt": "2026-12-17T18:25:23.671Z"
+   },
+   "approvedVersion": null,
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 0,
+    "DELIVERED": 0,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "AVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "blockers": []
+    },
+    "submit": {
+     "state": "AVAILABLE",
+     "requiredPermission": "notifications.compose",
+     "checkerPermission": "notifications.approve",
+     "stepUp": {
+      "operation": "governance.request.NOTIFICATION_SEND",
+      "targetType": "notification_request",
+      "targetId": "53632ce1-6a19-4db2-a145-a97393d71406",
+      "targetVersion": 2
+     },
+     "blockers": []
+    },
+    "cancel": {
+     "state": "AVAILABLE",
+     "requiredPermission": "notifications.schedule",
+     "stepUp": {
+      "operation": "notifications.request.cancel",
+      "targetType": "notification_request",
+      "targetId": "53632ce1-6a19-4db2-a145-a97393d71406",
+      "targetVersion": 2
+     },
+     "blockers": []
+    }
+   }
+  },
+  "meta": {
+   "requestId": "447950f9-c335-45d2-8fa4-23ad5f78a415"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

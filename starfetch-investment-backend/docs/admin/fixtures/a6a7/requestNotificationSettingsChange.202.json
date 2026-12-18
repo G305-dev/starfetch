@@ -1,0 +1,96 @@
+{
+ "operation": "POST /admin/notifications/settings/change-requests",
+ "operationId": "requestNotificationSettingsChange",
+ "status": 202,
+ "variant": null,
+ "description": "202 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/settings/change-requests",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"0\"",
+   "X-CSRF-Token": "<csrf-token>",
+   "X-SF-Step-Up": "<step-up-token>"
+  },
+  "body": {
+   "settings": {
+    "schemaVersion": 1,
+    "allowedLinkHosts": [
+     "app.starfetch.example"
+    ],
+    "eventEmailEnabled": false,
+    "emailRetry": {
+     "maxAttempts": 3,
+     "baseDelaySeconds": 60
+    },
+    "recipientCap": 100,
+    "maturityReminderLeadDays": null
+   },
+   "reason": "Approved link host for templates."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "fb3cda06-b1e5-446d-9de9-31966025fc07",
+   "action": "NOTIFICATION_SETTINGS_CHANGE",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "authorizer": null,
+   "target": {
+    "type": "notification_settings",
+    "id": "global",
+    "staffId": null,
+    "displayName": "Notification settings",
+    "version": 0
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "1e1c2ee8-bf53-4083-b76a-605ebeaace74",
+    "displayName": "Synthetic mkt15"
+   },
+   "checker": null,
+   "requiredMakerPermission": "notifications.settings.manage",
+   "requiredCheckerPermission": "settings.change.approve",
+   "reason": "Approved link host for templates.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "NOTIFICATION_SETTINGS_CHANGE"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2026-11-27T10:17:31.000Z",
+   "expiresAt": "2026-11-30T10:17:31.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {
+     "approve": {
+      "operation": "governance.approve",
+      "targetType": "admin_approval_request",
+      "targetId": "fb3cda06-b1e5-446d-9de9-31966025fc07",
+      "targetVersion": 1
+     },
+     "reject": {
+      "operation": "governance.reject",
+      "targetType": "admin_approval_request",
+      "targetId": "fb3cda06-b1e5-446d-9de9-31966025fc07",
+      "targetVersion": 1
+     }
+    }
+   }
+  },
+  "meta": {
+   "requestId": "094d1208-0acf-4079-a709-d8ef059f4854"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}
