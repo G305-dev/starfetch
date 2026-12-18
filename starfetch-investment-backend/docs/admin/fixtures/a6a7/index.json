@@ -1,0 +1,482 @@
+{
+ "contract": "ADMIN_A6_A7_OPENAPI.json",
+ "contractVersion": "0.6.0-a6a7",
+ "contractSha256": "c1d1cc44da0d8885ff8ec22c1640b6561e02c336bd912e2e051f506ccd6a5404",
+ "fixtures": {
+  "cancelCampaign.200": {
+   "operation": "POST /admin/campaigns/{campaignId}/cancel",
+   "status": 200,
+   "description": "200 success — CANCELLED"
+  },
+  "cancelCampaign.403.FORBIDDEN": {
+   "operation": "POST /admin/campaigns/{campaignId}/cancel",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "cancelCampaign.403.STEP-UP-REQUIRED": {
+   "operation": "POST /admin/campaigns/{campaignId}/cancel",
+   "status": 403,
+   "description": "403 STEP_UP_REQUIRED"
+  },
+  "cancelCampaign.422": {
+   "operation": "POST /admin/campaigns/{campaignId}/cancel",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "cancelNotificationRequest.200.CANCELLED": {
+   "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+   "status": 200,
+   "description": "200 success — CANCELLED"
+  },
+  "cancelNotificationRequest.200.CANCELLED-HOLD": {
+   "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+   "status": 200,
+   "description": "200 success — CANCELLED-HOLD"
+  },
+  "cancelNotificationRequest.403": {
+   "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+   "status": 403,
+   "description": "403 STEP_UP_REQUIRED"
+  },
+  "cancelNotificationRequest.409": {
+   "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+   "status": 409,
+   "description": "409 RESOURCE_VERSION_STALE"
+  },
+  "createCampaign.201": {
+   "operation": "POST /admin/campaigns",
+   "status": 201,
+   "description": "201 success"
+  },
+  "createCampaign.422": {
+   "operation": "POST /admin/campaigns",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "createNotificationRequest.201": {
+   "operation": "POST /admin/notifications/requests",
+   "status": 201,
+   "description": "201 success"
+  },
+  "createNotificationRequest.400": {
+   "operation": "POST /admin/notifications/requests",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "createNotificationRequest.422": {
+   "operation": "POST /admin/notifications/requests",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "createNotificationTemplate.201": {
+   "operation": "POST /admin/notifications/templates",
+   "status": 201,
+   "description": "201 success"
+  },
+  "createNotificationTemplate.400": {
+   "operation": "POST /admin/notifications/templates",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "createNotificationTemplateVersion.201": {
+   "operation": "POST /admin/notifications/templates/{templateId}/versions",
+   "status": 201,
+   "description": "201 success"
+  },
+  "createNotificationTemplateVersion.422": {
+   "operation": "POST /admin/notifications/templates/{templateId}/versions",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "getAccountBalances.200.CONSISTENT": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 200,
+   "description": "200 success — CONSISTENT"
+  },
+  "getAccountBalances.200.INCONSISTENT": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 200,
+   "description": "200 success — INCONSISTENT"
+  },
+  "getAccountBalances.200.NO-ACTIVITY": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 200,
+   "description": "200 success — NO_ACTIVITY"
+  },
+  "getAccountBalances.400": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "getAccountBalances.403": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "getAccountBalances.404": {
+   "operation": "GET /admin/finance/account-balances/{accountId}",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "getCampaign.200": {
+   "operation": "GET /admin/campaigns/{campaignId}",
+   "status": 200,
+   "description": "200 success — APPROVED"
+  },
+  "getCampaignAudiencePreview.200": {
+   "operation": "GET /admin/campaigns/{campaignId}/audience-preview",
+   "status": 200,
+   "description": "200 success"
+  },
+  "getCampaignAudiencePreview.403": {
+   "operation": "GET /admin/campaigns/{campaignId}/audience-preview",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "getCampaignAudiencePreview.404": {
+   "operation": "GET /admin/campaigns/{campaignId}/audience-preview",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "getInvestorUnreadCount.200": {
+   "operation": "GET /me/notifications/unread-count",
+   "status": 200,
+   "description": "200 success"
+  },
+  "getNotificationAudiencePreview.200": {
+   "operation": "GET /admin/notifications/requests/{requestId}/audience-preview",
+   "status": 200,
+   "description": "200 success"
+  },
+  "getNotificationChannels.200": {
+   "operation": "GET /admin/notifications/channels",
+   "status": 200,
+   "description": "200 success — EMAIL-AVAILABLE"
+  },
+  "getNotificationChannels.403": {
+   "operation": "GET /admin/notifications/channels",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "getNotificationChannels.503": {
+   "operation": "GET /admin/notifications/channels",
+   "status": 503,
+   "description": "503 FEATURE_UNAVAILABLE"
+  },
+  "getNotificationDelivery.200": {
+   "operation": "GET /admin/notifications/deliveries/{deliveryId}",
+   "status": 200,
+   "description": "200 success — EMAIL-UNCERTAIN"
+  },
+  "getNotificationRequest.200.CANCELLED-HOLD": {
+   "operation": "GET /admin/notifications/requests/{requestId}",
+   "status": 200,
+   "description": "200 success — CANCELLED-HOLD"
+  },
+  "getNotificationRequest.200.COMPLETED": {
+   "operation": "GET /admin/notifications/requests/{requestId}",
+   "status": 200,
+   "description": "200 success — COMPLETED"
+  },
+  "getNotificationRequest.200.DISPATCHING-HOLD": {
+   "operation": "GET /admin/notifications/requests/{requestId}",
+   "status": 200,
+   "description": "200 success — DISPATCHING-HOLD"
+  },
+  "getNotificationSettings.200": {
+   "operation": "GET /admin/notifications/settings",
+   "status": 200,
+   "description": "200 success"
+  },
+  "getNotificationSettings.401": {
+   "operation": "GET /admin/notifications/settings",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "getNotificationSettings.403": {
+   "operation": "GET /admin/notifications/settings",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "getNotificationTemplate.200": {
+   "operation": "GET /admin/notifications/templates/{templateId}",
+   "status": 200,
+   "description": "200 success — ACTIVE"
+  },
+  "getStaffInboxUnreadCount.200": {
+   "operation": "GET /admin/notifications/inbox/unread-count",
+   "status": 200,
+   "description": "200 success"
+  },
+  "getTrialBalance.200.AS-OF": {
+   "operation": "GET /admin/finance/trial-balance",
+   "status": 200,
+   "description": "200 success — AS_OF"
+  },
+  "getTrialBalance.200.RANGE": {
+   "operation": "GET /admin/finance/trial-balance",
+   "status": 200,
+   "description": "200 success — RANGE"
+  },
+  "getTrialBalance.400": {
+   "operation": "GET /admin/finance/trial-balance",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "getTrialBalance.403": {
+   "operation": "GET /admin/finance/trial-balance",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listCampaigns.200": {
+   "operation": "GET /admin/campaigns",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listCampaigns.401": {
+   "operation": "GET /admin/campaigns",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "listCampaigns.403": {
+   "operation": "GET /admin/campaigns",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listCampaigns.503": {
+   "operation": "GET /admin/campaigns",
+   "status": 503,
+   "description": "503 FEATURE_UNAVAILABLE"
+  },
+  "listInvestorNotifications.200": {
+   "operation": "GET /me/notifications",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listInvestorNotifications.200.EMPTY": {
+   "operation": "GET /me/notifications",
+   "status": 200,
+   "description": "200 success — EMPTY"
+  },
+  "listInvestorNotifications.401": {
+   "operation": "GET /me/notifications",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "listInvestorNotifications.404": {
+   "operation": "GET /me/notifications",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "listNotificationDeliveries.200": {
+   "operation": "GET /admin/notifications/deliveries",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listNotificationDeliveries.400": {
+   "operation": "GET /admin/notifications/deliveries",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "listNotificationDeliveries.401": {
+   "operation": "GET /admin/notifications/deliveries",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "listNotificationDeliveries.403": {
+   "operation": "GET /admin/notifications/deliveries",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listNotificationRequests.200": {
+   "operation": "GET /admin/notifications/requests",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listNotificationRequests.400": {
+   "operation": "GET /admin/notifications/requests",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "listNotificationRequests.401": {
+   "operation": "GET /admin/notifications/requests",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "listNotificationRequests.403": {
+   "operation": "GET /admin/notifications/requests",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listNotificationTemplates.200": {
+   "operation": "GET /admin/notifications/templates",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listNotificationTemplates.400": {
+   "operation": "GET /admin/notifications/templates",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "listNotificationTemplates.401": {
+   "operation": "GET /admin/notifications/templates",
+   "status": 401,
+   "description": "401 UNAUTHENTICATED"
+  },
+  "listNotificationTemplates.403": {
+   "operation": "GET /admin/notifications/templates",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listNotificationTemplates.404": {
+   "operation": "GET /admin/notifications/templates",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "listObligations.200": {
+   "operation": "GET /admin/obligations",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listObligations.400": {
+   "operation": "GET /admin/obligations",
+   "status": 400,
+   "description": "400 VALIDATION_FAILED"
+  },
+  "listObligations.403": {
+   "operation": "GET /admin/obligations",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "listStaffInbox.200": {
+   "operation": "GET /admin/notifications/inbox",
+   "status": 200,
+   "description": "200 success"
+  },
+  "listStaffInbox.200.EMPTY": {
+   "operation": "GET /admin/notifications/inbox",
+   "status": 200,
+   "description": "200 success — EMPTY"
+  },
+  "markInvestorNotificationRead.200": {
+   "operation": "POST /me/notifications/{messageId}/read",
+   "status": 200,
+   "description": "200 success"
+  },
+  "markInvestorNotificationRead.403": {
+   "operation": "POST /me/notifications/{messageId}/read",
+   "status": 403,
+   "description": "403 CSRF_VALIDATION_FAILED"
+  },
+  "markInvestorNotificationRead.404": {
+   "operation": "POST /me/notifications/{messageId}/read",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "markInvestorNotificationRead.429": {
+   "operation": "POST /me/notifications/{messageId}/read",
+   "status": 429,
+   "description": "429 RATE_LIMITED"
+  },
+  "markStaffInboxRead.200": {
+   "operation": "POST /admin/notifications/inbox/{messageId}/read",
+   "status": 200,
+   "description": "200 success"
+  },
+  "markStaffInboxRead.404": {
+   "operation": "POST /admin/notifications/inbox/{messageId}/read",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "publishCampaign.422": {
+   "operation": "POST /admin/campaigns/{campaignId}/publish",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "requestCampaignApproval.202": {
+   "operation": "POST /admin/campaigns/{campaignId}/approval-requests",
+   "status": 202,
+   "description": "202 success"
+  },
+  "requestNotificationRetry.202": {
+   "operation": "POST /admin/notifications/deliveries/{deliveryId}/retry-requests",
+   "status": 202,
+   "description": "202 success"
+  },
+  "requestNotificationRetry.422": {
+   "operation": "POST /admin/notifications/deliveries/{deliveryId}/retry-requests",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "requestNotificationSend.202": {
+   "operation": "POST /admin/notifications/requests/{requestId}/approval-requests",
+   "status": 202,
+   "description": "202 success"
+  },
+  "requestNotificationSettingsChange.202": {
+   "operation": "POST /admin/notifications/settings/change-requests",
+   "status": 202,
+   "description": "202 success"
+  },
+  "requestTemplateApproval.202": {
+   "operation": "POST /admin/notifications/template-versions/{versionId}/approval-requests",
+   "status": 202,
+   "description": "202 success"
+  },
+  "updateCampaign.200": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 200,
+   "description": "200 success"
+  },
+  "updateCampaign.403": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 403,
+   "description": "403 FORBIDDEN"
+  },
+  "updateCampaign.404": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 404,
+   "description": "404 NOT_FOUND"
+  },
+  "updateCampaign.409": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 409,
+   "description": "409 RESOURCE_VERSION_STALE"
+  },
+  "updateCampaign.422": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "updateCampaign.428": {
+   "operation": "PATCH /admin/campaigns/{campaignId}",
+   "status": 428,
+   "description": "428 PRECONDITION_REQUIRED"
+  },
+  "updateNotificationRequest.200": {
+   "operation": "PATCH /admin/notifications/requests/{requestId}",
+   "status": 200,
+   "description": "200 success"
+  },
+  "updateNotificationRequest.409.APPROVAL-ALREADY-PENDING": {
+   "operation": "PATCH /admin/notifications/requests/{requestId}",
+   "status": 409,
+   "description": "409 APPROVAL_ALREADY_PENDING"
+  },
+  "updateNotificationRequest.409.RESOURCE-VERSION-STALE": {
+   "operation": "PATCH /admin/notifications/requests/{requestId}",
+   "status": 409,
+   "description": "409 RESOURCE_VERSION_STALE"
+  },
+  "updateNotificationRequest.422": {
+   "operation": "PATCH /admin/notifications/requests/{requestId}",
+   "status": 422,
+   "description": "422 ACTION_BLOCKED"
+  },
+  "updateNotificationRequest.428": {
+   "operation": "PATCH /admin/notifications/requests/{requestId}",
+   "status": 428,
+   "description": "428 PRECONDITION_REQUIRED"
+  }
+ }
+}

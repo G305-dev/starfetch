@@ -1,0 +1,30 @@
+{
+ "operation": "POST /admin/campaigns/{campaignId}/publish",
+ "operationId": "publishCampaign",
+ "status": 422,
+ "variant": "ACTION_BLOCKED-MARKETING_DELIVERY_BLOCKED",
+ "description": "422 ACTION_BLOCKED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/ccbdf489-7c28-4b6b-b747-c85c24163f31/publish",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "Marketing delivery is blocked until the marketing consent standard (D-37) is approved and marketing delivery is separately enabled.",
+   "context": {
+    "blockers": [
+     "MARKETING_DELIVERY_BLOCKED"
+    ]
+   },
+   "requestId": "010eb6cd-64fd-4dd6-ae89-a769a336b951"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

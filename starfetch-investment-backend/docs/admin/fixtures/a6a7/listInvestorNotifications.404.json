@@ -1,0 +1,23 @@
+{
+ "operation": "GET /me/notifications",
+ "operationId": "listInvestorNotifications",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/me/notifications",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>"
+  },
+  "body": null
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "Cannot GET /api/v1/me/notifications",
+   "requestId": "6ef2cc83-4cca-4042-91ac-25dea78fc565"
+  }
+ },
+ "cacheControl": "",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

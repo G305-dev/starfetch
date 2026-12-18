@@ -1,0 +1,59 @@
+{
+ "operation": "GET /admin/finance/trial-balance",
+ "operationId": "getTrialBalance",
+ "status": 403,
+ "variant": "FORBIDDEN",
+ "description": "403 FORBIDDEN",
+ "request": {
+  "path": "/api/v1/admin/finance/trial-balance?currency=NGN",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "3b9cd84d-cff3-4be2-968e-b7f860245f1a",
+    "displayName": "Synthetic mkt4",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "admin.dashboard.read",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.templates.manage",
+     "products.read",
+     "reports.read"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:19:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:19:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:04:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "6fec2fbe-1a70-464e-9b30-6eaf8020b68b"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "You do not have permission for this action.",
+   "requestId": "e27c6ba7-3071-427b-a185-630e5fd98d23"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

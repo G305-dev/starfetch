@@ -1,0 +1,24 @@
+{
+ "operation": "POST /me/notifications/{messageId}/read",
+ "operationId": "markInvestorNotificationRead",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/me/notifications/d39d3fbc-6160-4633-9a6a-72059557c1a3/read",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "The notification was not found.",
+   "requestId": "732cb101-371b-4f8e-ad10-5df14bb0cdcf"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

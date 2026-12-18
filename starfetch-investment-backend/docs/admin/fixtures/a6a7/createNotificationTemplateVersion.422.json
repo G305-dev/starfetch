@@ -1,0 +1,45 @@
+{
+ "operation": "POST /admin/notifications/templates/{templateId}/versions",
+ "operationId": "createNotificationTemplateVersion",
+ "status": 422,
+ "variant": "ACTION_BLOCKED-TEMPLATE_VERSION_NOT_DRAFT",
+ "description": "422 ACTION_BLOCKED",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates/fd8cd554-afce-41bf-be7c-e89d045f01b5/versions",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "content": {
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "subject": "Starfetch update {{reference}}",
+    "bodyText": "Hello. {{headline}}\n\nReference {{reference}}.",
+    "inAppTitle": "Starfetch update",
+    "inAppBody": "{{headline}} ({{reference}})",
+    "variables": [
+     "headline",
+     "reference"
+    ],
+    "ctaUrl": "https://app.starfetch.example/dashboard"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This template already has an open DRAFT version.",
+   "context": {
+    "blockers": [
+     "TEMPLATE_VERSION_NOT_DRAFT"
+    ]
+   },
+   "requestId": "780b67b7-5526-4597-8bbd-6a6a2cd6279a"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

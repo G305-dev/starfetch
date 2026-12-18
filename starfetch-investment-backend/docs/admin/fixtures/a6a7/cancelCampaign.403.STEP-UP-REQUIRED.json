@@ -1,0 +1,27 @@
+{
+ "operation": "POST /admin/campaigns/{campaignId}/cancel",
+ "operationId": "cancelCampaign",
+ "status": 403,
+ "variant": "STEP_UP_REQUIRED",
+ "description": "403 STEP_UP_REQUIRED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "reason": "Campaign withdrawn by marketing."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "STEP_UP_REQUIRED",
+   "message": "Re-authentication is required for this action.",
+   "requestId": "5907ed15-bf09-4396-bed6-412008555ff2"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

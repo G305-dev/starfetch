@@ -1,0 +1,27 @@
+{
+ "operation": "POST /admin/campaigns/{campaignId}/cancel",
+ "operationId": "cancelCampaign",
+ "status": 403,
+ "variant": "FORBIDDEN",
+ "description": "403 FORBIDDEN",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "reason": "Campaign withdrawn by marketing."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "You do not have permission for this action.",
+   "requestId": "7b7426b2-2068-4a46-bd45-3d2a6ac76cf1"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

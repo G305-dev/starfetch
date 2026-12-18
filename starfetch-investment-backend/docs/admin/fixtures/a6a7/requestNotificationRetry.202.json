@@ -1,0 +1,83 @@
+{
+ "operation": "POST /admin/notifications/deliveries/{deliveryId}/retry-requests",
+ "operationId": "requestNotificationRetry",
+ "status": 202,
+ "variant": null,
+ "description": "202 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/deliveries/7d1d6cea-136e-44b6-8df9-08ab9201e6d5/retry-requests",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"1\"",
+   "X-CSRF-Token": "<csrf-token>",
+   "X-SF-Step-Up": "<step-up-token>"
+  },
+  "body": {
+   "reason": "Mailbox fixed by the investor."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "855a279c-d190-4853-9e0e-adfad69f1f52",
+   "action": "NOTIFICATION_RETRY",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "authorizer": null,
+   "target": {
+    "type": "notification_delivery",
+    "id": "7d1d6cea-136e-44b6-8df9-08ab9201e6d5",
+    "staffId": null,
+    "displayName": "Delivery retry",
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "b3a11d0c-96b7-46ca-ae6c-100ed7e1c576",
+    "displayName": "Synthetic mkt32"
+   },
+   "checker": null,
+   "requiredMakerPermission": "notifications.retry.request",
+   "requiredCheckerPermission": "notifications.approve",
+   "reason": "Mailbox fixed by the investor.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "NOTIFICATION_RETRY"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2026-11-27T10:31:01.000Z",
+   "expiresAt": "2026-11-30T10:31:01.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {
+     "approve": {
+      "operation": "governance.approve",
+      "targetType": "admin_approval_request",
+      "targetId": "855a279c-d190-4853-9e0e-adfad69f1f52",
+      "targetVersion": 1
+     },
+     "reject": {
+      "operation": "governance.reject",
+      "targetType": "admin_approval_request",
+      "targetId": "855a279c-d190-4853-9e0e-adfad69f1f52",
+      "targetVersion": 1
+     }
+    }
+   }
+  },
+  "meta": {
+   "requestId": "3bdc9a38-953a-486e-bb7c-c7d6a3e88f82"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

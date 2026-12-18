@@ -155,6 +155,20 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('bank_statements',                               'SELECT, INSERT', NULL, NULL),
   ('bank_statement_lines',                          'SELECT, INSERT', NULL, NULL),
   ('reconciliation_items',                          'SELECT, INSERT, UPDATE ("status", "matchedTransactionId", "resolutionCode", "resolutionApprovalId", "resolvedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  -- Phase A7 (migration 20261218090000): notification templates, manual notifications / campaigns, settings and the
+  -- outbox. Column-limited UPDATE only where a state machine moves; every write is additionally refused by the integrity
+  -- triggers and by zz_authz_evidence_guard (ADMIN_A7_AUTHZ_GUARDS.sql). Dispatch fields and delivery attempts belong to
+  -- the dedicated notification worker role (ADMIN_A7_WORKER_PRIVILEGES.sql), not to the runtime role. No CLI or auditor access.
+  ('notification_templates',                        'SELECT, INSERT, UPDATE ("activeVersionId", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('notification_template_versions',                'SELECT, INSERT, UPDATE ("status", "approvalRequestId", "approvedByStaffId", "approvedAt", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('notification_requests',                         'SELECT, INSERT, UPDATE ("name", "status", "currentVersionId", "version", "approvalRequestId", "approvedVersionId", "approvedBindingHash", "approvedAt", "publishedAt", "publishedByStaffId", "scheduledFor", "cancelledAt", "cancelledByStaffId", "cancelReason", "updatedAt", "authzEvidence")', NULL, NULL),
+  ('notification_request_versions',                 'SELECT, INSERT', NULL, NULL),
+  ('notification_settings_versions',                'SELECT, INSERT', NULL, NULL),
+  ('notification_events',                           'SELECT, INSERT', NULL, NULL),
+  ('notification_messages',                         'SELECT, INSERT', NULL, NULL),
+  ('notification_deliveries',                       'SELECT, INSERT, UPDATE ("status", "readAt", "cancelledAt", "nextAttemptAt", "updatedAt")', NULL, NULL),
+  ('notification_delivery_attempts',                'SELECT', NULL, NULL),
+  ('marketing_consent_events',                      'SELECT, INSERT', NULL, NULL),
   ('provider_verification_attempts',              'SELECT, INSERT',         NULL, NULL),
   ('provider_verification_evidence_events',       'SELECT, INSERT',         NULL, NULL),
   ('refresh_tokens',                              'SELECT, INSERT, UPDATE', NULL, NULL),
@@ -197,6 +211,10 @@ UPDATE sf_priv_matrix SET app = 'SELECT' WHERE tbl = 'portfolios' AND to_regclas
 -- Phase A4/A5 rows likewise apply only once the A4/A5 migration exists.
 DELETE FROM sf_priv_matrix WHERE tbl IN ('ledger_currencies', 'ledger_accounts', 'products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions', 'financial_settlements', 'ledger_journals', 'ledger_entries', 'ledger_positions', 'ledger_reservations', 'ledger_reference_keys', 'bank_statements', 'bank_statement_lines', 'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods', 'money_flow_verifications')
   AND to_regclass(format('public.%I', tbl)) IS NULL;
+-- Phase A7 rows (migration 20261218090000) likewise apply only once the A7 migration exists.
+DELETE FROM sf_priv_matrix WHERE tbl IN ('notification_templates', 'notification_template_versions', 'notification_requests', 'notification_request_versions',
+  'notification_settings_versions', 'notification_events', 'notification_messages', 'notification_deliveries', 'notification_delivery_attempts',
+  'marketing_consent_events') AND to_regclass(format('public.%I', tbl)) IS NULL;
 -- 0.5.0 columns (migration 20261216090000) likewise only once they exist.
 UPDATE sf_priv_matrix SET app = replace(app, ', "periodicInterestPaidMinor", "periodicTaxPaidMinor"', '') WHERE tbl = 'investment_maturities' AND to_regclass('public.investment_interest_periods') IS NULL;
 -- 0.4.0 columns (migration 20261215090000) are granted only once they exist: an A4/A5-only (migration 25) database keeps

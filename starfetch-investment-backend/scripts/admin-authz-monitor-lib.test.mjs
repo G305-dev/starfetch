@@ -124,3 +124,45 @@ test('truncation: removing the newest batch (or everything) is invisible to the 
   assert.deepEqual(checkHead(replaced, head).map((f) => f.detail), ['expected head batch differs']);
   assert.throws(() => parseHead('2:xyz'), /--expect-head/);
 });
+
+// ── A7 outbox aggregates ────────────────────────────────────────────────────────────────────────────────────────
+import { A7_STAT_FIELDS, evaluateA7, normaliseA7Stats } from './admin-authz-monitor-lib.mjs';
+const clean = () => Object.fromEntries(A7_STAT_FIELDS.map((f) => [f, f === 'lastAttemptSeconds' ? null : 0n]));
+
+test('A7: a healthy outbox (BigInt row from the database) has no findings; recent work within thresholds is fine', () => {
+  assert.deepEqual(evaluateA7(clean()).findings, []);
+  const busy = { ...clean(), deliveriesDue: 40n, oldestDueSeconds: 120n, sending: 4n, failed24h: 3n, failedTotal: 9n, requestsDispatching: 1n, oldestDispatchingSeconds: 60n, scheduledOverdue: 1n, oldestOverdueSeconds: 30n, lastAttemptSeconds: 5n };
+  const r = evaluateA7(busy);
+  assert.deepEqual(r.findings, []);
+  assert.equal(r.stats.deliveriesDue, 40);
+  assert.equal(r.stats.lastAttemptSeconds, 5);
+});
+
+test('A7: every failure class is detected, with redacted numeric values only', () => {
+  const bad = { ...clean(), deliveriesDue: 2n, oldestDueSeconds: 901n, sendingLeaseExpired: 1n, failed24h: 11n, uncertain24h: 1n, requestsHeld: 2n,
+    requestsDispatching: 1n, oldestDispatchingSeconds: 3601n, scheduledOverdue: 1n, oldestOverdueSeconds: 1000n, openAttemptsOrphaned: 1n,
+    acceptedWithoutAttempt: 1n, messagesWithoutDelivery: 1n, completedCountMismatch: 1n, marketingEmailHandedOver: 1n };
+  const names = evaluateA7(bad).findings.map((x) => x.finding);
+  assert.deepEqual(names, ['A7_BACKLOG_STALE', 'A7_LEASES_EXPIRED', 'A7_FAILED_24H', 'A7_UNCERTAIN_24H', 'A7_REQUESTS_HELD', 'A7_FANOUT_STALLED',
+    'A7_SCHEDULER_STALE', 'A7_EVIDENCE_OPEN_ATTEMPT_ORPHANED', 'A7_EVIDENCE_ACCEPTED_WITHOUT_ATTEMPT', 'A7_EVIDENCE_MESSAGE_WITHOUT_DELIVERY',
+    'A7_EVIDENCE_RECIPIENT_COUNT_MISMATCH', 'A7_MARKETING_EMAIL_HANDED_OVER']);
+  for (const x of evaluateA7(bad).findings) for (const v of Object.values(x)) assert.ok(typeof v === 'string' ? /^A7_[A-Z0-9_]+$/.test(v) : Number.isInteger(v));
+});
+
+test('A7: thresholds are boundaries (equal is fine, one more is a finding) and can be tightened', () => {
+  const edge = { ...clean(), deliveriesDue: 1n, oldestDueSeconds: 900n, failed24h: 10n };
+  assert.deepEqual(evaluateA7(edge).findings, []);
+  assert.deepEqual(evaluateA7(edge, { maxFailed24h: 0 }).findings.map((x) => x.finding), ['A7_FAILED_24H']);
+  // An old age with nothing due is not a backlog.
+  assert.deepEqual(evaluateA7({ ...clean(), oldestDueSeconds: 99999n }).findings, []);
+});
+
+test('A7: malformed rows fail closed (missing / negative / fractional / unknown columns)', () => {
+  assert.throws(() => normaliseA7Stats(null), /no row/);
+  const missing = clean();
+  delete missing.deliveriesDue;
+  assert.throws(() => normaliseA7Stats(missing), /deliveriesDue missing/);
+  assert.throws(() => normaliseA7Stats({ ...clean(), failed24h: -1 }), /non-negative integer/);
+  assert.throws(() => normaliseA7Stats({ ...clean(), failed24h: 1.5 }), /non-negative integer/);
+  assert.throws(() => normaliseA7Stats({ ...clean(), recipientEmail: 'x' }), /unexpected columns/);
+});

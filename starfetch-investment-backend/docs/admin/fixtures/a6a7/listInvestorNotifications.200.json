@@ -1,0 +1,38 @@
+{
+ "operation": "GET /me/notifications",
+ "operationId": "listInvestorNotifications",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/me/notifications",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>"
+  },
+  "body": null
+ },
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "d39d3fbc-6160-4633-9a6a-72059557c1a3",
+     "category": "TRANSACTIONAL",
+     "title": "Starfetch update",
+     "body": "Planned maintenance on <Saturday> & \"Sunday\" (SYN-REF-1)",
+     "ctaUrl": null,
+     "createdAt": "2026-12-17T18:25:24.037Z",
+     "read": false,
+     "readAt": null
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "397a26df-9cc0-4568-8119-bc9e39b45374"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

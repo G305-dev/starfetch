@@ -674,10 +674,13 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     expect(rows.map((r) => r.rel)).toEqual([
       'admin_approval_requests',
       // Phase A3 extends the boundary to the investor-account tables (ADMIN_A3_AUTHZ_GUARDS.sql); Phase A4/A5 to the
-      // product, investment and ledger tables (ADMIN_A4A5_AUTHZ_GUARDS.sql).
+      // product, investment and ledger tables (ADMIN_A4A5_AUTHZ_GUARDS.sql); Phase A7 to the notification / outbox /
+      // consent tables (ADMIN_A7_AUTHZ_GUARDS.sql).
       'bank_account_records', 'bank_statements', 'financial_settlements', 'financial_transactions',
       'investment_account_backfill_runs', 'investment_account_quarantine', 'investment_accounts', 'investment_interest_periods', 'investment_maturities', 'investment_redemptions', 'investment_rollovers', 'investments',
-      'investor_deactivations', 'ledger_currencies', 'ledger_journals', 'ledger_reservations', 'money_flow_verifications', 'portfolios',
+      'investor_deactivations', 'ledger_currencies', 'ledger_journals', 'ledger_reservations', 'marketing_consent_events', 'money_flow_verifications',
+      'notification_deliveries', 'notification_delivery_attempts', 'notification_events', 'notification_messages', 'notification_request_versions',
+      'notification_requests', 'notification_settings_versions', 'notification_template_versions', 'notification_templates', 'portfolios',
       'product_term_versions', 'products', 'reconciliation_items',
       'staff_accounts', 'staff_auth_challenges', 'staff_mfa_factors', 'staff_password_resets',
       'staff_role_approvals', 'staff_role_assignments', 'staff_sessions', 'staff_step_up_grants',

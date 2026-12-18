@@ -167,3 +167,58 @@ export function checkHead(files, expectHead) {
 export function headOf(name, text) {
   return text === null ? null : { batch: Number(BATCH_RE.exec(name)[1]), sha256: sha256(text) };
 }
+
+// ── A7 notification outbox health (read-only, redacted aggregates from admin_authz.a7_monitor_stats()) ──────────────
+// Every value is a count or an age in seconds; no identifier, address or content is read or reported.
+export const A7_STAT_FIELDS = [
+  'deliveriesDue', 'oldestDueSeconds', 'sending', 'sendingLeaseExpired', 'failed24h', 'uncertain24h', 'failedTotal', 'uncertainTotal',
+  'requestsDispatching', 'oldestDispatchingSeconds', 'requestsHeld', 'scheduledOverdue', 'oldestOverdueSeconds', 'lastAttemptSeconds',
+  'openAttemptsOrphaned', 'acceptedWithoutAttempt', 'messagesWithoutDelivery', 'completedCountMismatch', 'marketingEmailHandedOver',
+];
+export const A7_DEFAULT_THRESHOLDS = Object.freeze({ maxBacklogAgeSeconds: 900, maxFailed24h: 10, maxUncertain24h: 0, maxDispatchingAgeSeconds: 3600, maxOverdueSeconds: 900 });
+
+/** Normalises one row of a7_monitor_stats() (BigInt / numeric strings → numbers; null stays null). Rejects unknown shapes. */
+export function normaliseA7Stats(row) {
+  if (!row || typeof row !== 'object') throw new Error('a7_monitor_stats returned no row');
+  const out = {};
+  for (const f of A7_STAT_FIELDS) {
+    const v = row[f];
+    if (v === null || v === undefined) {
+      if (f !== 'lastAttemptSeconds') throw new Error(`a7_monitor_stats: ${f} missing`);
+      out[f] = null;
+      continue;
+    }
+    const n = typeof v === 'bigint' ? Number(v) : Number(v);
+    if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) throw new Error(`a7_monitor_stats: ${f} is not a non-negative integer`);
+    out[f] = n;
+  }
+  const extra = Object.keys(row).filter((k) => !A7_STAT_FIELDS.includes(k));
+  if (extra.length) throw new Error(`a7_monitor_stats: unexpected columns (${extra.length})`);
+  return out;
+}
+
+/**
+ * Findings for the outbox: backlog age (scheduler not draining), FAILED / UNCERTAIN volume (each UNCERTAIN needs a
+ * human reconciliation with the relay), expired leases (a worker died mid-send), held or stalled fan-outs, overdue
+ * schedules (scheduler health) and evidence reconciliation (attempt / delivery / message / count consistency).
+ * Marketing e-mail must never have been handed over while D-37 is unresolved.
+ */
+export function evaluateA7(stats, thresholds = A7_DEFAULT_THRESHOLDS) {
+  const t = { ...A7_DEFAULT_THRESHOLDS, ...thresholds };
+  const s = normaliseA7Stats(stats);
+  const f = [];
+  const add = (finding, value, threshold) => f.push(threshold === undefined ? { finding, value } : { finding, value, threshold });
+  if (s.deliveriesDue > 0 && s.oldestDueSeconds > t.maxBacklogAgeSeconds) add('A7_BACKLOG_STALE', s.oldestDueSeconds, t.maxBacklogAgeSeconds);
+  if (s.sendingLeaseExpired > 0) add('A7_LEASES_EXPIRED', s.sendingLeaseExpired);
+  if (s.failed24h > t.maxFailed24h) add('A7_FAILED_24H', s.failed24h, t.maxFailed24h);
+  if (s.uncertain24h > t.maxUncertain24h) add('A7_UNCERTAIN_24H', s.uncertain24h, t.maxUncertain24h);
+  if (s.requestsHeld > 0) add('A7_REQUESTS_HELD', s.requestsHeld);
+  if (s.requestsDispatching > 0 && s.oldestDispatchingSeconds > t.maxDispatchingAgeSeconds) add('A7_FANOUT_STALLED', s.oldestDispatchingSeconds, t.maxDispatchingAgeSeconds);
+  if (s.scheduledOverdue > 0 && s.oldestOverdueSeconds > t.maxOverdueSeconds) add('A7_SCHEDULER_STALE', s.oldestOverdueSeconds, t.maxOverdueSeconds);
+  if (s.openAttemptsOrphaned > 0) add('A7_EVIDENCE_OPEN_ATTEMPT_ORPHANED', s.openAttemptsOrphaned);
+  if (s.acceptedWithoutAttempt > 0) add('A7_EVIDENCE_ACCEPTED_WITHOUT_ATTEMPT', s.acceptedWithoutAttempt);
+  if (s.messagesWithoutDelivery > 0) add('A7_EVIDENCE_MESSAGE_WITHOUT_DELIVERY', s.messagesWithoutDelivery);
+  if (s.completedCountMismatch > 0) add('A7_EVIDENCE_RECIPIENT_COUNT_MISMATCH', s.completedCountMismatch);
+  if (s.marketingEmailHandedOver > 0) add('A7_MARKETING_EMAIL_HANDED_OVER', s.marketingEmailHandedOver);
+  return { stats: s, findings: f };
+}

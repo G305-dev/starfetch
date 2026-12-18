@@ -1,0 +1,324 @@
+{
+ "operation": "GET /admin/notifications/templates",
+ "operationId": "listNotificationTemplates",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "04cfbff0-3063-43aa-a90e-2fd7cfe3f226",
+    "displayName": "Synthetic mkt101",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:25:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:25:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:10:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "97424712-3ace-4fbe-be8a-27da48a8c2ca"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "a7000000-0000-4000-8000-000000000011",
+     "templateKey": "investor.account-activated",
+     "name": "Account activated",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "ACCOUNT_ACTIVATED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000013",
+     "templateKey": "investor.account-closed",
+     "name": "Account closed",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "ACCOUNT_CLOSED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000012",
+     "templateKey": "investor.account-suspended",
+     "name": "Account suspended",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "ACCOUNT_SUSPENDED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000014",
+     "templateKey": "investor.bank-details-changed",
+     "name": "Bank details changed",
+     "category": "SECURITY",
+     "audience": "INVESTOR",
+     "eventType": "BANK_DETAILS_CHANGED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000021",
+     "templateKey": "investor.deposit-posted",
+     "name": "Deposit received",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "DEPOSIT_POSTED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000027",
+     "templateKey": "investor.interest-paid",
+     "name": "Interest paid",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "INTEREST_PAID",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000023",
+     "templateKey": "investor.investment-booked",
+     "name": "Investment booked",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "INVESTMENT_BOOKED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000024",
+     "templateKey": "investor.maturity-settled",
+     "name": "Maturity settled",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "MATURITY_SETTLED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000025",
+     "templateKey": "investor.redemption-settled",
+     "name": "Redemption settled",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "REDEMPTION_SETTLED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000026",
+     "templateKey": "investor.rollover-settled",
+     "name": "Rollover completed",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "ROLLOVER_SETTLED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000022",
+     "templateKey": "investor.withdrawal-paid",
+     "name": "Withdrawal paid",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": "WITHDRAWAL_PAID",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "5a3d8ec4-3c36-43d2-930b-4c76251c9f2f",
+     "templateKey": "marketing.t106",
+     "name": "Synthetic update",
+     "category": "MARKETING",
+     "audience": "INVESTOR",
+     "eventType": null,
+     "system": false,
+     "status": "ACTIVE",
+     "version": 2,
+     "etag": "\"2\"",
+     "activeVersion": {
+      "id": "28c9181a-e904-4b06-bb40-7fec81b36228",
+      "versionNo": 1,
+      "contentHash": "73aa671e98b5e977e2fed596b0975be23362a49b1ae9bdb2594afe187341c04f",
+      "channels": [
+       "IN_APP",
+       "EMAIL"
+      ],
+      "approvedAt": "2026-11-27T11:13:31.000Z"
+     },
+     "createdAt": "2026-12-17T18:25:40.180Z",
+     "updatedAt": "2026-12-17T18:25:40.180Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000002",
+     "templateKey": "staff.approval-decided",
+     "name": "Your request was decided (staff)",
+     "category": "INTERNAL",
+     "audience": "STAFF",
+     "eventType": "APPROVAL_DECIDED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000001",
+     "templateKey": "staff.approval-requested",
+     "name": "Approval requested (staff)",
+     "category": "INTERNAL",
+     "audience": "STAFF",
+     "eventType": "APPROVAL_REQUESTED",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "a7000000-0000-4000-8000-000000000003",
+     "templateKey": "staff.reconciliation-exceptions",
+     "name": "Statement exceptions (staff)",
+     "category": "INTERNAL",
+     "audience": "STAFF",
+     "eventType": "RECONCILIATION_EXCEPTIONS",
+     "system": true,
+     "status": "ACTIVE",
+     "version": 1,
+     "etag": "\"1\"",
+     "activeVersion": null,
+     "createdAt": "2026-12-17T17:54:45.229Z",
+     "updatedAt": "2026-12-17T17:54:45.229Z"
+    },
+    {
+     "id": "f55f45e1-cf43-4e68-bcd4-80d3e6d3a642",
+     "templateKey": "transactional.t107",
+     "name": "Synthetic update",
+     "category": "TRANSACTIONAL",
+     "audience": "INVESTOR",
+     "eventType": null,
+     "system": false,
+     "status": "ACTIVE",
+     "version": 2,
+     "etag": "\"2\"",
+     "activeVersion": {
+      "id": "e77a229e-344e-4dd3-b67b-96d59e20653b",
+      "versionNo": 1,
+      "contentHash": "3083a69705ef2e8aada577b4aa6b65bc82e7b327167ccbc3a5ab2aad528a6068",
+      "channels": [
+       "IN_APP",
+       "EMAIL"
+      ],
+      "approvedAt": "2026-11-27T11:14:31.000Z"
+     },
+     "createdAt": "2026-12-17T18:25:40.353Z",
+     "updatedAt": "2026-12-17T18:25:40.353Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 16
+  },
+  "meta": {
+   "requestId": "1098ead7-928b-494b-80fb-ef0c01435046"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

@@ -1,0 +1,64 @@
+{
+ "operation": "GET /admin/campaigns",
+ "operationId": "listCampaigns",
+ "status": 503,
+ "variant": "FEATURE_UNAVAILABLE",
+ "description": "503 FEATURE_UNAVAILABLE",
+ "request": {
+  "path": "/api/v1/admin/campaigns",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "24303446-0986-4f1f-9abd-d6b8207a963d",
+    "displayName": "Synthetic mkt1",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:19:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:19:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:04:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "59ea3ccb-3cb4-40b0-9c84-e7d87fde2493"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "FEATURE_UNAVAILABLE",
+   "message": "This feature is not available yet.",
+   "context": {
+    "feature": "CAMPAIGNS"
+   },
+   "requestId": "ba13735c-e497-4ce7-9b69-46a301d6c1f8"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

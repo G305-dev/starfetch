@@ -1,0 +1,137 @@
+{
+ "operation": "GET /admin/notifications/templates/{templateId}",
+ "operationId": "getNotificationTemplate",
+ "status": 200,
+ "variant": "ACTIVE",
+ "description": "200 success — ACTIVE",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates/fd8cd554-afce-41bf-be7c-e89d045f01b5",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "5084e6d4-1f30-443e-a680-2fedf07f95b4",
+    "displayName": "Synthetic mkt17",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:30:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:30:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:15:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "ce979e48-9386-411c-8a98-229fbf5e24b9"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "id": "fd8cd554-afce-41bf-be7c-e89d045f01b5",
+   "templateKey": "transactional.t21",
+   "name": "Synthetic update",
+   "category": "TRANSACTIONAL",
+   "audience": "INVESTOR",
+   "eventType": null,
+   "system": false,
+   "status": "ACTIVE",
+   "version": 2,
+   "etag": "\"2\"",
+   "activeVersion": {
+    "id": "bea2ffa0-c4b9-4a7d-96d0-bd2319e3cc9c",
+    "versionNo": 1,
+    "contentHash": "14e03bf4ee22930808b8f8b6d15e8f54a850d7834b32eb7cedd1790c0e6386c7",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "approvedAt": "2026-11-27T10:19:01.000Z"
+   },
+   "createdAt": "2026-12-17T18:25:21.867Z",
+   "updatedAt": "2026-12-17T18:25:21.867Z",
+   "versions": [
+    {
+     "id": "bea2ffa0-c4b9-4a7d-96d0-bd2319e3cc9c",
+     "templateId": "fd8cd554-afce-41bf-be7c-e89d045f01b5",
+     "versionNo": 1,
+     "status": "APPROVED",
+     "channels": [
+      "IN_APP",
+      "EMAIL"
+     ],
+     "subject": "Starfetch update {{reference}}",
+     "bodyText": "Hello. {{headline}}\n\nReference {{reference}}.",
+     "inAppTitle": "Starfetch update",
+     "inAppBody": "{{headline}} ({{reference}})",
+     "ctaUrl": "https://app.starfetch.example/dashboard",
+     "variables": [
+      "headline",
+      "reference"
+     ],
+     "contentHash": "14e03bf4ee22930808b8f8b6d15e8f54a850d7834b32eb7cedd1790c0e6386c7",
+     "createdByStaffId": "1e1c2ee8-bf53-4083-b76a-605ebeaace74",
+     "approvalRequestId": "283846b8-f4b1-4c42-af99-96ca86062ec6",
+     "approvedByStaffId": "64cdb1a8-a47d-487d-b567-755bf2bea2a2",
+     "approvedAt": "2026-11-27T10:19:01.000Z",
+     "createdAt": "2026-12-17T18:25:21.870Z",
+     "pendingApprovalRequestId": null
+    }
+   ],
+   "variableCatalogue": {
+    "accountReference": "Investment account reference (SFA-…)",
+    "reference": "Business reference (investment / transaction / statement)",
+    "amount": "Formatted amount with currency (e.g. NGN 1,000.00)",
+    "actionLabel": "Approval action label",
+    "decision": "approved | rejected",
+    "statementReference": "Bank statement reference",
+    "exceptionCount": "Number of statement lines needing review",
+    "productName": "Published product name (campaigns)",
+    "date": "A calendar date (YYYY-MM-DD, WAT)",
+    "headline": "Short free text supplied by the maker (manual notices / campaigns)"
+   },
+   "availableActions": {
+    "draftVersion": {
+     "state": "AVAILABLE",
+     "blockers": []
+    },
+    "requestApproval": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.templates.manage",
+     "checkerPermission": "notifications.approve",
+     "targetId": null,
+     "stepUp": null,
+     "blockers": []
+    }
+   }
+  },
+  "meta": {
+   "requestId": "cb41c131-ab5b-4abc-ae41-b6e7b0ab3026"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

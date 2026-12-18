@@ -1,0 +1,118 @@
+{
+ "operation": "GET /admin/obligations",
+ "operationId": "listObligations",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/obligations?kind=MATURITY&accountId=4b180ebb-0ba5-4e57-b208-8593aacdcc4f",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "c064cfca-6cd9-40bd-9dfe-16afe0e0ea12",
+    "displayName": "Synthetic fin26",
+    "role": "STAFF",
+    "roles": [
+     "FINANCE"
+    ],
+    "permissions": [
+     "approvals.read",
+     "finance.adjustment.request",
+     "finance.approve",
+     "finance.read",
+     "finance.reconcile",
+     "finance.reconcile.approve",
+     "finance.statement-import",
+     "investments.approve",
+     "investments.book",
+     "investments.funding.verify",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.approve",
+     "investments.redemption.request",
+     "investments.rollover.approve",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "maturities.settlement.request",
+     "maturities.settlement.verify",
+     "money-flows.verify",
+     "products.approve",
+     "products.deactivate.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "transactions.approve",
+     "transactions.prepare",
+     "transactions.read",
+     "transactions.reverse.approve",
+     "transactions.reverse.request",
+     "transactions.settle.request",
+     "transactions.settle.verify"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:48:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:48:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:33:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "a83f19a7-4a77-48ae-b422-74b917620ca0"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "asOfDate": "2026-11-27",
+   "generatedAt": "2026-11-27T10:45:01.000Z",
+   "gracePolicy": null,
+   "countsByDueState": {
+    "UPCOMING": 1,
+    "DUE": 0,
+    "OVERDUE": 0,
+    "SETTLED": 0,
+    "REDEEMED": 0,
+    "ROLLED_OVER": 0,
+    "NOT_PAYABLE": 0
+   },
+   "items": [
+    {
+     "kind": "MATURITY",
+     "obligationId": "078d9cb5-3585-436d-89f3-46f7b3a99d73",
+     "investmentId": "4d142bc9-ea96-432b-b51a-0d6f11101629",
+     "investmentReference": "SFV-AYTPTJJS8X",
+     "accountId": "4b180ebb-0ba5-4e57-b208-8593aacdcc4f",
+     "accountReference": "SFI-XCNARVMMKX",
+     "currency": "NGN",
+     "dueDate": "2026-11-28",
+     "storedStatus": "SCHEDULED",
+     "dueState": "UPCOMING",
+     "daysOverdue": null,
+     "amountMinor": "36512000",
+     "amountBasis": "GROSS_EXPECTED_PRINCIPAL_PLUS_RETURN",
+     "amountStatus": "EXPECTED",
+     "settlementJournalId": null,
+     "settledAt": null,
+     "pendingRequests": []
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "f1370c9c-95b2-4536-9a3f-5410aad2065f"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

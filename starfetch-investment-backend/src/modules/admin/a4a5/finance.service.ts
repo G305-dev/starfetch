@@ -9,6 +9,7 @@ import { ADMIN_CLOCK, AdminClock } from '../core/admin-clock';
 import { ADMIN_ERROR, adminError, forbidden, notFound, resourceVersionStale, validationFailed } from '../core/admin-errors';
 import { lockStaffSet } from '../core/staff-locks';
 import { StaffStepUpService } from '../auth/services/staff-step-up.service';
+import { NotificationOutboxService } from '../a7/notification-outbox.service';
 import { ApprovalService, GovernanceCall, requireReason } from '../governance/approval.service';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { maskReference, ReferenceDigestKey, referenceDigest } from './a4a5-config';
@@ -143,6 +144,8 @@ export class FinanceService {
     private readonly config: AdminConfigService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
     private readonly stepUp: StaffStepUpService,
+    // Phase A7: staff notice of statement lines needing review (no-op unless NOTIFICATION_EVENTS_ENABLED=approved-v1).
+    private readonly outbox: NotificationOutboxService,
   ) {}
 
   private get keyring(): readonly ReferenceDigestKey[] {
@@ -792,6 +795,11 @@ export class FinanceService {
               bodyDigest: call.contentSha256,
             },
           });
+          await this.outbox.statementImported(
+            tx,
+            { id, statementReference: sv.statementReference, exceptionCount: tally('EXCEPTION') + tally('UNMATCHED') + tally('DUPLICATE'), importedByStaffId: call.session.staffId },
+            this.clock.now(),
+          );
         },
         { timeout: 30_000 },
       );

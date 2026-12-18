@@ -1,0 +1,69 @@
+{
+ "operation": "GET /admin/notifications/channels",
+ "operationId": "getNotificationChannels",
+ "status": 403,
+ "variant": "FORBIDDEN",
+ "description": "403 FORBIDDEN",
+ "request": {
+  "path": "/api/v1/admin/notifications/channels",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "f2562cbd-1727-4637-94a5-fc4108655a60",
+    "displayName": "Synthetic im11",
+    "role": "STAFF",
+    "roles": [
+     "INVESTMENT_MANAGER"
+    ],
+    "permissions": [
+     "admin.dashboard.read",
+     "approvals.read",
+     "documents.download.request",
+     "documents.read",
+     "documents.view",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.request",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "portfolios.read",
+     "portfolios.valuation-adjust.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "reports.export.request",
+     "reports.read",
+     "settings.read",
+     "transactions.read"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:28:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:28:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:13:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "2fbf56bd-b445-4f3c-bfaa-c1a9d87296a6"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "You do not have permission for this action.",
+   "requestId": "29ba78f8-de65-49e0-871c-d6c09c96ab01"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

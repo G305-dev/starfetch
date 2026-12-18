@@ -1,0 +1,45 @@
+{
+ "operation": "PATCH /admin/campaigns/{campaignId}",
+ "operationId": "updateCampaign",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/admin/campaigns/4eca753f-f7b5-4d48-9693-b12e5a2a19e6",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"1\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Synthetic awareness (revised)",
+   "templateVersionId": "28c9181a-e904-4b06-bb40-7fec81b36228",
+   "purpose": "Educational campaign for synthetic investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "275903d7-7985-4521-a871-3c79111fc0d5",
+     "41350d7c-2f6f-4d29-87a8-df1ac60817eb"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "The request was not found.",
+   "requestId": "e1026857-f8d8-4d47-9ca4-bbdfc6e97f40"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

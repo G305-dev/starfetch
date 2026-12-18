@@ -1,0 +1,192 @@
+{
+ "operation": "GET /admin/campaigns/{campaignId}",
+ "operationId": "getCampaign",
+ "status": 200,
+ "variant": "APPROVED",
+ "description": "200 success — APPROVED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/ccbdf489-7c28-4b6b-b747-c85c24163f31",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "8b55527b-1598-43bb-a87e-37f74685a7e1",
+    "displayName": "Synthetic mkt74",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:04:01.000Z",
+    "idleExpiresAt": "2026-11-27T11:04:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:49:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "c888c7e6-b0da-4714-a2f6-be3918ca6c97"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "id": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+   "kind": "CAMPAIGN",
+   "reference": "SFC-X033SZ8PD7",
+   "name": "Synthetic awareness",
+   "objective": "EDUCATION",
+   "status": "APPROVED",
+   "version": 3,
+   "etag": "\"3\"",
+   "createdByStaffId": "cc09c7bc-a94f-466a-9bf6-c82d452622de",
+   "approvalRequestId": "af74bf47-5d6d-45cc-90d3-4c1f643a99ea",
+   "approvedAt": "2026-11-27T10:53:31.000Z",
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": null,
+   "cancelledByStaffId": null,
+   "cancelReason": null,
+   "dispatch": {
+    "startedAt": null,
+    "completedAt": null,
+    "recipientCount": null,
+    "recipientLimit": null,
+    "hold": null
+   },
+   "createdAt": "2026-12-17T18:25:33.752Z",
+   "updatedAt": "2026-12-17T18:25:33.752Z",
+   "currentVersion": {
+    "id": "296d0c4f-aa51-4013-a68f-f77967f4dfe4",
+    "versionNo": 1,
+    "templateVersionId": "4f19757d-b834-48dc-8783-6fb726939d61",
+    "contentHash": "f1fe178838e372828638c7359f5c317bdd0b5c28419c93d7dba34b52a831eda9",
+    "purpose": "Educational campaign for synthetic investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "1387dd21-2bed-4f39-8bef-8ed3b1e1da0b"
+     ]
+    },
+    "audienceDescription": "1 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "1de93b786704af57a87b5084dabcd5a0bf02f60dcecea185667e58b87518e18c",
+    "createdByStaffId": "cc09c7bc-a94f-466a-9bf6-c82d452622de",
+    "createdAt": "2026-12-17T18:25:33.755Z"
+   },
+   "approvedVersion": {
+    "id": "296d0c4f-aa51-4013-a68f-f77967f4dfe4",
+    "versionNo": 1,
+    "templateVersionId": "4f19757d-b834-48dc-8783-6fb726939d61",
+    "contentHash": "f1fe178838e372828638c7359f5c317bdd0b5c28419c93d7dba34b52a831eda9",
+    "purpose": "Educational campaign for synthetic investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "1387dd21-2bed-4f39-8bef-8ed3b1e1da0b"
+     ]
+    },
+    "audienceDescription": "1 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "1de93b786704af57a87b5084dabcd5a0bf02f60dcecea185667e58b87518e18c",
+    "createdByStaffId": "cc09c7bc-a94f-466a-9bf6-c82d452622de",
+    "createdAt": "2026-12-17T18:25:33.755Z"
+   },
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 0,
+    "DELIVERED": 0,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "blockers": []
+    },
+    "submit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "checkerPermission": "campaigns.approve",
+     "stepUp": null,
+     "blockers": []
+    },
+    "cancel": {
+     "state": "AVAILABLE",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": {
+      "operation": "campaigns.request.cancel",
+      "targetType": "notification_request",
+      "targetId": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+      "targetVersion": 3
+     },
+     "blockers": []
+    },
+    "publish": {
+     "state": "BLOCKED",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": {
+      "operation": "campaigns.publish",
+      "targetType": "notification_request",
+      "targetId": "ccbdf489-7c28-4b6b-b747-c85c24163f31",
+      "targetVersion": 3
+     },
+     "blockers": [
+      "MARKETING_DELIVERY_BLOCKED"
+     ]
+    }
+   }
+  },
+  "meta": {
+   "requestId": "1d30725e-069d-47e5-9665-e8a2d8cfa129"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

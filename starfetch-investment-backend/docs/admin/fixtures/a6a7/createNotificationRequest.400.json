@@ -1,0 +1,43 @@
+{
+ "operation": "POST /admin/notifications/requests",
+ "operationId": "createNotificationRequest",
+ "status": 400,
+ "variant": "VALIDATION_FAILED",
+ "description": "400 VALIDATION_FAILED",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Service notice",
+   "templateVersionId": "c880c34a-f50d-4c97-a6fa-c4ae6e2ba410",
+   "purpose": "Planned maintenance notice to affected investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "897eb2f1-fa7e-4fdb-ae43-e7c3181777bc"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": "2026-12-17T00:30:00+01:00"
+  }
+ },
+ "response": {
+  "error": {
+   "code": "VALIDATION_FAILED",
+   "message": "scheduledFor must be a UTC ISO-8601 timestamp ending in Z (display in WAT = UTC+01:00).",
+   "requestId": "0ee55cd8-ce2a-435c-85b6-7ba1c9595803"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

@@ -1,0 +1,46 @@
+{
+ "operation": "PATCH /admin/notifications/requests/{requestId}",
+ "operationId": "updateNotificationRequest",
+ "status": 409,
+ "variant": "APPROVAL_ALREADY_PENDING",
+ "description": "409 APPROVAL_ALREADY_PENDING",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/6f3dc08c-6175-4bb8-8181-fac84b2f27aa",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"2\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "templateVersionId": "c880c34a-f50d-4c97-a6fa-c4ae6e2ba410",
+   "purpose": "Planned maintenance notice to affected investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "897eb2f1-fa7e-4fdb-ae43-e7c3181777bc"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": "2026-12-16T23:30:00.000Z"
+  }
+ },
+ "response": {
+  "error": {
+   "code": "APPROVAL_ALREADY_PENDING",
+   "message": "An approval request for this draft is pending; it must be decided or cancelled first.",
+   "context": {
+    "approvalRequestId": "e9f3b57e-36a6-4e19-8a51-ae27a8973f4c"
+   },
+   "requestId": "fa61502a-bd33-48e6-9edd-f703eb81e8db"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

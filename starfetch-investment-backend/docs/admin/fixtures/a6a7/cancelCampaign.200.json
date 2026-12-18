@@ -1,0 +1,124 @@
+{
+ "operation": "POST /admin/campaigns/{campaignId}/cancel",
+ "operationId": "cancelCampaign",
+ "status": 200,
+ "variant": "CANCELLED",
+ "description": "200 success — CANCELLED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>",
+   "X-SF-Step-Up": "<step-up-token>"
+  },
+  "body": {
+   "reason": "Campaign withdrawn by marketing."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75",
+   "kind": "CAMPAIGN",
+   "reference": "SFC-8135S86SS2",
+   "name": "Synthetic awareness (revised)",
+   "objective": "EDUCATION",
+   "status": "CANCELLED",
+   "version": 4,
+   "etag": "\"4\"",
+   "createdByStaffId": "e9578de0-280c-4575-8801-fc8d77c1bc25",
+   "approvalRequestId": null,
+   "approvedAt": null,
+   "publishedAt": null,
+   "publishedByStaffId": null,
+   "scheduledFor": null,
+   "cancelledAt": "2026-11-27T11:16:01.000Z",
+   "cancelledByStaffId": "9d241f69-867a-418c-af3f-bf58ed51b516",
+   "cancelReason": "Campaign withdrawn by marketing.",
+   "dispatch": {
+    "startedAt": null,
+    "completedAt": null,
+    "recipientCount": null,
+    "recipientLimit": null,
+    "hold": null
+   },
+   "createdAt": "2026-12-17T18:25:40.944Z",
+   "updatedAt": "2026-12-17T18:25:40.944Z",
+   "currentVersion": {
+    "id": "c0631f0a-979c-4780-bf0b-ba7cb714bd67",
+    "versionNo": 2,
+    "templateVersionId": "28c9181a-e904-4b06-bb40-7fec81b36228",
+    "contentHash": "73aa671e98b5e977e2fed596b0975be23362a49b1ae9bdb2594afe187341c04f",
+    "purpose": "Educational campaign for synthetic investors.",
+    "productId": null,
+    "variables": {
+     "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+     "reference": "SYN-REF-1"
+    },
+    "audience": {
+     "kind": "INVESTORS",
+     "userIds": [
+      "275903d7-7985-4521-a871-3c79111fc0d5",
+      "41350d7c-2f6f-4d29-87a8-df1ac60817eb"
+     ]
+    },
+    "audienceDescription": "2 listed investor(s) (role INVESTOR, not deactivated).",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "scheduledFor": null,
+    "bindingHash": "6687e97576035782713647f4fba86f81a556d2481d4e19ae90245b8c6873d2e0",
+    "createdByStaffId": "e9578de0-280c-4575-8801-fc8d77c1bc25",
+    "createdAt": "2026-12-17T18:25:41.278Z"
+   },
+   "approvedVersion": null,
+   "deliveryCounts": {
+    "QUEUED": 0,
+    "SENDING": 0,
+    "ACCEPTED": 0,
+    "DELIVERED": 0,
+    "READ": 0,
+    "RETRYING": 0,
+    "FAILED": 0,
+    "SUPPRESSED": 0,
+    "CANCELLED": 0,
+    "UNCERTAIN": 0
+   },
+   "pendingApprovalRequestId": null,
+   "availableActions": {
+    "edit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "blockers": []
+    },
+    "submit": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.draft",
+     "checkerPermission": "campaigns.approve",
+     "stepUp": null,
+     "blockers": []
+    },
+    "cancel": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": null,
+     "blockers": []
+    },
+    "publish": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "campaigns.publish",
+     "stepUp": null,
+     "blockers": [
+      "MARKETING_DELIVERY_BLOCKED"
+     ]
+    }
+   }
+  },
+  "meta": {
+   "requestId": "1f23cffa-5e4d-4074-97cc-1767c388783d"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

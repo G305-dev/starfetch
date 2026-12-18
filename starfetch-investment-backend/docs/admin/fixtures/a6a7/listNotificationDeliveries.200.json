@@ -1,0 +1,126 @@
+{
+ "operation": "GET /admin/notifications/deliveries",
+ "operationId": "listNotificationDeliveries",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/deliveries",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "04cfbff0-3063-43aa-a90e-2fd7cfe3f226",
+    "displayName": "Synthetic mkt101",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:25:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:25:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:10:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "97424712-3ace-4fbe-be8a-27da48a8c2ca"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "c01365a7-6d58-492d-8d78-343a452f5e4e",
+     "messageId": "f7947042-d0e5-4c5e-ac37-3ef45a470802",
+     "channel": "EMAIL",
+     "generation": 1,
+     "status": "ACCEPTED",
+     "statusLabel": "Accepted by mail server (not a delivery confirmation)",
+     "attemptCount": 1,
+     "nextAttemptAt": null,
+     "lastErrorCode": null,
+     "suppressionReason": null,
+     "retryOfDeliveryId": null,
+     "retryApprovalId": null,
+     "queuedAt": "2026-12-17T18:25:40.885Z",
+     "acceptedAt": "2026-12-17T18:25:40.914Z",
+     "deliveredAt": null,
+     "readAt": null,
+     "failedAt": null,
+     "cancelledAt": null,
+     "updatedAt": "2026-12-17T18:25:40.914Z",
+     "source": {
+      "type": "REQUEST",
+      "id": "4eca753f-f7b5-4d48-9693-b12e5a2a19e6"
+     },
+     "recipient": {
+      "kind": "INVESTOR",
+      "id": "275903d7-7985-4521-a871-3c79111fc0d5"
+     },
+     "category": "TRANSACTIONAL"
+    },
+    {
+     "id": "3bfa5569-fbfd-4bfb-8957-bee63e635712",
+     "messageId": "f7947042-d0e5-4c5e-ac37-3ef45a470802",
+     "channel": "IN_APP",
+     "generation": 1,
+     "status": "DELIVERED",
+     "statusLabel": "Delivered to inbox",
+     "attemptCount": 0,
+     "nextAttemptAt": null,
+     "lastErrorCode": null,
+     "suppressionReason": null,
+     "retryOfDeliveryId": null,
+     "retryApprovalId": null,
+     "queuedAt": "2026-12-17T18:25:40.885Z",
+     "acceptedAt": null,
+     "deliveredAt": "2026-12-17T18:25:40.885Z",
+     "readAt": null,
+     "failedAt": null,
+     "cancelledAt": null,
+     "updatedAt": "2026-12-17T18:25:40.885Z",
+     "source": {
+      "type": "REQUEST",
+      "id": "4eca753f-f7b5-4d48-9693-b12e5a2a19e6"
+     },
+     "recipient": {
+      "kind": "INVESTOR",
+      "id": "275903d7-7985-4521-a871-3c79111fc0d5"
+     },
+     "category": "TRANSACTIONAL"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 2
+  },
+  "meta": {
+   "requestId": "f44a2aff-9eda-4106-8094-06ba031b657f"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

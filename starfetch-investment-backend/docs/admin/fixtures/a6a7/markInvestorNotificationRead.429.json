@@ -1,0 +1,27 @@
+{
+ "operation": "POST /me/notifications/{messageId}/read",
+ "operationId": "markInvestorNotificationRead",
+ "status": 429,
+ "variant": "RATE_LIMITED",
+ "description": "429 RATE_LIMITED",
+ "request": {
+  "path": "/api/v1/me/notifications/bab74048-950e-4388-bc85-1b07cf2d1188/read",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "error": {
+   "code": "RATE_LIMITED",
+   "message": "Too many requests — please try again later.",
+   "context": {
+    "retryAfterSeconds": 60
+   },
+   "requestId": "65398a12-41a8-4bee-9460-6d244c81bdfa"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

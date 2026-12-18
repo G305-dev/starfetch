@@ -1,0 +1,31 @@
+{
+ "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+ "operationId": "cancelNotificationRequest",
+ "status": 409,
+ "variant": "RESOURCE_VERSION_STALE",
+ "description": "409 RESOURCE_VERSION_STALE",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/9dfb641f-1666-4b9e-9a3b-62ad6230d119/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"4\"",
+   "X-CSRF-Token": "<csrf-token>",
+   "X-SF-Step-Up": "<step-up-token>"
+  },
+  "body": {
+   "reason": "Maintenance was postponed."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "RESOURCE_VERSION_STALE",
+   "message": "This item changed. Reload and try again.",
+   "context": {
+    "currentVersion": 3
+   },
+   "requestId": "6a55646a-2064-426f-91b0-83ce3c5c46a5"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

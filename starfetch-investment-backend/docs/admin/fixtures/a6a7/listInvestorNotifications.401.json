@@ -1,0 +1,21 @@
+{
+ "operation": "GET /me/notifications",
+ "operationId": "listInvestorNotifications",
+ "status": 401,
+ "variant": "UNAUTHENTICATED",
+ "description": "401 UNAUTHENTICATED",
+ "request": {
+  "path": "/api/v1/me/notifications",
+  "headers": {},
+  "body": null
+ },
+ "response": {
+  "error": {
+   "code": "UNAUTHENTICATED",
+   "message": "Authentication required.",
+   "requestId": "c3152255-4eef-48d1-9ec6-af04c47d83f0"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}
