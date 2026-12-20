@@ -1,6 +1,12 @@
 # Admin A2 → Frontend Handoff (Emmanuel): Staff Governance, Approval Center, Recovery
 
-**Contract revision:** 1.1.1-a2-ir (4 December 2026; documentation reconciliation against the independent recovery correction source).
+**Contract revision:** 1.2.0-a2-ops (18 December 2026; A4/A5 operational closeout — role-editor effective-version binding, see §6.4). Previous revision: 1.1.1-a2-ir (4 December 2026; documentation reconciliation against the independent recovery correction source).
+
+> **1.2.0-a2-ops (role editor concurrency, additive + one deliberate tightening).** `GET roles/{roleKey}` adds
+> `effectiveVersion`, `effectivePermissions` and `readAt`. `POST roles/{roleKey}/definition-changes` accepts
+> `expectedEffectiveVersion`; it is **required** when the new list removes a currently effective permission or defines a
+> role for the first time (otherwise `428`), and a stale value is `409 ROLE_EFFECTIVE_VERSION_STALE`. Pure additions
+> without the field keep working. Details and the exact editor behaviour: §6.4.
 
 **Backend status:** implemented and sandbox-tested; local Windows compatibility and restricted-role security verification remain pending. A1 production release gates are **off**; A2 is not deployed. Production activation is not approved.
 > **A2-IR correction (independent recovery authorization).** One eligible Super Admin can now authorize the recovery of
@@ -87,8 +93,8 @@ body must not change between steps).
 | POST `staff/{id}/recovery-review` | `staff.mfa.reset.request` | `{recoveryAuthorizationId, identityVerification:{method, reference}, reason, emergency?}` | `202` (see §6) |
 | POST `staff/{id}/recovery-authorization` | `staff.mfa.reset.approve` **and** `staff.mfa.reset.request`, role SUPER_ADMIN, ACTIVE, unrestricted, authenticator enrolled | `{recoveryAuthorizationId, identityVerification:{method, reference}, identityVerified: true, reason}` + `If-Match` staff etag | **`200`** approval view, executed, `decisionMode: "INDEPENDENT_AUTHORIZATION"`, `authorization: "INDEPENDENT"` (see §6.2) |
 | POST `staff/{id}/roles/grant` · `/roles/revoke` | `staff.role.assign.request` | `{roleKey, reason}` | `202` |
-| GET `roles` · `roles/{roleKey}` | `staff.read` | — | definitions + versions + status |
-| POST `roles/{roleKey}/definition-changes` | `staff.role.assign.request` | `{permissions[], reason}` | `202` |
+| GET `roles` · `roles/{roleKey}` | `staff.read` | — | definitions + versions + status; `roles/{roleKey}` also `latestVersion`, `etag` (latest), `effectiveVersion`, `effectivePermissions[]`, `readAt` (1.2.0, §6.4) |
+| POST `roles/{roleKey}/definition-changes` | `staff.role.assign.request` | `{permissions[], reason, expectedEffectiveVersion?}` (§6.4) | `202` |
 | GET `permissions` | `staff.read` | — | catalogue (grantable flag) |
 | GET `approvals` `?status&action&targetStaffId&mine=made|decided&decisionMode=MAKER_CHECKER|INDEPENDENT_AUTHORIZATION&page&pageSize` | `approvals.read` | — | paged approval views (independent authorizations have no checker: they appear under `mine=made` for the authorizer) |
 | GET `approvals/{id}` | `approvals.read` | — | approval view |
@@ -198,7 +204,7 @@ The current A2 backend returns **409** for `RESOURCE_VERSION_STALE`. There is no
 |---|---|---|
 | POST `governance/step-up` | `targetVersion` in the request body | 409 `RESOURCE_VERSION_STALE`, `context.currentVersion` if stale. Refresh before starting a new challenge. |
 | Maker staff requests (except invitation creation) | Staff detail `etag` | 428 `PRECONDITION_REQUIRED` if If-Match is missing/unparsable; 409 `RESOURCE_VERSION_STALE` with `context.currentVersion` if stale. Refresh and reconfirm. |
-| POST `roles/{roleKey}/definition-changes` | Latest role definition `etag` | Same 428 / 409 rules. |
+| POST `roles/{roleKey}/definition-changes` | Latest role definition `etag` **and** (1.2.0) `expectedEffectiveVersion` = the read's `effectiveVersion` | Same 428 / 409 rules for If-Match; plus 428 (`context.field = expectedEffectiveVersion`) when the binding is required and missing, 409 `ROLE_EFFECTIVE_VERSION_STALE` when it is outdated, 422 `INVALID_STATE` (`EMPTY_INITIAL_DEFINITION`). See §6.4. |
 | POST `staff/{staffId}/recovery-authorization` | Target staff detail `etag` | Same 428 / 409 rules; fresh step-up after refreshing. An exact idempotent replay may return the earlier 200 before the version check. |
 | POST `approvals/{id}/approve` or `/reject` | Approval request `etag` | 428 if missing/unparsable, 409 `RESOURCE_VERSION_STALE` if the request version differs. An expired still-PENDING request is closed as EXPIRED and returns 409 `APPROVAL_EXPIRED`; an already closed request returns 409 `APPROVAL_NOT_PENDING` (except exact decision replay). |
 | Approve when the original target changed, maker lost authority, or execution preconditions no longer hold | Target version recorded when the request was made | 409 `RESOURCE_VERSION_STALE` with `context.status: STALE` and `staleReason`; the request is committed as STALE. Create a new request, not another decision on the old one. |
@@ -208,6 +214,37 @@ The current A2 backend returns **409** for `RESOURCE_VERSION_STALE`. There is no
 Role conflicts at request creation are **422 `ROLE_CONFLICT`** with `context.conflicts` (invitation and role-grant prechecks). If the precondition becomes invalid while an approval is pending, approval closes as STALE (409), rather than returning the initial precheck error. Never automatically replace a version and retry a mutation; handle the specific error code, context and current state. A new distinct intent needs a new idempotency key; an exact network retry uses the original key/body where supported. An unexpected 412/410 from a proxy or different version is not an A2 contract response: fail safely, refresh and report the contract mismatch.
 
 Security monitoring: `security/events` and `security/summary` are organization-wide views in **Audit Logs & Security Monitoring**, gated by `security.monitor.read`. Personal Security remains the A1 self-service MFA/recovery-code/session view. For security events, use the eight keys in §4; `APPROVALS` is not a valid category. Independent recovery events belong to `RECOVERY`; ordinary approval events belong to `MAKER_CHECKER`. The summary uses the same category keys.
+
+### 6.4 Role editor: effective-version binding (1.2.0-a2-ops)
+
+Why: `etag` is the **latest** definition version of any status, while a role confers the permissions of the **effective**
+(newest approved, `effectiveAt <= now`) definition. An editor that saved a list derived from an older effective set could
+silently drop a grant approved in the meantime. The backend now refuses that.
+
+Editor behaviour (exact):
+1. Load `GET roles/{roleKey}`; keep `etag`, `effectiveVersion`, `effectivePermissions`, `readAt`.
+2. Start the checkbox state from **`effectivePermissions`** (not from the latest/pending definition, and never from the
+   catalogue baseline or a draft default). If the role has a PENDING change, show it read-only from the approval.
+3. On save send `{ permissions: <full sorted list>, reason, expectedEffectiveVersion: effectiveVersion }`
+   (`null` when `effectiveVersion` is `null`) with `If-Match: etag` and a step-up bound to the exact body bytes. Always send
+   the field from 1.2.0 on; it is only *required* for removals and initial definitions, but sending it always is the
+   safe default.
+4. Show a confirmation that lists the removed permissions explicitly before the step-up when the list removes anything.
+5. Responses:
+
+| Response | Meaning | UI |
+|---|---|---|
+| `202` | PENDING request; `data.details` has `added`, `removed`, `baseVersion`, `expectedEffectiveVersion`, `effectiveVersionBinding` (`BOUND` / `NOT_REQUIRED`) | show "awaiting independent approval" with the diff from `details` |
+| `409 RESOURCE_VERSION_STALE` | `etag` outdated | reload, re-apply the edit on top of the new `effectivePermissions`, ask the user to confirm again |
+| `409 ROLE_EFFECTIVE_VERSION_STALE` | effective permissions changed since the read (`context.currentEffectiveVersion`, `expectedEffectiveVersion`, `latestVersion`) | same as above; never auto-retry with the new number |
+| `428 PRECONDITION_REQUIRED` with `context.field = "expectedEffectiveVersion"` | binding missing for a removal (`reasonCode REMOVES_EFFECTIVE_PERMISSIONS`) or initial definition (`INITIAL_DEFINITION`) | client bug: send the field (step 3) |
+| `422 INVALID_STATE`, `context.reasonCode = "EMPTY_INITIAL_DEFINITION"` | an initial definition must list at least one reviewed permission | block save of an empty first definition |
+| `409` on approve with `staleReason = EFFECTIVE_VERSION_CHANGED` | the effective definition changed while the request was pending; the request is closed as STALE | create a new request from a fresh read |
+
+The approval view for `ROLE_DEFINITION_CHANGE` should render `details.added` / `details.removed` (recomputed by the
+backend under lock from the effective definition) and `details.baseVersion`. A Super Admin can never approve a change that
+widens SUPER_ADMIN (`viewer.blockedReason = ROLE_CO_BENEFICIARY`); an independent non-Super-Admin checker holding
+`staff.permissions.approve` is required.
 
 ## 7. Invitation / credential delivery
 
@@ -243,6 +280,9 @@ invitation fragment stripped; no secrets in console/network logs beyond the BFF.
 A2-IR: **Authorize recovery** shown only when `STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION.state = AVAILABLE` (never on your own
 record, never for a non-Super-Admin); the identity checkbox is required; success shows no "awaiting approval" step; approval
 history labels it "Independently authorized by …" (`decisionMode`), never as a second approver; `decisionMode` filter in the Approval Center.
+1.2.0: role editor starts from `effectivePermissions`; saves send `expectedEffectiveVersion = effectiveVersion`; 409
+`ROLE_EFFECTIVE_VERSION_STALE` → reload and re-confirm (no silent retry); removals shown explicitly before step-up; an empty
+initial definition cannot be saved; a stale (`EFFECTIVE_VERSION_CHANGED`) approval shows "create a new request".
 
 ## 11. Integration baseline and release status (4 December 2026)
 

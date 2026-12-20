@@ -1,0 +1,104 @@
+{
+ "operation": "GET /admin/notifications/channels",
+ "operationId": "getNotificationChannels",
+ "status": 200,
+ "variant": "EMAIL-AVAILABLE",
+ "description": "200 success — EMAIL-AVAILABLE",
+ "request": {
+  "path": "/api/v1/admin/notifications/channels",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "8d58d84f-0199-4954-a302-0c0313d86d8a",
+    "displayName": "Synthetic mkt8",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:26:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:26:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:11:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "9d240615-9556-4587-99c9-87e7204a277f"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "asOf": "2026-11-27T10:14:01.000Z",
+   "channels": [
+    {
+     "channel": "IN_APP",
+     "status": "AVAILABLE",
+     "strongestState": "READ",
+     "providerConfirmation": false,
+     "note": "Stored in the recipient inbox when the message is created (DELIVERED); READ when opened."
+    },
+    {
+     "channel": "EMAIL",
+     "status": "AVAILABLE",
+     "strongestState": "ACCEPTED",
+     "providerConfirmation": false,
+     "note": "Sent through the existing SMTP relay by the notification worker. ACCEPTED means the relay accepted the message; delivery to the mailbox is never confirmed."
+    },
+    {
+     "channel": "SMS",
+     "status": "UNSUPPORTED",
+     "strongestState": null,
+     "providerConfirmation": false,
+     "note": "No provider is integrated."
+    },
+    {
+     "channel": "PUSH",
+     "status": "UNSUPPORTED",
+     "strongestState": null,
+     "providerConfirmation": false,
+     "note": "No provider is integrated."
+    }
+   ],
+   "features": {
+    "notifications": true,
+    "campaigns": true,
+    "events": true,
+    "investorInbox": true,
+    "marketingDelivery": "BLOCKED",
+    "marketingBlocker": "D-37_CONSENT_STANDARD_UNRESOLVED"
+   },
+   "dispatcher": {
+    "configuredIn": "NOTIFICATION_WORKER",
+    "lastAttemptAt": null
+   }
+  },
+  "meta": {
+   "requestId": "b2e4a230-d1c1-43e8-b642-9f3021f468fe"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

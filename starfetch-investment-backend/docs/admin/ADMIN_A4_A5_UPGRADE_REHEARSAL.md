@@ -1,5 +1,10 @@
 # Admin A4 + A5 — A3 → A4/A5 upgrade rehearsal (0.5.1: A3 → migration 25 → migration 26 → migration 27 → migration 28)
 
+> **Later rehearsal (19 December 2026): m28 → m29 → m30.** The operational closeout adds migration 30. It was rehearsed from a
+> populated m28 database: `REHEARSAL_OK`, data and ledger totals preserved, VERIFY 105 tables / 41 guards, reconcile 0, flags-off
+> rollback probes before and after candidate data, all negative SQL passing. Results and procedure are in
+> `ADMIN_A4_A5_OPS_RUNBOOKS.md` §1 and §6. The 0.5.1 rehearsal below is kept unchanged as history.
+
 Result: **`REHEARSAL_OK`**, run on Linux on 2026-12-15 (17:11:25Z start) for 0.5.1, after the last code change. Earlier runs: 15:26:34Z for 0.5.0 (25 → 26 → 27), 13:25Z for 0.4.0 (25 → 26), 2026-12-14 (25 only).
 - Environment: Node 24.23.0, PostgreSQL 17, owner `starfetch_test_role` (`super=f createrole=f bypassrls=f`).
 - Database: a synthetic database `starfetch_rehearsal`, dropped at the end.

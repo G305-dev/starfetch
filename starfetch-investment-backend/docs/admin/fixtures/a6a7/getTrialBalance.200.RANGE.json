@@ -1,0 +1,204 @@
+{
+ "operation": "GET /admin/finance/trial-balance",
+ "operationId": "getTrialBalance",
+ "status": 200,
+ "variant": "RANGE",
+ "description": "200 success — RANGE",
+ "request": {
+  "path": "/api/v1/admin/finance/trial-balance?currency=NGN&dateFrom=2026-12-16&dateTo=2026-12-17",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "54b695f6-3b14-4dcd-8fa9-196f1abf6f8b",
+    "displayName": "Synthetic fin6",
+    "role": "STAFF",
+    "roles": [
+     "FINANCE"
+    ],
+    "permissions": [
+     "approvals.read",
+     "finance.adjustment.request",
+     "finance.approve",
+     "finance.read",
+     "finance.reconcile",
+     "finance.reconcile.approve",
+     "finance.statement-import",
+     "investments.approve",
+     "investments.book",
+     "investments.funding.verify",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.approve",
+     "investments.redemption.request",
+     "investments.rollover.approve",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "maturities.settlement.request",
+     "maturities.settlement.verify",
+     "money-flows.verify",
+     "products.approve",
+     "products.deactivate.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "transactions.approve",
+     "transactions.prepare",
+     "transactions.read",
+     "transactions.reverse.approve",
+     "transactions.reverse.request",
+     "transactions.settle.request",
+     "transactions.settle.verify"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:16:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:16:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:01:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "0df2d31e-3dcf-4266-a60c-3d7874942234"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "currency": "NGN",
+   "mode": "RANGE",
+   "asOf": null,
+   "dateFrom": "2026-12-16",
+   "dateTo": "2026-12-17",
+   "postedBefore": "2026-12-18T00:00:00.000Z",
+   "generatedAt": "2026-12-17T18:28:24.982Z",
+   "basis": "POSTED_JOURNALS_ONLY",
+   "openingBalanceBasis": "DERIVED_FROM_POSTED_JOURNALS_BEFORE_DATE_FROM",
+   "externalOpeningBalances": "NOT_RECORDED",
+   "fxApplied": false,
+   "journalCount": 2,
+   "journalCountInPeriod": 2,
+   "lastPostedAt": "2026-12-17T18:28:24.894Z",
+   "includesAllPostedJournals": true,
+   "accounts": [
+    {
+     "ledgerAccountCode": "1010",
+     "name": "Client money bank clearing",
+     "class": "ASSET",
+     "normalBalance": "DEBIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "50000000",
+     "creditMinor": "0",
+     "closingBalanceMinor": "50000000",
+     "closingDebitBalanceMinor": "50000000",
+     "closingCreditBalanceMinor": "0"
+    },
+    {
+     "ledgerAccountCode": "2010",
+     "name": "Investor cash held",
+     "class": "LIABILITY",
+     "normalBalance": "CREDIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "20000000",
+     "creditMinor": "50000000",
+     "closingBalanceMinor": "30000000",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "30000000"
+    },
+    {
+     "ledgerAccountCode": "2020",
+     "name": "Investor investment principal",
+     "class": "LIABILITY",
+     "normalBalance": "CREDIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "0",
+     "creditMinor": "20000000",
+     "closingBalanceMinor": "20000000",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "20000000"
+    },
+    {
+     "ledgerAccountCode": "2310",
+     "name": "Withholding tax payable",
+     "class": "LIABILITY",
+     "normalBalance": "CREDIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "0",
+     "creditMinor": "0",
+     "closingBalanceMinor": "0",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "0"
+    },
+    {
+     "ledgerAccountCode": "2990",
+     "name": "Adjustment suspense",
+     "class": "LIABILITY",
+     "normalBalance": "CREDIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "0",
+     "creditMinor": "0",
+     "closingBalanceMinor": "0",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "0"
+    },
+    {
+     "ledgerAccountCode": "4010",
+     "name": "Early redemption penalty income",
+     "class": "INCOME",
+     "normalBalance": "CREDIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "0",
+     "creditMinor": "0",
+     "closingBalanceMinor": "0",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "0"
+    },
+    {
+     "ledgerAccountCode": "5010",
+     "name": "Investment return expense",
+     "class": "EXPENSE",
+     "normalBalance": "DEBIT",
+     "openingBalanceMinor": "0",
+     "debitMinor": "0",
+     "creditMinor": "0",
+     "closingBalanceMinor": "0",
+     "closingDebitBalanceMinor": "0",
+     "closingCreditBalanceMinor": "0"
+    }
+   ],
+   "totals": {
+    "debitMinor": "70000000",
+    "creditMinor": "70000000",
+    "closingDebitBalanceMinor": "50000000",
+    "closingCreditBalanceMinor": "50000000",
+    "balanced": true
+   },
+   "controlChecks": [
+    {
+     "check": "INVESTOR_CASH_2010_VS_POSITIONS",
+     "ledgerMinor": "30000000",
+     "comparedMinor": "30000000",
+     "status": "MATCH"
+    },
+    {
+     "check": "INVESTOR_PRINCIPAL_2020_VS_POSITIONS",
+     "ledgerMinor": "20000000",
+     "comparedMinor": "20000000",
+     "status": "MATCH"
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "c96abeea-530e-4dc7-85e1-46ec59fd5e91"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

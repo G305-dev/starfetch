@@ -1,0 +1,149 @@
+{
+ "operation": "POST /admin/notifications/templates/{templateId}/versions",
+ "operationId": "createNotificationTemplateVersion",
+ "status": 201,
+ "variant": null,
+ "description": "201 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates/fd8cd554-afce-41bf-be7c-e89d045f01b5/versions",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "content": {
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "subject": "Starfetch update {{reference}}",
+    "bodyText": "Hello. {{headline}}\n\nReference {{reference}}.",
+    "inAppTitle": "Starfetch notice",
+    "inAppBody": "{{headline}} ({{reference}})",
+    "variables": [
+     "headline",
+     "reference"
+    ],
+    "ctaUrl": "https://app.starfetch.example/dashboard"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "id": "fd8cd554-afce-41bf-be7c-e89d045f01b5",
+   "templateKey": "transactional.t21",
+   "name": "Synthetic update",
+   "category": "TRANSACTIONAL",
+   "audience": "INVESTOR",
+   "eventType": null,
+   "system": false,
+   "status": "ACTIVE",
+   "version": 2,
+   "etag": "\"2\"",
+   "activeVersion": {
+    "id": "bea2ffa0-c4b9-4a7d-96d0-bd2319e3cc9c",
+    "versionNo": 1,
+    "contentHash": "14e03bf4ee22930808b8f8b6d15e8f54a850d7834b32eb7cedd1790c0e6386c7",
+    "channels": [
+     "IN_APP",
+     "EMAIL"
+    ],
+    "approvedAt": "2026-11-27T10:19:01.000Z"
+   },
+   "createdAt": "2026-12-17T18:25:21.867Z",
+   "updatedAt": "2026-12-17T18:25:21.867Z",
+   "versions": [
+    {
+     "id": "a9fdd7c1-eab5-4b4e-ba1d-22b7a255c1ac",
+     "templateId": "fd8cd554-afce-41bf-be7c-e89d045f01b5",
+     "versionNo": 2,
+     "status": "DRAFT",
+     "channels": [
+      "IN_APP",
+      "EMAIL"
+     ],
+     "subject": "Starfetch update {{reference}}",
+     "bodyText": "Hello. {{headline}}\n\nReference {{reference}}.",
+     "inAppTitle": "Starfetch notice",
+     "inAppBody": "{{headline}} ({{reference}})",
+     "ctaUrl": "https://app.starfetch.example/dashboard",
+     "variables": [
+      "headline",
+      "reference"
+     ],
+     "contentHash": "085debbc9147bb5ac29f6d2a0d5a291be6b2a4c687e7342708be9392afe10998",
+     "createdByStaffId": "5084e6d4-1f30-443e-a680-2fedf07f95b4",
+     "approvalRequestId": null,
+     "approvedByStaffId": null,
+     "approvedAt": null,
+     "createdAt": "2026-12-17T18:25:22.134Z",
+     "pendingApprovalRequestId": null
+    },
+    {
+     "id": "bea2ffa0-c4b9-4a7d-96d0-bd2319e3cc9c",
+     "templateId": "fd8cd554-afce-41bf-be7c-e89d045f01b5",
+     "versionNo": 1,
+     "status": "APPROVED",
+     "channels": [
+      "IN_APP",
+      "EMAIL"
+     ],
+     "subject": "Starfetch update {{reference}}",
+     "bodyText": "Hello. {{headline}}\n\nReference {{reference}}.",
+     "inAppTitle": "Starfetch update",
+     "inAppBody": "{{headline}} ({{reference}})",
+     "ctaUrl": "https://app.starfetch.example/dashboard",
+     "variables": [
+      "headline",
+      "reference"
+     ],
+     "contentHash": "14e03bf4ee22930808b8f8b6d15e8f54a850d7834b32eb7cedd1790c0e6386c7",
+     "createdByStaffId": "1e1c2ee8-bf53-4083-b76a-605ebeaace74",
+     "approvalRequestId": "283846b8-f4b1-4c42-af99-96ca86062ec6",
+     "approvedByStaffId": "64cdb1a8-a47d-487d-b567-755bf2bea2a2",
+     "approvedAt": "2026-11-27T10:19:01.000Z",
+     "createdAt": "2026-12-17T18:25:21.870Z",
+     "pendingApprovalRequestId": null
+    }
+   ],
+   "variableCatalogue": {
+    "accountReference": "Investment account reference (SFA-…)",
+    "reference": "Business reference (investment / transaction / statement)",
+    "amount": "Formatted amount with currency (e.g. NGN 1,000.00)",
+    "actionLabel": "Approval action label",
+    "decision": "approved | rejected",
+    "statementReference": "Bank statement reference",
+    "exceptionCount": "Number of statement lines needing review",
+    "productName": "Published product name (campaigns)",
+    "date": "A calendar date (YYYY-MM-DD, WAT)",
+    "headline": "Short free text supplied by the maker (manual notices / campaigns)"
+   },
+   "availableActions": {
+    "draftVersion": {
+     "state": "BLOCKED",
+     "blockers": [
+      "TEMPLATE_VERSION_NOT_DRAFT"
+     ]
+    },
+    "requestApproval": {
+     "state": "AVAILABLE",
+     "requiredPermission": "notifications.templates.manage",
+     "checkerPermission": "notifications.approve",
+     "targetId": "a9fdd7c1-eab5-4b4e-ba1d-22b7a255c1ac",
+     "stepUp": {
+      "operation": "governance.request.NOTIFICATION_TEMPLATE_APPROVE",
+      "targetType": "notification_template_version",
+      "targetId": "a9fdd7c1-eab5-4b4e-ba1d-22b7a255c1ac",
+      "targetVersion": 2
+     },
+     "blockers": []
+    }
+   }
+  },
+  "meta": {
+   "requestId": "fdd8c3c5-6b56-4a94-bc69-b66eca61dd19"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

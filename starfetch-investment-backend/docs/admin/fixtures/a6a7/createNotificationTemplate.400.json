@@ -1,0 +1,36 @@
+{
+ "operation": "POST /admin/notifications/templates",
+ "operationId": "createNotificationTemplate",
+ "status": 400,
+ "variant": "VALIDATION_FAILED",
+ "description": "400 VALIDATION_FAILED",
+ "request": {
+  "path": "/api/v1/admin/notifications/templates",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "templateKey": "bad.one",
+   "name": "Bad",
+   "category": "TRANSACTIONAL",
+   "content": {
+    "channels": [
+     "IN_APP"
+    ],
+    "inAppTitle": "Hi",
+    "inAppBody": "{{#if x}}y{{/if}}",
+    "variables": []
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "VALIDATION_FAILED",
+   "message": "inAppTitle must be 3–120 characters.",
+   "requestId": "1fa819c4-6b44-417c-bba2-4bef6624102c"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

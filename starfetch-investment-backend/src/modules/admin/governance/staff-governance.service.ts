@@ -368,6 +368,10 @@ export class StaffGovernanceService {
       latestVersion: defs[0]?.version ?? 0,
       etag: `"${defs[0]?.version ?? 0}"`,
       effectiveVersion: effective?.version ?? null,
+      // A4/A5 operational closeout (additive): the permissions conferred NOW and the instant they were read. A role editor
+      // must start from exactly this list and send expectedEffectiveVersion = effectiveVersion (null for an initial definition).
+      effectivePermissions: effective ? [...effective.permissions].sort() : [],
+      readAt: utc(now),
       superAdminForbiddenPermissions: roleKey === 'SUPER_ADMIN' ? [...SUPER_ADMIN_FORBIDDEN_PERMISSIONS] : [],
       definitions: defs.map((d) => ({
         version: d.version,
@@ -538,11 +542,22 @@ export class StaffGovernanceService {
     const known = new Set(ALL_PERMISSION_KEYS);
     const bad = unique.filter((p) => !known.has(p) || NON_GRANTABLE.has(p));
     if (bad.length) throw validationFailed(`Unknown or non-grantable permissions: ${bad.slice(0, 5).join(', ')}`);
+    // A4/A5 operational closeout: optional effective-version binding (see ApprovalService.bindRoleDefinition). Absent =
+    // not supplied; null = "this is the role's initial definition"; a positive integer = the effective version the edit
+    // was derived from. The server recomputes added / removed / baseVersion under the governance lock.
+    let binding: { expectedEffectiveVersion?: number | null } = {};
+    if (Object.prototype.hasOwnProperty.call(body, 'expectedEffectiveVersion')) {
+      const v = body.expectedEffectiveVersion;
+      if (v !== null && !(typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 999_999_999)) {
+        throw validationFailed('expectedEffectiveVersion must be null (initial definition) or the positive effective version the edit is based on.');
+      }
+      binding = { expectedEffectiveVersion: v as number | null };
+    }
     const current = await this.executor.effectiveDefinition(this.prisma as unknown as Prisma.TransactionClient, roleKey, this.clock.now());
     const before = new Set(current?.permissions ?? []);
     const added = unique.filter((p) => !before.has(p));
     const removed = [...before].filter((p) => !unique.includes(p)).sort();
-    return { action: 'ROLE_DEFINITION_CHANGE', targetStaffId: null, roleKey, payload: { roleKey, permissions: unique, added, removed, baseVersion: current?.version ?? null }, reason };
+    return { action: 'ROLE_DEFINITION_CHANGE', targetStaffId: null, roleKey, payload: { roleKey, permissions: unique, added, removed, baseVersion: current?.version ?? null, ...binding }, reason };
   }
 }
 

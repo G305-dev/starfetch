@@ -1,0 +1,71 @@
+name: A7 notification dispatch (production)
+# Phase A7 bounded notification worker. DISABLED BY DEFAULT:
+#  - the schedule only runs when the repository variable A7_NOTIFICATION_DISPATCH_SCHEDULE_ENABLED is exactly 'true';
+#  - manual runs need the protected environment's reviewers;
+#  - the job itself refuses to do anything unless NOTIFICATION_DISPATCH_ENABLED=approved-v1 is set in the environment.
+# GitHub's scheduler is best-effort (runs can be delayed or skipped); notification timing is never promised as exact.
+# The checkout ref MUST be replaced with the reviewed merge commit before enabling (it intentionally points at the
+# pre-A7 base, which has no notifications-dispatch command, so an accidental run fails closed).
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: admin-a7-notification-dispatch-production
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.A7_NOTIFICATION_DISPATCH_SCHEDULE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: admin-a7-notification-worker-production
+    defaults:
+      run:
+        working-directory: starfetch-investment-backend
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: df5dd82e16f0e7141da0cb8b1783146dd8d68a99
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Build pinned CLI without live credentials
+        env:
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused?schema=public
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run build
+      - name: Run one bounded dispatch
+        env:
+          # Dedicated worker credential (role starfetch_notification_worker); never the runtime/CLI/auditor/provisioner one.
+          NOTIFICATION_WORKER_DATABASE_URL: ${{ secrets.NOTIFICATION_WORKER_DATABASE_URL }}
+          NOTIFICATION_WORKER_ROLE: starfetch_notification_worker
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused?schema=public
+          NOTIFICATION_DISPATCH_ENABLED: ${{ vars.NOTIFICATION_DISPATCH_ENABLED }}
+          NOTIFICATION_EMAIL_ENABLED: ${{ vars.NOTIFICATION_EMAIL_ENABLED }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          : "${NOTIFICATION_WORKER_DATABASE_URL:?Configure the dedicated notification worker secret}"
+          # Never print raw CLI output or DB errors in a public repository: only the exit status and counts.
+          set +e
+          node dist/admin-cli/main.js notifications-dispatch --time-budget-seconds 240 >"$work/out" 2>"$work/err"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then echo "Dispatch refused or failed (exit $rc). Investigate privately."; exit "$rc"; fi
+          node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const k of ["claimed","accepted","retrying","failed","uncertain","suppressed","leaseLost","leasesExpiredToUncertain","messagesCreated","requestsStarted","requestsCompleted","emailWaiting"])console.log(k+"="+Number(s[k]));console.log("held="+s.requestsHeld.length+" stoppedBy="+String(s.stoppedBy).replace(/[^A-Z_]/g,""))' "$work/out"

@@ -1,0 +1,23 @@
+{
+ "operation": "POST /me/notifications/{messageId}/read",
+ "operationId": "markInvestorNotificationRead",
+ "status": 403,
+ "variant": "CSRF_VALIDATION_FAILED",
+ "description": "403 CSRF_VALIDATION_FAILED",
+ "request": {
+  "path": "/api/v1/me/notifications/bab74048-950e-4388-bc85-1b07cf2d1188/read",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "error": {
+   "code": "CSRF_VALIDATION_FAILED",
+   "message": "CSRF validation failed.",
+   "requestId": "d92dd5db-e1c6-40ee-8de5-1ceecbd4d62b"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

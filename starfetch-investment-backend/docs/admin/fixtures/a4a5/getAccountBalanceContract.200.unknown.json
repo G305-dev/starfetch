@@ -1,0 +1,57 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/balance-contract/{accountId}",
+ "operationId": "getAccountBalanceContract",
+ "status": 200,
+ "note": "Projection disagrees with the journals: every amount is UNKNOWN (null) — render \"unknown\", never 0.",
+ "request": null,
+ "response": {
+  "data": {
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "accountStatus": "ACTIVE",
+   "asOf": "2026-12-02T08:15:00.000Z",
+   "contractVersion": "balance-contract/1",
+   "unit": "MINOR",
+   "openingState": "NOT_RELEASED",
+   "balances": [
+    {
+     "currency": "NGN",
+     "minorUnitScale": 2,
+     "projectionStatus": "INCONSISTENT",
+     "completeness": "UNKNOWN",
+     "completenessReasons": [
+      "PROJECTION_INCONSISTENT",
+      "OPENING_STATE_NOT_RELEASED"
+     ],
+     "pendingMovementsExcluded": 0,
+     "available": {
+      "minor": null,
+      "state": "UNKNOWN"
+     },
+     "posted": {
+      "minor": null,
+      "state": "UNKNOWN"
+     },
+     "reserved": {
+      "minor": null,
+      "state": "UNKNOWN"
+     },
+     "postedPrincipal": {
+      "minor": null,
+      "state": "UNKNOWN"
+     },
+     "identity": "available + reserved = posted (cash, ledger account 2010); principal (2020) is disjoint",
+     "mismatches": [
+      "POSITION_CASH_NE_JOURNALS"
+     ]
+    }
+   ],
+   "reservations": [],
+   "viewerCanReadReservations": true
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

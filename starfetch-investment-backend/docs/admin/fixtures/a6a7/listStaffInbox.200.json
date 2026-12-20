@@ -1,0 +1,86 @@
+{
+ "operation": "GET /admin/notifications/inbox",
+ "operationId": "listStaffInbox",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/inbox",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "7bd9eaed-cc9a-49d9-aa0f-181665203b1b",
+    "displayName": "Synthetic mkt82",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:09:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:09:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:54:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "ea2eb0c6-9184-4a02-9129-f6a5e5a22b2a"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "ead760ee-4c95-4849-83e2-fc8690c326be",
+     "category": "INTERNAL",
+     "title": "Approval requested",
+     "body": "A request (Notification send) is waiting for an independent decision in the Approval Center.",
+     "ctaUrl": null,
+     "createdAt": "2026-12-17T18:25:35.281Z",
+     "read": false,
+     "readAt": null
+    },
+    {
+     "id": "76fd1647-1b5b-4bf4-8545-737b0789bb5e",
+     "category": "INTERNAL",
+     "title": "Approval requested",
+     "body": "A request (Notification template approve) is waiting for an independent decision in the Approval Center.",
+     "ctaUrl": null,
+     "createdAt": "2026-12-17T18:25:35.037Z",
+     "read": false,
+     "readAt": null
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 2
+  },
+  "meta": {
+   "requestId": "6757476d-b601-4d4b-ad7f-98062fe63ced"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

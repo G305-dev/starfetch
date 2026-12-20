@@ -1,0 +1,110 @@
+{
+ "operation": "GET /admin/notifications/deliveries/{deliveryId}",
+ "operationId": "getNotificationDelivery",
+ "status": 200,
+ "variant": "EMAIL-UNCERTAIN",
+ "description": "200 success — EMAIL-UNCERTAIN",
+ "request": {
+  "path": "/api/v1/admin/notifications/deliveries/f2008185-c002-494a-b987-ed5e5941bca5",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "b3a11d0c-96b7-46ca-ae6c-100ed7e1c576",
+    "displayName": "Synthetic mkt32",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:40:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:40:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:25:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "ff722822-c8e5-45c8-b1bd-61a8adaaaa8a"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "id": "f2008185-c002-494a-b987-ed5e5941bca5",
+   "messageId": "d9de08f4-3b2c-4cbd-bf45-c87a8edb3735",
+   "channel": "EMAIL",
+   "generation": 1,
+   "status": "UNCERTAIN",
+   "statusLabel": "Outcome unknown (needs review; never retried automatically)",
+   "attemptCount": 1,
+   "nextAttemptAt": null,
+   "lastErrorCode": "SMTP_RESULT_UNKNOWN",
+   "suppressionReason": null,
+   "retryOfDeliveryId": null,
+   "retryApprovalId": null,
+   "queuedAt": "2026-12-17T18:25:25.699Z",
+   "acceptedAt": null,
+   "deliveredAt": null,
+   "readAt": null,
+   "failedAt": null,
+   "cancelledAt": null,
+   "updatedAt": "2026-12-17T18:25:25.746Z",
+   "source": {
+    "type": "REQUEST",
+    "id": "d6377ec0-9e9f-40ac-9161-374b2d5b6dc5"
+   },
+   "recipient": {
+    "kind": "INVESTOR",
+    "id": "8af1f292-bd0f-4cb9-b22c-49f10bb71843"
+   },
+   "category": "TRANSACTIONAL",
+   "attempts": [
+    {
+     "attemptNo": 1,
+     "startedAt": "2026-12-17T18:25:25.717Z",
+     "finishedAt": "2026-12-17T18:25:25.746Z",
+     "outcome": "UNCERTAIN",
+     "errorCode": "SMTP_RESULT_UNKNOWN"
+    }
+   ],
+   "availableActions": {
+    "requestRetry": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "notifications.retry.request",
+     "checkerPermission": "notifications.approve",
+     "approvalRequestId": null,
+     "stepUp": null,
+     "blockers": [
+      "DELIVERY_NOT_RETRYABLE"
+     ]
+    }
+   }
+  },
+  "meta": {
+   "requestId": "391241b3-a6af-42ad-a274-15199681cd6e"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

@@ -1,0 +1,26 @@
+{
+ "operation": "POST /admin/notifications/inbox/{messageId}/read",
+ "operationId": "markStaffInboxRead",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/inbox/ead760ee-4c95-4849-83e2-fc8690c326be/read",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {}
+ },
+ "response": {
+  "data": {
+   "id": "ead760ee-4c95-4849-83e2-fc8690c326be",
+   "read": true,
+   "readAt": "2026-11-27T10:59:01.000Z"
+  },
+  "meta": {
+   "requestId": "4f3983b3-f7dd-43b3-87e9-c233ac84291e"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

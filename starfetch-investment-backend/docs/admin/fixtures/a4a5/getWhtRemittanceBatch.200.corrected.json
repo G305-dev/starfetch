@@ -1,0 +1,156 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/wht/remittance-batches/{batchId}",
+ "operationId": "getWhtRemittanceBatch",
+ "status": 200,
+ "note": "Compensating mirror journal (DR 1010 / CR 2310); the original journal is untouched; the allocation is released for a new batch.",
+ "request": null,
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000001101",
+   "batchReference": "SFW-000000012D",
+   "status": "CORRECTED",
+   "version": 4,
+   "etag": "\"4\"",
+   "currency": "NGN",
+   "authorityCode": "SYNTH-AUTHORITY",
+   "periodStart": "2027-06-01",
+   "periodEnd": "2027-06-30",
+   "amountMinor": "155821",
+   "allocationCount": 1,
+   "scheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da",
+   "whtPolicyCode": "WHT_10PCT_V1",
+   "policyBasis": "SYNTHETIC_TEST_ONLY",
+   "releaseDecisionId": null,
+   "clearingAccountCode": "1010",
+   "preparedByStaffId": "00000000-0000-4000-8000-000000000901",
+   "createdAt": "2027-07-02T09:00:00.000Z",
+   "authorizedAt": "2027-07-02T11:00:00.000Z",
+   "settledAt": "2027-07-05T15:00:00.000Z",
+   "failureCode": null,
+   "referenceMasked": "****7781",
+   "valueDate": "2027-07-05",
+   "journalId": "00000000-0000-4000-8000-000000001111",
+   "cancelReasonCode": null,
+   "cancelledAt": null,
+   "correctionReasonCode": "PAYMENT_RETURNED_BY_BANK",
+   "correctionJournalId": "00000000-0000-4000-8000-000000001112",
+   "correctedAt": "2027-07-09T10:00:00.000Z",
+   "allocations": [
+    {
+     "lineNo": 1,
+     "sourceJournalId": "00000000-0000-4000-8000-000000000603",
+     "sourceLineNo": 4,
+     "sourceType": "MATURITY_SETTLEMENT",
+     "classification": "INTEREST_AT_MATURITY",
+     "investmentId": "00000000-0000-4000-8000-000000000301",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "currency": "NGN",
+     "amountMinor": "155821",
+     "whtPolicyCode": "WHT_10PCT_V1",
+     "whtRateBps": 1000,
+     "taxableBaseMinor": "1558219",
+     "creditPostedOn": "2027-06-02",
+     "active": false,
+     "releasedAt": "2027-07-09T10:00:00.000Z",
+     "releaseReason": "CORRECTED"
+    }
+   ],
+   "journals": [
+    {
+     "id": "00000000-0000-4000-8000-000000001111",
+     "journalReference": "SFL-000000012Q",
+     "postingTemplate": "WHT_REMITTANCE_POSTED",
+     "postedAt": "2027-07-05T15:00:00.000Z"
+    },
+    {
+     "id": "00000000-0000-4000-8000-000000001112",
+     "journalReference": "SFL-000000012R",
+     "postingTemplate": "WHT_REMITTANCE_CORRECTED",
+     "postedAt": "2027-07-09T10:00:00.000Z"
+    }
+   ],
+   "history": [
+    {
+     "occurredAt": "2027-07-02T09:00:00.000Z",
+     "event": "WHT_REMITTANCE_BATCH_PREPARED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    },
+    {
+     "occurredAt": "2027-07-02T11:00:00.000Z",
+     "event": "WHT_REMITTANCE_AUTHORIZED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000971",
+     "fromStatus": "DRAFT",
+     "toStatus": "AUTHORIZED"
+    },
+    {
+     "occurredAt": "2027-07-05T15:00:00.000Z",
+     "event": "WHT_REMITTANCE_POSTED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000972",
+     "fromStatus": "AUTHORIZED",
+     "toStatus": "POSTED"
+    },
+    {
+     "occurredAt": "2027-07-09T10:00:00.000Z",
+     "event": "WHT_REMITTANCE_CORRECTED",
+     "approvalRequestId": "00000000-0000-4000-8000-000000000973",
+     "fromStatus": "POSTED",
+     "toStatus": "CORRECTED"
+    }
+   ],
+   "availableActions": {
+    "WHT_REMITTANCE_AUTHORIZE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    },
+    "WHT_REMITTANCE_SETTLE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    },
+    "WHT_REMITTANCE_CANCEL": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    },
+    "WHT_REMITTANCE_CORRECTION": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "WHT_REMITTANCE_AUTHORIZE": {
+     "operation": "governance.request.WHT_REMITTANCE_AUTHORIZE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 4
+    },
+    "WHT_REMITTANCE_SETTLE": {
+     "operation": "governance.request.WHT_REMITTANCE_SETTLE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 4
+    },
+    "WHT_REMITTANCE_CANCEL": {
+     "operation": "governance.request.WHT_REMITTANCE_CANCEL",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 4
+    },
+    "WHT_REMITTANCE_CORRECTION": {
+     "operation": "governance.request.WHT_REMITTANCE_CORRECTION",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 4
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/wht/schedule",
+ "operationId": "getWhtSchedule",
+ "status": 503,
+ "note": "Also the answer during A4/A5 read-only inspection (ADMIN_A4A5_READ_ONLY_ENABLED): the operational closeout routes are NOT in the 15-route allowlist.",
+ "request": null,
+ "response": {
+  "error": {
+   "code": "FEATURE_UNAVAILABLE",
+   "message": "This feature is not available.",
+   "context": {
+    "feature": "FINANCIAL_LEDGER"
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

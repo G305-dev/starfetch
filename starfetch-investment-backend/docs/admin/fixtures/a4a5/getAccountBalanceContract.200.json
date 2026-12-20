@@ -1,0 +1,72 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/balance-contract/{accountId}",
+ "operationId": "getAccountBalanceContract",
+ "status": 200,
+ "note": "Production-like: figures come from posted journals but are LEDGER_ONLY until the POL-13 opening state is released — show them with the \"ledger only\" label, never as verified.",
+ "request": null,
+ "response": {
+  "data": {
+   "accountId": "00000000-0000-4000-8000-000000000101",
+   "accountReference": "SFI-0000000035",
+   "accountStatus": "ACTIVE",
+   "asOf": "2026-12-01T10:45:00.000Z",
+   "contractVersion": "balance-contract/1",
+   "unit": "MINOR",
+   "openingState": "NOT_RELEASED",
+   "balances": [
+    {
+     "currency": "NGN",
+     "minorUnitScale": 2,
+     "projectionStatus": "CONSISTENT",
+     "completeness": "INCOMPLETE",
+     "completenessReasons": [
+      "OPENING_STATE_NOT_RELEASED"
+     ],
+     "pendingMovementsExcluded": 0,
+     "available": {
+      "minor": "25000000",
+      "state": "LEDGER_ONLY"
+     },
+     "posted": {
+      "minor": "50000000",
+      "state": "LEDGER_ONLY"
+     },
+     "reserved": {
+      "minor": "25000000",
+      "state": "LEDGER_ONLY"
+     },
+     "postedPrincipal": {
+      "minor": "0",
+      "state": "LEDGER_ONLY"
+     },
+     "identity": "available + reserved = posted (cash, ledger account 2010); principal (2020) is disjoint",
+     "mismatches": []
+    }
+   ],
+   "reservations": [
+    {
+     "reservationId": "00000000-0000-4000-8000-000000000311",
+     "sourceType": "INVESTMENT",
+     "sourceId": "00000000-0000-4000-8000-000000000301",
+     "sourceReference": "SFV-000000009D",
+     "sourceStatus": "FUNDED",
+     "currency": "NGN",
+     "amountMinor": "25000000",
+     "reservedAt": "2026-12-01T10:45:00.000Z",
+     "consumedBy": "INVESTMENT_BOOK",
+     "consumeBlockers": [
+      "POLICY_NOT_CONFIGURED"
+     ],
+     "releasedBy": "INVESTMENT_FUNDING_RELEASE",
+     "releaseBlockers": [],
+     "ledgerEffectOnRelease": "none (cash never left 2010; reservation RELEASED, available restored)"
+    }
+   ],
+   "viewerCanReadReservations": true
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "operation": "PATCH /admin/campaigns/{campaignId}",
+ "operationId": "updateCampaign",
+ "status": 409,
+ "variant": "RESOURCE_VERSION_STALE",
+ "description": "409 RESOURCE_VERSION_STALE",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"7\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Synthetic awareness (revised)",
+   "templateVersionId": "28c9181a-e904-4b06-bb40-7fec81b36228",
+   "purpose": "Educational campaign for synthetic investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "275903d7-7985-4521-a871-3c79111fc0d5",
+     "41350d7c-2f6f-4d29-87a8-df1ac60817eb"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "error": {
+   "code": "RESOURCE_VERSION_STALE",
+   "message": "This item changed. Reload and try again.",
+   "context": {
+    "currentVersion": 2
+   },
+   "requestId": "f0e61252-0a8e-481c-b48d-4f5efbaef4a0"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

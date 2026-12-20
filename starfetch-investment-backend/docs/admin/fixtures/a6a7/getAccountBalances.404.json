@@ -1,0 +1,82 @@
+{
+ "operation": "GET /admin/finance/account-balances/{accountId}",
+ "operationId": "getAccountBalances",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/admin/finance/account-balances/107dd7bf-200c-4d71-83fe-c2501fb02d48",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "bf9c6653-d402-4ad3-8ad9-692d121e5db2",
+    "displayName": "Synthetic fin15",
+    "role": "STAFF",
+    "roles": [
+     "FINANCE"
+    ],
+    "permissions": [
+     "approvals.read",
+     "finance.adjustment.request",
+     "finance.approve",
+     "finance.read",
+     "finance.reconcile",
+     "finance.reconcile.approve",
+     "finance.statement-import",
+     "investments.approve",
+     "investments.book",
+     "investments.funding.verify",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.approve",
+     "investments.redemption.request",
+     "investments.rollover.approve",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "maturities.settlement.request",
+     "maturities.settlement.verify",
+     "money-flows.verify",
+     "products.approve",
+     "products.deactivate.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "transactions.approve",
+     "transactions.prepare",
+     "transactions.read",
+     "transactions.reverse.approve",
+     "transactions.reverse.request",
+     "transactions.settle.request",
+     "transactions.settle.verify"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:29:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:29:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:14:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "80ef9167-1e70-4a22-886c-da617dce8ed9"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "The account was not found.",
+   "requestId": "4fcf4454-3615-479a-a993-2d3d54746509"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

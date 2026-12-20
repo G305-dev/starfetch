@@ -25,6 +25,7 @@ import {
   INDEPENDENT_RECOVERY,
 } from './governance.constants';
 import { independentAuthorizerGap } from './independent-recovery';
+import { NotificationOutboxService } from '../a7/notification-outbox.service';
 
 type Tx = Prisma.TransactionClient;
 type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
@@ -159,6 +160,8 @@ export class ApprovalService {
     private readonly config: AdminConfigService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
     private readonly evidence: AuthzEvidenceService,
+    // Phase A7: transactional notification outbox (no-op unless NOTIFICATION_EVENTS_ENABLED=approved-v1).
+    private readonly outbox: NotificationOutboxService,
   ) {
     // A2-FAS: governance effects are signed by the executor; the seal call is lazy (the runtime may be disabled).
     this.executor = new GovernanceExecutor(audit, { seal: (...a) => this.evidence.seal(...a) });
@@ -244,6 +247,7 @@ export class ApprovalService {
       throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the current version is required.');
     }
     let result: RequestRow;
+    let denial: { code: string; reasonCode: string; details?: Record<string, unknown> } | null = null;
     try {
       result = await this.prisma.$transaction(async (tx) => {
         await advisoryXactLock(tx, GOVERNANCE_ADVISORY_LOCK);
@@ -278,6 +282,13 @@ export class ApprovalService {
           stepUpTargetType = 'staff_account';
         }
         if (draft.action !== 'STAFF_INVITE' && ifMatch !== targetVersion) throw resourceVersionStale(targetVersion);
+        if (draft.action === 'ROLE_DEFINITION_CHANGE') {
+          const refused = await this.bindRoleDefinition(tx, draft, targetVersion, now);
+          if (refused) {
+            denial = refused.denial;
+            throw refused.error;
+          }
+        }
 
         try {
           await this.executor.precheck(tx, draft.action, target, draft.payload, now);
@@ -359,9 +370,25 @@ export class ApprovalService {
           requestId: call.meta.requestId,
           details: { approvalRequestId: row.id, action: draft.action, targetVersion, emergency },
         });
+        if (!emergency) await this.outbox.approvalRequested(tx, row, now);
         return row;
       });
     } catch (e) {
+      if (denial) {
+        const d = denial as { code: string; reasonCode: string; details?: Record<string, unknown> };
+        await this.audit.recordDenial({
+          actorKind: 'STAFF',
+          actorStaffId: call.session.staffId,
+          sessionId: call.session.sessionId,
+          action: 'STAFF_APPROVAL_REQUEST_DENIED',
+          targetType: 'staff_role',
+          targetId: draft.roleKey ?? null,
+          outcome: 'DENIED',
+          reasonCode: d.reasonCode,
+          requestId: call.meta.requestId,
+          details: { action: draft.action, ...(d.details ?? {}) },
+        });
+      }
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         // Lost a race: same Idempotency-Key (replay) or another pending request for the same target.
         const again = await this.findReplay(call.session.staffId, key, draft.action, call.contentSha256);
@@ -371,6 +398,75 @@ export class ApprovalService {
       asConflict(e);
     }
     return this.view(result!, call.session.staffId);
+  }
+
+  /**
+   * A4/A5 operational closeout — role-editor concurrency. Runs inside the create transaction, after the governance
+   * advisory lock and the latest-version If-Match check (unchanged), so the effective definition read here is the one
+   * the request is bound to (A2 approval writes definitions under the same lock and makes them effective immediately).
+   *  1. added / removed / baseVersion are RECOMPUTED from the effective definition read under the lock, so the checker
+   *     always sees the true diff (closes the window between the unlocked draft read and the locked insert).
+   *  2. An initial definition (no effective definition yet) must list at least one reviewed permission (never empty).
+   *  3. expectedEffectiveVersion (body) binds the edit to the effective snapshot it was derived from. REQUIRED when the
+   *     proposal removes any currently effective permission or is the role's initial definition (null) — the cases where a
+   *     stale snapshot could silently drop newer grants or activate a draft default. Missing → 428, mismatch → 409
+   *     ROLE_EFFECTIVE_VERSION_STALE; both are audited as STAFF_APPROVAL_REQUEST_DENIED. Pure additions stay compatible.
+   * Returns null (payload updated in place) or the refusal to throw after recording the denial.
+   */
+  private async bindRoleDefinition(
+    tx: Prisma.TransactionClient,
+    draft: DraftRequest,
+    latestVersion: number,
+    now: Date,
+  ): Promise<{ denial: { code: string; reasonCode: string; details: Record<string, unknown> }; error: HttpException } | null> {
+    const roleKey = draft.roleKey!;
+    const effective = await this.executor.effectiveDefinition(tx, roleKey, now);
+    const permissions = [...((draft.payload.permissions as string[] | undefined) ?? [])].sort();
+    const before = new Set(effective?.permissions ?? []);
+    const added = permissions.filter((p) => !before.has(p));
+    const removed = [...before].filter((p) => !permissions.includes(p)).sort();
+    const currentEffectiveVersion = effective?.version ?? null;
+    // Audit details (SAFE_AUDIT_DETAIL_FIELDS): targetVersion = latest definition version, roleVersion = effective version.
+    const details = { targetVersion: latestVersion, roleVersion: currentEffectiveVersion };
+    draft.payload.added = added;
+    draft.payload.removed = removed;
+    draft.payload.baseVersion = currentEffectiveVersion;
+    if (!effective && permissions.length === 0) {
+      return {
+        denial: { code: ADMIN_ERROR.INVALID_STATE, reasonCode: 'EMPTY_INITIAL_DEFINITION', details },
+        error: adminError(HttpStatus.UNPROCESSABLE_ENTITY, ADMIN_ERROR.INVALID_STATE, 'An initial role definition must list at least one reviewed permission.', {
+          reasonCode: 'EMPTY_INITIAL_DEFINITION',
+        }),
+      };
+    }
+    const supplied = Object.prototype.hasOwnProperty.call(draft.payload, 'expectedEffectiveVersion');
+    const required = removed.length > 0 || !effective;
+    if (required && !supplied) {
+      const reasonCode = effective ? 'REMOVES_EFFECTIVE_PERMISSIONS' : 'INITIAL_DEFINITION';
+      return {
+        denial: { code: ADMIN_ERROR.PRECONDITION_REQUIRED, reasonCode: 'EFFECTIVE_VERSION_REQUIRED', details },
+        error: adminError(
+          HttpStatus.PRECONDITION_REQUIRED,
+          ADMIN_ERROR.PRECONDITION_REQUIRED,
+          effective
+            ? 'This change removes permissions; send expectedEffectiveVersion = the effective version you edited.'
+            : 'This is the role\'s initial definition; send expectedEffectiveVersion = null to confirm it.',
+          { field: 'expectedEffectiveVersion', reasonCode, currentEffectiveVersion, latestVersion },
+        ),
+      };
+    }
+    if (supplied && draft.payload.expectedEffectiveVersion !== currentEffectiveVersion) {
+      return {
+        denial: { code: ADMIN_ERROR.ROLE_EFFECTIVE_VERSION_STALE, reasonCode: 'ROLE_EFFECTIVE_VERSION_STALE', details },
+        error: adminError(HttpStatus.CONFLICT, ADMIN_ERROR.ROLE_EFFECTIVE_VERSION_STALE, 'The role\'s effective permissions changed since you loaded them. Reload the role and re-apply your edit.', {
+          currentEffectiveVersion,
+          expectedEffectiveVersion: draft.payload.expectedEffectiveVersion as number | null,
+          latestVersion,
+        }),
+      };
+    }
+    draft.payload.effectiveVersionBinding = supplied ? 'BOUND' : 'NOT_REQUIRED';
+    return null;
   }
 
   /**
@@ -477,6 +573,7 @@ export class ApprovalService {
           requestId: call.meta.requestId,
           details: { approvalRequestId: id, action: draft.action, targetVersion, emergency: false },
         });
+        await this.outbox.approvalRequested(tx, row, now);
         return row;
       });
     } catch (e) {
@@ -749,7 +846,7 @@ export class ApprovalService {
     if (ifMatch === null) throw adminError(HttpStatus.PRECONDITION_REQUIRED, ADMIN_ERROR.PRECONDITION_REQUIRED, 'An If-Match header with the request version is required.');
     const keyDigest = sha256(key);
     const now = this.clock.now();
-    let denial: { code: string; reasonCode: string } | null = null;
+    let denial: { code: string; reasonCode: string; details?: Record<string, unknown> } | null = null;
     let outcome: RequestRow | CommitThenThrow;
     try {
       outcome = await this.prisma.$transaction(async (tx) => {
@@ -846,6 +943,7 @@ export class ApprovalService {
             requestId: call.meta.requestId,
             details: { approvalRequestId: req.id, action: req.action },
           });
+          await this.outbox.approvalDecided(tx, closed, 'REJECTED', now);
           return closed;
         }
 
@@ -868,6 +966,15 @@ export class ApprovalService {
               : (target?.version ?? -1);
         if (currentVersion !== req.targetVersion) {
           return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'TARGET_VERSION_CHANGED'));
+        }
+        if (!handler && req.action === 'ROLE_DEFINITION_CHANGE') {
+          // A4/A5 operational closeout: the diff the checker reviewed was computed against payload.baseVersion; if the
+          // effective definition is no longer that version (defence in depth), the request goes STALE.
+          const p = req.payload as Record<string, unknown>;
+          const eff = await this.executor.effectiveDefinition(tx, req.targetId, now);
+          if (Object.prototype.hasOwnProperty.call(p, 'baseVersion') && (eff?.version ?? null) !== (p.baseVersion ?? null)) {
+            return new CommitThenThrow(await this.close(tx, req, 'STALE', now, call, 'EFFECTIVE_VERSION_CHANGED'));
+          }
         }
         try {
           if (handler) await handler.precheck(tx, req.action, req.targetId, req.payload as Record<string, unknown>, now);
@@ -922,6 +1029,7 @@ export class ApprovalService {
         const result = handler
           ? await handler.execute(tx, req, { staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now)
           : await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
+        await this.outbox.approvalDecided(tx, req, 'APPROVED', now);
         return tx.adminApprovalRequest.update({ where: { id: req.id }, data: { executionResult: result as Prisma.InputJsonValue } });
       });
     } catch (e) {
@@ -1167,6 +1275,10 @@ export function safePayload(action: string, p: Record<string, unknown>): Record<
     'permissions',
     'added',
     'removed',
+    // A4/A5 operational closeout: the effective version the diff was computed against and the binding the maker sent.
+    'baseVersion',
+    'expectedEffectiveVersion',
+    'effectiveVersionBinding',
     'recoveryAuthorizationId',
     'identityVerification',
     // Phase A3 (masked / reference values only; never a full account number)
@@ -1254,6 +1366,15 @@ export function safePayload(action: string, p: Record<string, unknown>): Record<
     'remainingInterestMinor',
     'remainingTaxMinor',
     'requiresIndependentVerification',
+    // A4/A5 operational closeout — WHT remittance batch (references, hashes of the pinned schedule and masked values only;
+    // the reference digests are never shown)
+    'batchReference',
+    'authorityCode',
+    'allocationCount',
+    'scheduleHash',
+    'clearingAccountCode',
+    'referenceMasked',
+    'journalId',
   ]) {
     if (p[k] !== undefined) out[k] = p[k];
   }

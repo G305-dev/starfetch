@@ -69,6 +69,7 @@ import {
   SUPPORTED_CURRENCIES,
   WHT_POLICIES,
 } from './a4a5.constants';
+import { EMPTY_RELEASE_STATE, loadReleaseState } from './a4a5-release-policy';
 import { A4A5Approvals, INTEREST_PERIOD_BOUND_FIELDS } from './a4a5.handler';
 import { calcPolicy, daysBetween, interestMinor, InterestError, periodFigures, policyDims } from './a4a5-interest';
 
@@ -768,7 +769,7 @@ export class ProductsInvestmentsService {
     if (!i) throw notFound('The investment');
     const perms = await this.resolver.resolve(viewerId);
     const c = await this.handler.redemptionContext(this.prisma as unknown as Tx, id, amount, this.clock.now());
-    const blockers = [...new Set([...policyBlockers('INVESTMENT_REDEMPTION', this.handler.synthetic), ...c.blockers])];
+    const blockers = [...new Set([...policyBlockers('INVESTMENT_REDEMPTION', this.handler.synthetic, this.handler.synthetic ? EMPTY_RELEASE_STATE : await loadReleaseState(this.prisma as unknown as Tx)), ...c.blockers])];
     return {
       quote: c.quote,
       blockers,
@@ -794,7 +795,7 @@ export class ProductsInvestmentsService {
     const c = await this.handler.rolloverContext(this.prisma as unknown as Tx, id, payload, this.clock.now());
     // Consent is recorded with the request, not the quote: its blockers are not reported here.
     const consent = new Set<string>([BLOCKERS.ROLLOVER_CONSENT_REQUIRED, BLOCKERS.ROLLOVER_CONSENT_INVALID, BLOCKERS.ROLLOVER_TERMS_MISMATCH]);
-    const blockers = [...new Set([...policyBlockers('INVESTMENT_ROLLOVER', this.handler.synthetic), ...c.blockers.filter((b) => !consent.has(b))])];
+    const blockers = [...new Set([...policyBlockers('INVESTMENT_ROLLOVER', this.handler.synthetic, this.handler.synthetic ? EMPTY_RELEASE_STATE : await loadReleaseState(this.prisma as unknown as Tx)), ...c.blockers.filter((b) => !consent.has(b))])];
     return {
       quote: c.quote,
       blockers,

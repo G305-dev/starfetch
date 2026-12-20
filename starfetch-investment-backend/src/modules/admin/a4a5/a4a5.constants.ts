@@ -71,6 +71,24 @@ export const A4A5_POLICY_REGISTER = {
 } as const;
 export type PolicyId = keyof typeof A4A5_POLICY_REGISTER;
 
+/**
+ * Release-policy activation (operational closeout). A policy that is APPROVED in code is usable in production only when the
+ * named owner's decision is recorded in a4a5_release_decisions (owner-written, immutable, versioned) with EXACTLY the effective
+ * version and approved-value hash this release pins here. No pin = not activatable by this release. The six entries that were
+ * APPROVED by recorded management decisions before this mechanism existed (DEC-1 / DEC-2 register baseline) are listed in
+ * A4A5_REGISTER_BASELINE_APPROVED and keep their recorded source. Nothing here can be set by a client, a header or a flag.
+ */
+export const A4A5_REGISTER_BASELINE_APPROVED = ['POL-04', 'POL-05', 'POL-21', 'POL-22', 'POL-23', 'POL-24'] as const;
+export const A4A5_RELEASE_PINS: Readonly<Partial<Record<string, { effectiveVersion: number; approvedValueSha256: string }>>> = {};
+/**
+ * Operational closeout implementation notes (the register entries above stay byte-identical; this records what now exists in
+ * code — always blocked in production while the entry is PENDING).
+ */
+export const A4A5_POLICY_IMPLEMENTATION_NOTES: Readonly<Partial<Record<string, string>>> = {
+  'POL-13': 'Read-only opening-state comparison (GET /finance/opening-state) and an offline dry-run tool; no seeding, no import. New financial operations stay blocked until Finance records a reconciled position.',
+  'POL-26': 'WHT liability schedule, remittance batches (authorise / settle against a verified bank debit / cancel / compensating correction) and auditor reconciliation are implemented (migration 30) and BLOCKED in production until POL-26 and its dependencies are approved and released.',
+};
+
 /** Dated management decisions, verbatim scope (published as x-starfetch-decisions). An entry approves only what it says. */
 export const A4A5_DECISIONS = [
   { id: 'DEC-1', recorded: '2026-12-15', source: 'Management commercial decision (user instruction 2026-12-15)', items: ['Configurable approved terms; simple interest', 'Interest at maturity by default; other frequencies only under approved terms', 'Early redemption, 30% penalty on the accrued interest attributable to the redeemed principal; partial redemption, penalty only on the redeemed portion', 'Rollover per approved terms plus recorded consent', '10% WHT subject to Finance / Compliance confirmation of applicability, base, timing and remittance', 'Independent verification and maker-checker preserved'] },
@@ -78,11 +96,14 @@ export const A4A5_DECISIONS = [
 ] as const;
 
 /** Proposed narrow permission keys (A4/A5 gaps). Seeded as catalogue keys; not in any role baseline; PERMISSION_NOT_APPROVED until POL-09. */
-export const A4A5_PROPOSED_PERMISSION_KEYS = ['products.deactivate.request', 'transactions.settle.request', 'maturities.settlement.request', 'money-flows.verify'] as const;
+export const A4A5_PROPOSED_PERMISSION_KEYS = ['products.deactivate.request', 'transactions.settle.request', 'maturities.settlement.request', 'money-flows.verify', 'finance.wht.prepare', 'finance.wht.approve'] as const;
 /** Proposed keys that join the DB Super Admin forbidden list (financial execution path). */
-export const A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS = ['transactions.settle.request', 'maturities.settlement.request', 'money-flows.verify'] as const;
+export const A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS = ['transactions.settle.request', 'maturities.settlement.request', 'money-flows.verify', 'finance.wht.prepare', 'finance.wht.approve'] as const;
+/** Operational closeout (migration 30): the WHT remittance maker / checker keys (proposed, POL-09; in no role baseline). */
+export const WHT_PREPARE_PERMISSION = 'finance.wht.prepare';
+export const WHT_APPROVE_PERMISSION = 'finance.wht.approve';
 
-export const A4A5_TARGET_TYPES = ['product', 'investment', 'investment_maturity', 'investment_interest_period', 'financial_transaction', 'reconciliation_item', 'ledger_currency'] as const;
+export const A4A5_TARGET_TYPES = ['product', 'investment', 'investment_maturity', 'investment_interest_period', 'financial_transaction', 'reconciliation_item', 'ledger_currency', 'wht_remittance_batch'] as const;
 export type A4A5TargetType = (typeof A4A5_TARGET_TYPES)[number];
 
 /**
@@ -110,6 +131,10 @@ export const A4A5_APPROVAL_ACTIONS = {
   RECONCILIATION_MATCH: { maker: 'finance.reconcile', checker: 'finance.reconcile.approve', targetType: 'reconciliation_item', feature: 'A5', independentOf: ['STATEMENT_IMPORT'], policies: ['POL-11'], effect: 'UNMATCHED/CANDIDATE → MATCHED to one POSTED transaction (exact amount, currency, direction, reference). Creates no money.' },
   RECONCILIATION_RESOLVE: { maker: 'finance.reconcile', checker: 'finance.reconcile.approve', targetType: 'reconciliation_item', feature: 'A5', independentOf: ['STATEMENT_IMPORT'], policies: ['POL-11'], effect: 'UNMATCHED/CANDIDATE/EXCEPTION → RESOLVED with a resolution code. Creates no money.' },
   LEDGER_ADJUSTMENT: { maker: 'finance.adjustment.request', checker: 'finance.approve', targetType: 'ledger_currency', feature: 'A5', independentOf: [], policies: ['POL-01', 'POL-12', 'POL-27'], effect: 'One balanced ADJUSTMENT journal between allowed accounts (1010, 2990). No balance overwrite; investor accounts cannot be adjusted.' },
+  WHT_REMITTANCE_AUTHORIZE: { maker: 'finance.wht.prepare', checker: 'finance.wht.approve', targetType: 'wht_remittance_batch', feature: 'A5', independentOf: [], policies: ['POL-01', 'POL-02', 'POL-09', 'POL-16', 'POL-17', 'POL-26', 'POL-27'], effect: 'DRAFT → AUTHORIZED: the pinned schedule (allocations, amount, authority, period, policy) is authorised for payment. Posts NOTHING and moves no money; three distinct people.' },
+  WHT_REMITTANCE_SETTLE: { maker: 'finance.wht.prepare', checker: 'transactions.settle.verify', targetType: 'wht_remittance_batch', feature: 'A5', independentOf: ['WHT_REMITTANCE_AUTHORIZE'], policies: ['POL-01', 'POL-02', 'POL-06', 'POL-09', 'POL-11', 'POL-26'], effect: 'AUTHORIZED → POSTED only against the verified bank DEBIT of exactly this remittance (journal WHT_REMITTANCE_POSTED: DR 2310 / CR the approved clearing account), or → FAILED (no journal; allocations released).' },
+  WHT_REMITTANCE_CANCEL: { maker: 'finance.wht.prepare', checker: 'finance.wht.approve', targetType: 'wht_remittance_batch', feature: 'A5', independentOf: [], policies: [], effect: 'DRAFT / AUTHORIZED → CANCELLED (terminal): allocations released; posts nothing. No policy dependency (release path).' },
+  WHT_REMITTANCE_CORRECTION: { maker: 'finance.wht.prepare', checker: 'finance.approve', targetType: 'wht_remittance_batch', feature: 'A5', independentOf: ['WHT_REMITTANCE_SETTLE'], policies: ['POL-01', 'POL-02', 'POL-09', 'POL-26', 'POL-27'], effect: 'POSTED → CORRECTED: one compensating mirror journal (DR clearing / CR 2310); the original journal stays immutable; allocations released; three distinct people.' },
 } as const;
 export type A4A5ApprovalAction = keyof typeof A4A5_APPROVAL_ACTIONS;
 export const A4A5_APPROVAL_ACTION_NAMES = Object.keys(A4A5_APPROVAL_ACTIONS) as A4A5ApprovalAction[];
@@ -125,7 +150,7 @@ export function isA4A5Action(a: string): a is A4A5ApprovalAction {
  * (money_flow_verifications guard + approval-request trigger). Deposits / withdrawals and bookings already require three
  * people in 0.4.0 (TRANSACTION_APPROVE → TRANSACTION_SETTLE, INVESTMENT_FUNDING_VERIFY → INVESTMENT_BOOK).
  */
-export const A4A5_THREE_PERSON_ACTIONS = ['INVESTMENT_REDEMPTION', 'INVESTMENT_ROLLOVER', 'MATURITY_SETTLEMENT', 'INTEREST_PAYMENT_SETTLEMENT', 'TRANSACTION_REVERSE', 'LEDGER_ADJUSTMENT'] as const;
+export const A4A5_THREE_PERSON_ACTIONS = ['INVESTMENT_REDEMPTION', 'INVESTMENT_ROLLOVER', 'MATURITY_SETTLEMENT', 'INTEREST_PAYMENT_SETTLEMENT', 'TRANSACTION_REVERSE', 'LEDGER_ADJUSTMENT', 'WHT_REMITTANCE_AUTHORIZE', 'WHT_REMITTANCE_CORRECTION'] as const;
 export type A4A5ThreePersonAction = (typeof A4A5_THREE_PERSON_ACTIONS)[number];
 export function isThreePersonAction(a: string): a is A4A5ThreePersonAction {
   return (A4A5_THREE_PERSON_ACTIONS as readonly string[]).includes(a);
@@ -142,6 +167,7 @@ export const A4A5_ROUTE_ACTIONS = {
   transaction: ['TRANSACTION_APPROVE', 'TRANSACTION_SETTLE', 'TRANSACTION_REVERSE'],
   reconciliation: ['RECONCILIATION_MATCH', 'RECONCILIATION_RESOLVE'],
   adjustment: ['LEDGER_ADJUSTMENT'],
+  wht: ['WHT_REMITTANCE_AUTHORIZE', 'WHT_REMITTANCE_SETTLE', 'WHT_REMITTANCE_CANCEL', 'WHT_REMITTANCE_CORRECTION'],
 } as const;
 
 /**
@@ -152,6 +178,17 @@ export const A4A5_ROUTE_ACTIONS = {
 export const A4A5_ACTION_DEPENDENCIES: Readonly<Partial<Record<string, readonly string[]>>> = {
   INVESTMENT_FUNDING_VERIFY: ['INVESTMENT_BOOK'],
   TRANSACTION_APPROVE: ['TRANSACTION_SETTLE'],
+  // Operational closeout: an authorised remittance holds its allocations until it is settled (or cancelled, which has no
+  // policy dependency), so authorisation is blocked whenever settlement is.
+  WHT_REMITTANCE_AUTHORIZE: ['WHT_REMITTANCE_SETTLE'],
+};
+/**
+ * Release (CC-13 inverse): the action that releases what an action reserves. Release actions carry NO policy dependency, so a
+ * production policy gap can never strand money; the unit invariant checks policies(release) ⊆ policies(reserve).
+ */
+export const A4A5_RELEASE_ACTIONS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  INVESTMENT_FUNDING_VERIFY: ['INVESTMENT_FUNDING_RELEASE'],
+  WHT_REMITTANCE_AUTHORIZE: ['WHT_REMITTANCE_CANCEL'],
 };
 
 /**
@@ -196,7 +233,23 @@ export const A4A5_TRANSITIONS = [
   { subject: 'reconciliation_item', via: 'RECONCILIATION_MATCH', from: ['UNMATCHED', 'CANDIDATE'], to: 'MATCHED', note: 'records agreement with a POSTED transaction; posts nothing' },
   { subject: 'reconciliation_item', via: 'RECONCILIATION_RESOLVE', from: ['UNMATCHED', 'CANDIDATE', 'EXCEPTION'], to: 'RESOLVED', note: 'resolution code; posts nothing' },
   { subject: 'statement', via: 'SYSTEM', from: ['IMPORTED'], to: 'RECONCILED', note: 'when its last open item is MATCHED or RESOLVED' },
+  { subject: 'wht_remittance_batch', via: 'DIRECT', from: [], to: 'DRAFT', note: 'POST /finance/wht/remittance-batches (finance.wht.prepare): pins the schedule (allocations of posted 2310 credits, amount, authority, period, policy, hash)' },
+  { subject: 'wht_remittance_batch', via: 'WHT_REMITTANCE_AUTHORIZE', from: ['DRAFT'], to: 'AUTHORIZED', note: 'three distinct people; posts nothing; moves no money' },
+  { subject: 'wht_remittance_batch', via: 'WHT_REMITTANCE_SETTLE', from: ['AUTHORIZED'], to: 'POSTED', note: 'verified bank DEBIT of exactly this remittance: journal WHT_REMITTANCE_POSTED (DR 2310 / CR approved clearing)' },
+  { subject: 'wht_remittance_batch', via: 'WHT_REMITTANCE_SETTLE', from: ['AUTHORIZED'], to: 'FAILED', note: 'no journal; allocations released (terminal)' },
+  { subject: 'wht_remittance_batch', via: 'WHT_REMITTANCE_CANCEL', from: ['DRAFT', 'AUTHORIZED'], to: 'CANCELLED', note: 'no journal; allocations released (terminal); no policy dependency' },
+  { subject: 'wht_remittance_batch', via: 'WHT_REMITTANCE_CORRECTION', from: ['POSTED'], to: 'CORRECTED', note: 'one compensating mirror journal (DR clearing / CR 2310); the original stays immutable; allocations released' },
 ] as const;
+
+/** Operational closeout — WHT remittance vocabulary (mirrors the m30 CHECK constraints exactly). */
+export const WHT_BATCH_STATUSES = ['DRAFT', 'AUTHORIZED', 'POSTED', 'FAILED', 'CANCELLED', 'CORRECTED'] as const;
+export const WHT_SOURCE_TYPES = ['MATURITY_SETTLEMENT', 'INVESTMENT_REDEMPTION', 'INVESTMENT_ROLLOVER', 'INTEREST_PAYMENT'] as const;
+export const WHT_CLASSIFICATIONS = { MATURITY_SETTLEMENT: 'INTEREST_AT_MATURITY', INVESTMENT_REDEMPTION: 'INTEREST_ON_EARLY_REDEMPTION', INVESTMENT_ROLLOVER: 'INTEREST_ON_ROLLOVER', INTEREST_PAYMENT: 'PERIODIC_INTEREST' } as const;
+export const WHT_FAILURE_CODES = ['BANK_DEBIT_NOT_FOUND', 'PAYMENT_RETURNED', 'PAYMENT_REJECTED', 'OTHER'] as const;
+export const WHT_CANCEL_REASONS = ['SCHEDULE_ERROR', 'POLICY_CHANGED', 'DUPLICATE_BATCH', 'OTHER'] as const;
+export const WHT_CORRECTION_REASONS = ['PAYMENT_RETURNED_BY_BANK', 'REMITTED_IN_ERROR', 'AMOUNT_ERROR', 'OTHER'] as const;
+/** Upper bound of allocations per batch (m30 CHECK). */
+export const WHT_MAX_ALLOCATIONS = 10000;
 
 export const SOLUTION_CODES = ['FIXED_NOTE', 'DISCRETIONARY_PORTFOLIO_MANAGEMENT', 'NON_DISCRETIONARY_PORTFOLIO_MANAGEMENT'] as const;
 export const PRODUCT_STATUSES = ['DRAFT', 'APPROVED', 'PUBLISHED', 'DEACTIVATED'] as const;
@@ -231,7 +284,7 @@ export const LINE_MATCH_STATUSES = ['UNMATCHED', 'CANDIDATE', 'MATCHED', 'EXCEPT
 export const RECONCILIATION_STATUSES = ['UNMATCHED', 'CANDIDATE', 'MATCHED', 'EXCEPTION', 'RESOLVED'] as const;
 export const RECONCILIATION_REASONS = ['NO_CANDIDATE', 'RECONCILIATION_AMBIGUOUS', 'DUPLICATE_STATEMENT_LINE', 'SETTLEMENT_NOT_POSTED'] as const;
 export const RECONCILIATION_RESOLUTIONS = ['NOT_INVESTOR_FUNDS', 'BANK_ERROR_REPORTED', 'DUPLICATE_LINE', 'HANDLED_BY_NEW_TRANSACTION', 'FUNDS_RETURNED_TO_SOURCE', 'OTHER'] as const;
-export const JOURNAL_SOURCE_TYPES = ['FINANCIAL_TRANSACTION', 'INVESTMENT_BOOKING', 'MATURITY_SETTLEMENT', 'REVERSAL', 'ADJUSTMENT', 'INVESTMENT_REDEMPTION', 'INVESTMENT_ROLLOVER', 'INTEREST_PAYMENT'] as const;
+export const JOURNAL_SOURCE_TYPES = ['FINANCIAL_TRANSACTION', 'INVESTMENT_BOOKING', 'MATURITY_SETTLEMENT', 'REVERSAL', 'ADJUSTMENT', 'INVESTMENT_REDEMPTION', 'INVESTMENT_ROLLOVER', 'INTEREST_PAYMENT', 'WHT_REMITTANCE', 'WHT_CORRECTION'] as const;
 export const ENTRY_DIRECTIONS = ['DEBIT', 'CREDIT'] as const;
 export const AVAILABLE_ACTION_STATES = ['AVAILABLE', 'DENIED', 'BLOCKED', 'PENDING_APPROVAL', 'UNAVAILABLE'] as const;
 
@@ -418,6 +471,8 @@ export const POSTING_TEMPLATES = {
   },
   REVERSAL: { lines: [{ account: 'same as original', direction: 'opposite', amount: 'same' }] },
   ADJUSTMENT: { lines: [{ account: '1010 | 2990', direction: 'DEBIT | CREDIT', amount: 'as approved; balanced' }] },
+  WHT_REMITTANCE_POSTED: { lines: [{ account: '2310', direction: 'DEBIT', amount: 'batch amount' }, { account: 'approved clearing account (POL-26 decision)', direction: 'CREDIT', amount: 'batch amount' }] },
+  WHT_REMITTANCE_CORRECTED: { lines: [{ account: 'approved clearing account (POL-26 decision)', direction: 'DEBIT', amount: 'batch amount' }, { account: '2310', direction: 'CREDIT', amount: 'batch amount' }] },
 } as const;
 
 /** Step-up for maker requests: governance.request.<ACTION>; decisions use the unchanged A2 governance.approve / reject. */
@@ -539,6 +594,28 @@ export const BLOCKERS = {
   VERIFICATION_NOT_APPLICABLE: 'VERIFICATION_NOT_APPLICABLE',
   VERIFICATION_ALREADY_RECORDED: 'VERIFICATION_ALREADY_RECORDED',
   VERIFIER_NOT_INDEPENDENT: 'VERIFIER_NOT_INDEPENDENT',
+  RELEASE_POLICY_NOT_ACTIVE: 'RELEASE_POLICY_NOT_ACTIVE',
+  RELEASE_POLICY_STALE: 'RELEASE_POLICY_STALE',
+  RELEASE_POLICY_MISMATCH: 'RELEASE_POLICY_MISMATCH',
+  RELEASE_DECISION_INTEGRITY: 'RELEASE_DECISION_INTEGRITY',
+  OPENING_STATE_NOT_RECORDED: 'OPENING_STATE_NOT_RECORDED',
+  WHT_BATCH_NOT_DRAFT: 'WHT_BATCH_NOT_DRAFT',
+  WHT_BATCH_NOT_AUTHORIZED: 'WHT_BATCH_NOT_AUTHORIZED',
+  WHT_BATCH_NOT_POSTED: 'WHT_BATCH_NOT_POSTED',
+  WHT_BATCH_TRANSITION: 'WHT_BATCH_TRANSITION',
+  WHT_SCHEDULE_EMPTY: 'WHT_SCHEDULE_EMPTY',
+  WHT_SCHEDULE_STALE: 'WHT_SCHEDULE_STALE',
+  WHT_SCHEDULE_MISMATCH: 'WHT_SCHEDULE_MISMATCH',
+  WHT_SOURCE_ALREADY_ALLOCATED: 'WHT_SOURCE_ALREADY_ALLOCATED',
+  WHT_SOURCE_MISMATCH: 'WHT_SOURCE_MISMATCH',
+  WHT_SOURCE_UNCLASSIFIED: 'WHT_SOURCE_UNCLASSIFIED',
+  WHT_PERIOD_NOT_CLOSED: 'WHT_PERIOD_NOT_CLOSED',
+  WHT_AUTHORITY_NOT_CONFIGURED: 'WHT_AUTHORITY_NOT_CONFIGURED',
+  WHT_CLEARING_ACCOUNT_NOT_APPROVED: 'WHT_CLEARING_ACCOUNT_NOT_APPROVED',
+  WHT_LIABILITY_NEGATIVE: 'WHT_LIABILITY_NEGATIVE',
+  WHT_BANK_DEBIT_MISMATCH: 'WHT_BANK_DEBIT_MISMATCH',
+  WHT_BANK_DEBIT_REQUIRED: 'WHT_BANK_DEBIT_REQUIRED',
+  BANK_REFERENCE_ALREADY_USED: 'BANK_REFERENCE_ALREADY_USED',
 } as const;
 export type Blocker = (typeof BLOCKERS)[keyof typeof BLOCKERS];
 
@@ -629,6 +706,28 @@ export const BLOCKER_LABELS: Readonly<Record<Blocker, string>> = {
   VERIFICATION_NOT_APPLICABLE: 'This request does not use a separate money-flow verification.',
   VERIFICATION_ALREADY_RECORDED: 'This request has already been verified.',
   VERIFIER_NOT_INDEPENDENT: 'The verifier must be a different person from the initiator and the approver.',
+  RELEASE_POLICY_NOT_ACTIVE: 'A policy this action needs has no recorded owner release decision for the version this release expects.',
+  RELEASE_POLICY_STALE: 'The owner release decision for a policy this action needs was superseded; this release expects an earlier version.',
+  RELEASE_POLICY_MISMATCH: 'The recorded owner release decision does not match the policy value this release implements.',
+  RELEASE_DECISION_INTEGRITY: 'A recorded release decision failed its integrity check and is not trusted.',
+  OPENING_STATE_NOT_RECORDED: 'Finance has not recorded a reconciled opening position (POL-13): new financial operations stay blocked.',
+  WHT_BATCH_NOT_DRAFT: 'The remittance batch is not a draft.',
+  WHT_BATCH_NOT_AUTHORIZED: 'The remittance batch is not authorised for payment.',
+  WHT_BATCH_NOT_POSTED: 'The remittance batch has not been posted.',
+  WHT_BATCH_TRANSITION: 'This change is not allowed for the remittance batch in its current state.',
+  WHT_SCHEDULE_EMPTY: 'There is no unremitted withholding tax for this currency, authority and period.',
+  WHT_SCHEDULE_STALE: 'The liability schedule changed since the batch was prepared: prepare a new batch.',
+  WHT_SCHEDULE_MISMATCH: 'The allocations do not add up to the pinned batch amount, count or schedule hash.',
+  WHT_SOURCE_ALREADY_ALLOCATED: 'A withholding-tax line is already allocated to another open or posted remittance batch.',
+  WHT_SOURCE_MISMATCH: 'An allocation does not match its posted withholding-tax line.',
+  WHT_SOURCE_UNCLASSIFIED: 'A withholding-tax line cannot be traced to its source interest, policy or investor: it blocks remittance until resolved.',
+  WHT_PERIOD_NOT_CLOSED: 'A remittance covers a closed period only (the period must end before today).',
+  WHT_AUTHORITY_NOT_CONFIGURED: 'No tax authority is approved for remittance (POL-26 decision).',
+  WHT_CLEARING_ACCOUNT_NOT_APPROVED: 'No bank clearing account is approved for remittance postings (POL-26 decision).',
+  WHT_LIABILITY_NEGATIVE: 'The withholding-tax payable balance would become negative.',
+  WHT_BANK_DEBIT_MISMATCH: 'The bank debit does not match the remittance amount, currency, reference or value date.',
+  WHT_BANK_DEBIT_REQUIRED: 'Posting a remittance needs the imported, verified bank debit of exactly this payment.',
+  BANK_REFERENCE_ALREADY_USED: 'This bank reference or statement line already evidences another movement.',
 };
 export const BLOCKER_FALLBACK_LABEL = 'This action is blocked.';
 export function blockerLabel(code: string): string {

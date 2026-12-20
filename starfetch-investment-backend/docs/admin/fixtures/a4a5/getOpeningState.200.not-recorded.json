@@ -1,0 +1,72 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/opening-state",
+ "operationId": "getOpeningState",
+ "status": 200,
+ "note": "No POL-13 owner decision: nothing is an opening balance; recorded figures are null (unknown, never zero). ledgerMinor is credit-positive (an asset debit balance is negative).",
+ "request": null,
+ "response": {
+  "data": {
+   "policyId": "POL-13",
+   "registerStatus": "PENDING",
+   "scope": "New business only. Balances that pre-date the ledger are never seeded or imported; Finance records a reconciled position and this read compares it.",
+   "readiness": "NOT_RECORDED",
+   "blocker": "OPENING_STATE_NOT_RECORDED",
+   "decision": null,
+   "cutoffDate": null,
+   "firstLedgerActivityAt": "2026-12-01T10:30:00.000Z",
+   "unit": "MINOR",
+   "rows": [
+    {
+     "currency": "NGN",
+     "ledgerAccountCode": "1010",
+     "recordedMinor": null,
+     "ledgerMinor": "-50000000",
+     "status": "NOT_RECORDED"
+    },
+    {
+     "currency": "NGN",
+     "ledgerAccountCode": "2010",
+     "recordedMinor": null,
+     "ledgerMinor": "50000000",
+     "status": "NOT_RECORDED"
+    }
+   ],
+   "checklist": [
+    {
+     "id": "OS-1",
+     "item": "Finance (named owner) recorded the reconciled opening position as a POL-13 release decision (owner script; insert-only).",
+     "satisfied": false
+    },
+    {
+     "id": "OS-2",
+     "item": "The decision value is well-formed (cut-off date; per currency and ledger account, signed minor-unit balances) and its hashes verify.",
+     "satisfied": false
+    },
+    {
+     "id": "OS-3",
+     "item": "Every recorded position equals the ledger at the cut-off date (no unexplained account, no difference).",
+     "satisfied": false
+    },
+    {
+     "id": "OS-4",
+     "item": "POL-13 is APPROVED in code and this release pins the recorded version and value hash (A4A5_RELEASE_PINS).",
+     "satisfied": false
+    },
+    {
+     "id": "OS-5",
+     "item": "Bank statements to the cut-off date are imported and reconciled; no open EXCEPTION items (manual sign-off).",
+     "satisfied": null
+    },
+    {
+     "id": "OS-6",
+     "item": "WHT payable (2310) roll-forward to the cut-off date reconciles with no UNCLASSIFIED or SOURCE_MISMATCH credits (manual sign-off).",
+     "satisfied": null
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

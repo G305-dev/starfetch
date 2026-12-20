@@ -1007,6 +1007,204 @@ ROUTE_OF_FAMILY = {'product': 'POST /products/{productId}/change-requests', 'inv
 PEOPLE = {'INVESTMENT_BOOK': 'THREE (preparer, funding verifier, booker independent of both — since 0.3.0)',
           'TRANSACTION_SETTLE': 'THREE (preparer, approver, settlement verifier independent of both — since 0.3.0)',
           'RECONCILIATION_MATCH': 'TWO + importer independence (creates no money)', 'RECONCILIATION_RESOLVE': 'TWO + importer independence (creates no money)'}
+# ── 0.7.0-a4a5-ops: operational closeout (additive) ─────────────────────────────────────────────────────────────────
+# WHT liability schedule + controlled manual remittance, release-policy activation status, POL-13 opening state and the
+# account balance contract. Read from the runtime constants like everything above; checked by admin-a4a5-openapi-parity.spec.ts.
+_ops_list = lambda n: _list(n)
+WHT_BATCH_STATUSES = _ops_list('WHT_BATCH_STATUSES')
+WHT_FAILURE_CODES = _ops_list('WHT_FAILURE_CODES')
+WHT_CANCEL_REASONS = _ops_list('WHT_CANCEL_REASONS')
+WHT_CORRECTION_REASONS = _ops_list('WHT_CORRECTION_REASONS')
+WHT_SOURCE_TYPES = _ops_list('WHT_SOURCE_TYPES')
+WHT_CLASS = re.findall(r"[A-Z_]+: '([A-Z_]+)'", re.search(r'export const WHT_CLASSIFICATIONS = \{([^}]*)\}', _src).group(1))
+_OPS = open(os.path.join(HERE, '..', '..', '..', 'src', 'modules', 'admin', 'a4a5', 'a4a5-operational.service.ts'), encoding='utf-8').read()
+_WHT = open(os.path.join(HERE, '..', '..', '..', 'src', 'modules', 'admin', 'a4a5', 'wht.ts'), encoding='utf-8').read()
+_lst = lambda src, n: re.findall(r"'([^']*)'", re.search(r'export const ' + n + r' = \[([^\]]*)\] as const;', src).group(1))
+OPENING_READINESS = _lst(_OPS, 'OPENING_STATE_READINESS')
+BALANCE_STATES = _lst(_OPS, 'BALANCE_AMOUNT_STATES')
+WHT_LINE_STATES = _lst(_WHT, 'WHT_LINE_STATES')
+OPENING_CHECKLIST = re.findall(r"\{ id: '(OS-\d)'", _OPS)
+if not (WHT_BATCH_STATUSES and WHT_CLASS and OPENING_READINESS and BALANCE_STATES and WHT_LINE_STATES and len(OPENING_CHECKLIST) == 6):
+    raise SystemExit('cannot read the operational closeout vocabularies')
+
+TAG_WHT, TAG_REL = 'Finance — WHT remittance', 'Finance — release policy, opening state & balances'
+FEATURE_OF_TAG[TAG_WHT] = 'FINANCIAL_LEDGER'
+FEATURE_OF_TAG[TAG_REL] = 'FINANCIAL_LEDGER'
+ROUTE_OF_FAMILY['wht'] = 'POST /finance/wht/remittance-batches/{batchId}/change-requests'
+sha = {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
+nsha = {'type': ['string', 'null'], 'pattern': '^[0-9a-f]{64}$'}
+nblocker = {'oneOf': [ref('Blocker'), {'type': 'null'}]}
+period_q = [qp('currency', currency, 'Required. NGN only.'), qp('periodStart', date, 'Required. Credits posted on or after this UTC date.'),
+            qp('periodEnd', date, 'Required. Credits posted on or before this UTC date (inclusive).')]
+for p in period_q:
+    p['required'] = True
+bal_q = [qp('currency', currency, 'Optional: one currency only.')]
+
+paths.update({
+    '/finance/release-policy': {'get': get(TAG_REL, 'getReleasePolicy', 'Release activation status of every policy-register entry and the policy blockers of every action',
+        'finance.read', 'ReleasePolicy', [], ' No query parameters. `entries[].activation`: BASELINE_APPROVED (APPROVED in code by DEC-1/DEC-2, no '
+        'release decision needed), ACTIVE (APPROVED in code AND the latest intact owner decision equals this release\'s pin), BLOCKED, or '
+        'SYNTHETIC_TEST_ONLY (synthetic-test-only mode, never in production). A decision is recorded ONLY by the database owner with '
+        'docs/admin/sql/ADMIN_A4A5_RELEASE_DECISION_RECORD.sql (insert-only, versioned, hashes recomputed on every read); no request, header '
+        'or flag can declare a policy approved. `actions[].blockers` are exactly the policy blockers prepare / quote / verification / '
+        'approval apply (RELEASE_POLICY_NOT_ACTIVE / _STALE / _MISMATCH / RELEASE_DECISION_INTEGRITY, POLICY_NOT_CONFIGURED, '
+        'OPENING_STATE_NOT_RECORDED, …).')},
+    '/finance/wht/schedule': {'get': get(TAG_WHT, 'getWhtSchedule', 'WHT payable (2310) liability roll-forward and the traced source schedule for one currency and period',
+        'finance.read', 'WhtSchedule', [*period_q, qp('whtPolicyCode', {'type': 'string', 'minLength': 3, 'maxLength': 40},
+                                                    'Optional: propose a batch for this WHT policy (proposal.amountMinor + proposal.scheduleHash to send to prepare).')],
+        ' Every 2310 CREDIT in the period is traced to its source journal line, source (maturity / redemption / rollover / periodic '
+        'interest), investment, A3 account, booked WHT policy version and rate, taxable base and classification. Roll-forward: opening + '
+        'credits − remittances + corrections (− other debits + other credits, which must be 0) = closing; `liability.identityHolds` and '
+        '`liability.negative` are recomputed from posted journals. Unknown classification (UNCLASSIFIED), a credit that disagrees with its '
+        'source (SOURCE_MISMATCH), a negative liability, an open period or other 2310 movements are BLOCKERS — never shown as zero. '
+        'Redaction: references and ids only — no TIN, no investor name, no bank details. `lines` is the generic reconciliation / tax '
+        'schedule export (not a government form, not a filing).')},
+    '/finance/wht/remittance-batches': {
+        'get': list_get(TAG_WHT, 'listWhtRemittanceBatches', 'List WHT remittance batches', 'finance.read', 'WhtBatchPage',
+                        [qp('status', enum(*WHT_BATCH_STATUSES)), qp('currency', currency)]),
+        'post': op(TAG_WHT, 'prepareWhtRemittanceBatch', 'Prepare a DRAFT WHT remittance batch pinning the eligible schedule (201; no money, no journal)',
+                   'finance.wht.prepare',
+                   'Requires `finance.wht.prepare` (re-checked inside the transaction). Pins amount, currency, authority, period, WHT policy, '
+                   'clearing account, the individual 2310 credit allocations (one active allocation per credit, database-unique) and the '
+                   'schedule hash. The maker sends the amount and hash they reviewed in GET /finance/wht/schedule: any difference → 422 '
+                   'ACTION_BLOCKED [WHT_SCHEDULE_STALE]. The period must be closed (periodEnd < today), the clearing account an ASSET account '
+                   'that is not per-investor, and — in production — POL-26 must be released (authority, clearing account and WHT policy '
+                   'codes inside the recorded owner decision; WHT_AUTHORITY_NOT_CONFIGURED / WHT_CLEARING_ACCOUNT_NOT_APPROVED / '
+                   'RELEASE_POLICY_NOT_ACTIVE otherwise) together with every policy of WHT_REMITTANCE_AUTHORIZE / SETTLE. Nothing is '
+                   'remitted: the transfer is manual and outside the app. Idempotency-Key required (same key + same body → the same batch, '
+                   '201; different body → 422 IDEMPOTENCY_KEY_REUSED).',
+                   [H['csrf'], H['idem']], {**ok('WhtBatchDetail', 'Created', '201'), **E(400, 401, 403, 422, 503)}, 'WhtBatchPrepareBody'),
+    },
+    '/finance/wht/remittance-batches/{batchId}': {'get': get(TAG_WHT, 'getWhtRemittanceBatch',
+        'WHT batch detail: pinned allocations, lineage journals, immutable history, available actions and step-up bindings', 'finance.read', 'WhtBatchDetail',
+        [pathp('batchId')], ' Allocations stay visible after release (active=false, releasedAt, releaseReason = CANCELLED / FAILED / CORRECTED).')},
+    '/finance/wht/remittance-batches/{batchId}/change-requests': {'post': maker(
+        TAG_WHT, 'requestWhtRemittanceChange', 'Request WHT_REMITTANCE_AUTHORIZE / SETTLE / CANCEL / CORRECTION', 'finance.read', 'wht',
+        'WhtBatchChangeBody', [pathp('batchId')],
+        'targetType `wht_remittance_batch`; If-Match = batch etag. DRAFT → AUTHORIZED (AUTHORIZE: three people — maker, independent '
+        'money-flow verifier (POST /money-flow-verifications), approver `finance.wht.approve`; the batch preparer may not approve). '
+        'Authorisation creates NO journal and claims no payment. AUTHORIZED → POSTED (SETTLE outcome POSTED, checker '
+        '`transactions.settle.verify`, independent of the authoriser): only with an imported, unused DEBIT statement line that matches '
+        'amount, currency, reference digest (any configured key) and value date; posts ONE journal DR 2310 / CR the pinned clearing '
+        'account (template WHT_REMITTANCE_POSTED, source type WHT_REMITTANCE) in the same transaction; the bank reference can never be '
+        'reused by a settlement, statement match or another remittance. AUTHORIZED → FAILED (SETTLE outcome FAILED) and DRAFT / '
+        'AUTHORIZED → CANCELLED post nothing and release the allocations. POSTED → CORRECTED (CORRECTION, three people, checker '
+        '`finance.approve`, independent of the settler): one compensating mirror journal DR clearing / CR 2310 (WHT_REMITTANCE_CORRECTED, '
+        'source type WHT_CORRECTION); the original journal stays immutable; allocations released for a new batch. Policy release, the '
+        'pinned schedule hash and the actors are re-checked on approval; a moved schedule closes the request STALE. Never blind-retry a '
+        'remittance: reconcile the statement first.')},
+    '/finance/opening-state': {'get': get(TAG_REL, 'getOpeningState', 'POL-13 opening-state comparison and signed-checklist status (read-only; never seeds or imports)',
+        'finance.read', 'OpeningState', bal_q,
+        ' Compares the reconciled opening position Finance recorded as the POL-13 owner decision (cut-off date; per currency and ledger '
+        'account, signed balance) with the posted ledger at the cut-off. Without a decision: readiness NOT_RECORDED, every recorded figure '
+        'null and ledger figures null when no ledger row exists — unknown, never zero; empty A4/A5 tables are not an opening balance. '
+        'OS-5 / OS-6 are manual sign-offs (satisfied = null). Dry-run tool for Finance: node scripts/ops/release-value-hash.mjs '
+        '--check POL-13 <value.json> (offline shape + hash check).')},
+    '/finance/balance-contract/{accountId}': {'get': get(TAG_REL, 'getAccountBalanceContract',
+        'Account balance contract `balance-contract/1`: available / posted / reserved, unit and scale, completeness, verified zero vs unknown, reservation dependencies',
+        'finance.read', 'BalanceContract', [pathp('accountId'), *bal_q],
+        ' The A6 projection is unchanged; this adds the states the screens need. `completeness`: COMPLETE (projection consistent AND the '
+        'POL-13 opening state released), INCOMPLETE (consistent, opening state not released — figures are LEDGER_ONLY), UNKNOWN '
+        '(projection INCONSISTENT — every amount UNKNOWN). Amount `state`: VERIFIED, VERIFIED_ZERO (a real, complete zero), LEDGER_ONLY, '
+        'UNKNOWN (`minor` null). Never render UNKNOWN or LEDGER_ONLY as a verified 0. Each ACTIVE reservation names the action that '
+        'consumes it (INVESTMENT_BOOK / TRANSACTION_SETTLE) and the one that releases it (INVESTMENT_FUNDING_RELEASE / TRANSACTION_SETTLE '
+        'outcome FAILED) with their current blockers; releasing posts no journal (cash never left 2010).')},
+})
+
+PEOPLE.update({'WHT_REMITTANCE_SETTLE': 'TWO + independence (preparer ≠ settlement verifier; verifier ≠ authoriser)',
+               'WHT_REMITTANCE_CANCEL': 'TWO (maker, checker finance.wht.approve)'})
+
+decision_view = obj({'decisionId': uuid, 'effectiveVersion': {'type': 'integer', 'minimum': 1}, 'approvedValueSha256': sha, 'approverName': str_,
+                     'approverRole': str_, 'decidedOn': date, 'scope': str_, 'evidenceReference': str_, 'intact': bool_})
+schemas.update({
+    'ReleasePolicy': obj({'mode': enum('PRODUCTION', 'SYNTHETIC_TEST_ONLY'), 'asOf': ts, 'decisionRecord': str_,
+                          'entries': {'type': 'array', 'items': ref('ReleasePolicyEntry')}, 'actions': {'type': 'array', 'items': ref('ReleasePolicyAction')}}),
+    'ReleasePolicyEntry': obj({'policyId': {'type': 'string', 'pattern': '^POL-[0-9]{2}$'}, 'registerStatus': str_,
+                               'activation': enum('ACTIVE', 'BASELINE_APPROVED', 'SYNTHETIC_TEST_ONLY', 'BLOCKED'), 'blocker': nblocker,
+                               'expected': {'oneOf': [obj({'effectiveVersion': {'type': 'integer', 'minimum': 1}, 'approvedValueSha256': sha}), {'type': 'null'}],
+                                            'description': 'The pin of this release (A4A5_RELEASE_PINS); null = no decision expected / none pinned.'},
+                               'recordedDecision': {'oneOf': [decision_view, {'type': 'null'}], 'description': 'Latest recorded owner decision; null = none recorded.'}}),
+    'ReleasePolicyAction': obj({'action': enum(*ACTIONS.keys()), 'policies': {'type': 'array', 'items': str_}, 'dependsOn': {'type': 'array', 'items': enum(*ACTIONS.keys())},
+                                'releasedBy': {'type': 'array', 'items': enum(*ACTIONS.keys())}, 'blockers': {'type': 'array', 'items': ref('Blocker')}}),
+    'WhtLiability': obj({'currency': currency, **{k: minor for k in ['openingMinor', 'creditsMinor', 'remittancesMinor', 'correctionsMinor', 'otherDebitsMinor',
+                                                                      'otherCreditsMinor', 'closingMinor']}, 'identityHolds': bool_, 'negative': bool_},
+                        extra={'description': 'opening + credits − remittances + corrections − otherDebits + otherCredits = closing (ledger 2310, posted journals only).'}),
+    'WhtScheduleLine': obj({'sourceJournalId': uuid, 'sourceJournalReference': str_, 'sourceLineNo': {'type': 'integer', 'minimum': 1},
+                            'sourceType': enum(*L['JOURNAL_SOURCE_TYPES']), 'sourceId': str_,
+                            'classification': {'type': ['string', 'null'], 'enum': WHT_CLASS + [None]}, 'investmentId': nuuid, 'investmentReference': nstr,
+                            'accountId': nuuid, 'accountReference': nstr, 'currency': currency, 'amountMinor': minor_pos, 'sourceTaxMinor': nminor,
+                            'taxableBaseMinor': nminor, 'whtPolicyCode': nstr, 'whtRateBps': nint, 'creditPostedOn': date, 'state': enum(*WHT_LINE_STATES),
+                            'batchId': nuuid, 'batchReference': nstr, 'batchStatus': {'type': ['string', 'null'], 'enum': WHT_BATCH_STATUSES + [None]}}),
+    'WhtSchedule': obj({'currency': currency, 'periodStart': date, 'periodEnd': date, 'unit': enum('MINOR'), 'minorUnitScale': nint,
+                        'liability': ref('WhtLiability'),
+                        'totals': obj({'creditCount': {'type': 'integer', 'minimum': 0}, **{k: minor for k in ['eligibleMinor', 'allocatedMinor', 'remittedMinor',
+                                                                                                                'unclassifiedMinor', 'sourceMismatchMinor']}}),
+                        'complete': bool_,
+                        'proposal': {'oneOf': [obj({'whtPolicyCode': str_, 'allocationCount': {'type': 'integer', 'minimum': 0}, 'amountMinor': minor, 'scheduleHash': nsha}),
+                                               {'type': 'null'}], 'description': 'Only with ?whtPolicyCode: what prepare would pin now.'},
+                        'blockers': {'type': 'array', 'items': ref('Blocker')}, 'lines': {'type': 'array', 'items': ref('WhtScheduleLine')}}),
+})
+wht_item = obj({'id': uuid, 'batchReference': {'type': 'string', 'pattern': '^SFW-[0-9A-HJKMNP-TV-Z]{10}$'}, 'status': enum(*WHT_BATCH_STATUSES), 'version': version,
+                'etag': etag, 'currency': currency, 'authorityCode': str_, 'periodStart': date, 'periodEnd': date, 'amountMinor': minor_pos,
+                'allocationCount': {'type': 'integer', 'minimum': 1}, 'scheduleHash': sha, 'whtPolicyCode': str_,
+                'policyBasis': enum('RELEASE_DECISION', 'SYNTHETIC_TEST_ONLY'), 'releaseDecisionId': nuuid, 'clearingAccountCode': {'type': 'string', 'pattern': '^[0-9]{4}$'},
+                'preparedByStaffId': uuid, 'createdAt': ts, 'authorizedAt': nts, 'settledAt': nts,
+                'failureCode': {'type': ['string', 'null'], 'enum': WHT_FAILURE_CODES + [None]}, 'referenceMasked': masked, 'valueDate': ndate, 'journalId': nuuid,
+                'cancelReasonCode': {'type': ['string', 'null'], 'enum': WHT_CANCEL_REASONS + [None]}, 'cancelledAt': nts,
+                'correctionReasonCode': {'type': ['string', 'null'], 'enum': WHT_CORRECTION_REASONS + [None]}, 'correctionJournalId': nuuid, 'correctedAt': nts})
+WHT_ACTS = ROUTE_ACTIONS['wht']
+schemas['WhtBatchItem'] = wht_item
+schemas['WhtBatchPage'] = page_of('WhtBatchItem')
+schemas['WhtBatchDetail'] = merge(wht_item, obj({
+    'allocations': {'type': 'array', 'items': obj({'lineNo': {'type': 'integer', 'minimum': 1}, 'sourceJournalId': uuid, 'sourceLineNo': {'type': 'integer', 'minimum': 1},
+                                                   'sourceType': str_, 'classification': enum(*WHT_CLASS), 'investmentId': nuuid, 'accountId': nuuid, 'currency': currency,
+                                                   'amountMinor': minor_pos, 'whtPolicyCode': str_, 'whtRateBps': int_, 'taxableBaseMinor': minor, 'creditPostedOn': date,
+                                                   'active': bool_, 'releasedAt': nts, 'releaseReason': {'type': ['string', 'null'], 'enum': ['CANCELLED', 'FAILED', 'CORRECTED', None]}})},
+    'journals': {'type': 'array', 'maxItems': 2, 'items': obj({'id': uuid, 'journalReference': str_, 'postingTemplate': enum('WHT_REMITTANCE_POSTED', 'WHT_REMITTANCE_CORRECTED'), 'postedAt': ts})},
+    'history': history, 'availableActions': actions_of(*WHT_ACTS), 'stepUp': steps_of(*WHT_ACTS)}))
+schemas['WhtBatchPrepareBody'] = obj({'currency': new_currency, 'periodStart': date, 'periodEnd': date,
+                                      'whtPolicyCode': {'type': 'string', 'minLength': 3, 'maxLength': 40}, 'authorityCode': {'type': 'string', 'pattern': '^[A-Z0-9][A-Z0-9_-]{1,39}$'},
+                                      'clearingAccountCode': {'type': 'string', 'pattern': '^[0-9]{4}$'}, 'expectedAmountMinor': minor_pos, 'expectedScheduleHash': sha})
+schemas['WhtBatchChangeBody'] = {'oneOf': [
+    reason_only('WHT_REMITTANCE_AUTHORIZE'),
+    reason_only('WHT_REMITTANCE_CANCEL', {'reasonCode': enum(*WHT_CANCEL_REASONS)}),
+    reason_only('WHT_REMITTANCE_CORRECTION', {'reasonCode': enum(*WHT_CORRECTION_REASONS)}),
+    reason_only('WHT_REMITTANCE_SETTLE', {'outcome': enum('POSTED'), 'evidence': obj({
+        'statementLineId': {**uuid, 'description': 'The imported DEBIT statement line of the manual bank transfer.'},
+        'bankReference': {**safe_ref, 'description': 'The bank reference as printed; stored only as keyed digests + masked tail, never returned.'},
+        'valueDate': date, 'evidenceReference': {**safe_ref, 'maxLength': 200, 'description': 'Signed evidence / filing reference (metadata only).'}})}),
+    reason_only('WHT_REMITTANCE_SETTLE', {'outcome': enum('FAILED'), 'failureCode': enum(*WHT_FAILURE_CODES), 'evidenceReference': safe_ref}),
+]}
+schemas['OpeningState'] = obj({'policyId': enum('POL-13'), 'registerStatus': str_, 'scope': str_, 'readiness': enum(*OPENING_READINESS), 'blocker': nblocker,
+                               'decision': {'oneOf': [obj({k: v for k, v in decision_view['properties'].items() if k not in ('approvedValueSha256', 'scope')}), {'type': 'null'}]},
+                               'cutoffDate': ndate, 'firstLedgerActivityAt': nts, 'unit': enum('MINOR'),
+                               'rows': {'type': 'array', 'items': obj({'currency': currency, 'ledgerAccountCode': {'type': 'string', 'pattern': '^[0-9]{4}$'},
+                                                                         'recordedMinor': nminor, 'ledgerMinor': nminor,
+                                                                         'status': enum('NOT_RECORDED', 'NOT_IN_RECORD', 'MATCH', 'MISMATCH')})},
+                               'checklist': {'type': 'array', 'minItems': 6, 'maxItems': 6, 'items': obj({'id': enum(*OPENING_CHECKLIST), 'item': str_,
+                                                                                                         'satisfied': {'type': ['boolean', 'null'], 'description': 'null = manual sign-off, not derivable.'}})}})
+amount_state = obj({'minor': {**nminor, 'description': 'null exactly when state = UNKNOWN.'}, 'state': enum(*BALANCE_STATES)})
+schemas['BalanceAmount'] = amount_state
+schemas['BalanceContract'] = obj({
+    'accountId': uuid, 'accountReference': str_, 'accountStatus': str_, 'asOf': ts, 'contractVersion': enum('balance-contract/1'), 'unit': enum('MINOR'),
+    'openingState': enum('RELEASED', 'NOT_RELEASED'),
+    'balances': {'type': 'array', 'items': obj({'currency': currency, 'minorUnitScale': nint, 'projectionStatus': enum('CONSISTENT', 'NO_ACTIVITY', 'INCONSISTENT'),
+                                                 'completeness': enum('COMPLETE', 'INCOMPLETE', 'UNKNOWN'),
+                                                 'completenessReasons': {'type': 'array', 'items': enum('PROJECTION_INCONSISTENT', 'OPENING_STATE_NOT_RELEASED')},
+                                                 'pendingMovementsExcluded': {'type': 'integer', 'minimum': 0}, 'available': ref('BalanceAmount'), 'posted': ref('BalanceAmount'),
+                                                 'reserved': ref('BalanceAmount'), 'postedPrincipal': ref('BalanceAmount'), 'identity': str_,
+                                                 'mismatches': {'type': 'array', 'items': str_}})},
+    'reservations': {'type': 'array', 'items': obj({'reservationId': uuid, 'sourceType': enum('INVESTMENT', 'WITHDRAWAL'), 'sourceId': uuid, 'sourceReference': nstr,
+                                                     'sourceStatus': nstr, 'currency': currency, 'amountMinor': minor_pos, 'reservedAt': ts,
+                                                     'consumedBy': enum('INVESTMENT_BOOK', 'TRANSACTION_SETTLE'), 'consumeBlockers': {'type': 'array', 'items': ref('Blocker')},
+                                                     'releasedBy': enum('INVESTMENT_FUNDING_RELEASE', 'TRANSACTION_SETTLE (outcome FAILED)'),
+                                                     'releaseBlockers': {'type': 'array', 'items': ref('Blocker')}, 'ledgerEffectOnRelease': str_})},
+    'viewerCanReadReservations': bool_})
+# Approval Center safe summary: the WHT keys of approval.service safePayload (never the reference digests).
+for k, v in {'batchReference': str_, 'authorityCode': str_, 'allocationCount': int_, 'scheduleHash': sha, 'clearingAccountCode': str_,
+             'referenceMasked': masked, 'journalId': nuuid}.items():
+    schemas['A4A5ApprovalDetails']['properties'][k] = v
+
 matrix = []
 for fam, acts in ROUTE_ACTIONS.items():
     for a in acts:
@@ -1018,7 +1216,9 @@ for fam, acts in ROUTE_ACTIONS.items():
                                  'checker (investments.funding.verify) verifies posted available cash' if a == 'INVESTMENT_FUNDING_VERIFY' else
                                  'checker (maturities.settlement.verify)' if a == 'MATURITY_SETTLEMENT' else
                                  'checker (investments.redemption.approve) re-verifies the server quote (quoteHash)' if a == 'INVESTMENT_REDEMPTION' else
-                                 'checker (investments.rollover.approve) verifies the recorded consent (consent verifier ≠ capturer) and the quote' if a == 'INVESTMENT_ROLLOVER' else None),
+                                 'checker (investments.rollover.approve) verifies the recorded consent (consent verifier ≠ capturer) and the quote' if a == 'INVESTMENT_ROLLOVER' else
+                                 'checker (transactions.settle.verify) verifies the imported bank DEBIT line (amount, currency, reference digest, value date) before the remittance posts' if a == 'WHT_REMITTANCE_SETTLE' else
+                                 'independent money-flow verifier re-checks the pinned schedule hash and allocations' if a == 'WHT_REMITTANCE_AUTHORIZE' else None),
             'stepUp': {'maker': {'operation': f'governance.request.{a}', 'targetType': s['targetType'],
                                  'targetId': 'currency code' if s['targetType'] == 'ledger_currency' else f'{s["targetType"]} id (path)',
                                  'targetVersion': 'target version (If-Match)', 'payloadHash': 'SHA-256 of the exact request body bytes'},
@@ -1057,6 +1257,13 @@ doc = {
             'immutable term and the approval instant (start date = UTC date of the executing approval, due date = start + tenor, the term\'s '
             'calculation policy, expected return = the policy\'s interest). The API computes these figures itself, so no request or response '
             'changes; a write that disagrees is refused by the database and nothing is posted.\n'
+            '* 0.7.0-a4a5-ops (operational closeout, additive; 0.6.0 is the separate A6/A7 document): GET /finance/release-policy (versioned, '
+            'owner-recorded, insert-only release decisions; a register entry other than the DEC-1/DEC-2 baseline is usable in production only '
+            'when APPROVED in code AND pinned by the release AND recorded intact), WHT payable schedule + controlled MANUAL remittance batches '
+            '(prepare → three-person authorise → evidence-bound settle posting DR 2310 / CR approved clearing → compensating correction), '
+            'POL-13 opening-state comparison (read-only) and the account balance contract balance-contract/1. Every money step is blocked in '
+            'production until the named owner decisions exist (POL-13, POL-16, POL-26 and the policies of each action). No existing operation, '
+            'schema property or status code changed; A4A5ApprovalDetails gained the WHT batch keys.\n'
             '* Every effect is a maker REQUEST (202 + PENDING A2 approval) decided ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject). '
             'Direct writes exist only for non-financial staging: create/patch a DRAFT product, prepare a DRAFT investment or transaction, '
             'import a statement. None of them moves or posts money.\n'

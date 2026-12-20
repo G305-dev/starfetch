@@ -1,0 +1,32 @@
+{
+ "operation": "POST /admin/campaigns/{campaignId}/cancel",
+ "operationId": "cancelCampaign",
+ "status": 422,
+ "variant": "ACTION_BLOCKED-REQUEST_NOT_CANCELLABLE",
+ "description": "422 ACTION_BLOCKED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"4\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "reason": "Campaign withdrawn by marketing."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This request can no longer be cancelled.",
+   "context": {
+    "blockers": [
+     "REQUEST_NOT_CANCELLABLE"
+    ]
+   },
+   "requestId": "714ddf50-41ff-461e-849e-5e104ab9116f"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

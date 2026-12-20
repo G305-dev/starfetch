@@ -1,0 +1,25 @@
+{
+ "operation": "GET /me/notifications/unread-count",
+ "operationId": "getInvestorUnreadCount",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/me/notifications/unread-count",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>"
+  },
+  "body": null
+ },
+ "response": {
+  "data": {
+   "unread": 1,
+   "asOf": "2026-12-17T18:25:24.185Z"
+  },
+  "meta": {
+   "requestId": "0949c549-ded1-48fb-9800-2cd6da0d766e"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

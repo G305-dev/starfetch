@@ -1,0 +1,81 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+ "operationId": "requestWhtRemittanceChange",
+ "status": 202,
+ "note": "Three people: an independent verifier records POST /money-flow-verifications before the approver (finance.wht.approve) decides. Authorisation creates no journal.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "WHT_REMITTANCE_AUTHORIZE",
+   "reason": "June 2027 WHT schedule reconciled to 2310."
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000000951",
+   "action": "WHT_REMITTANCE_AUTHORIZE",
+   "status": "PENDING",
+   "version": 1,
+   "etag": "\"1\"",
+   "emergency": false,
+   "decisionMode": "MAKER_CHECKER",
+   "idempotentReplay": false,
+   "authorizer": null,
+   "target": {
+    "type": "wht_remittance_batch",
+    "id": "00000000-0000-4000-8000-000000001101",
+    "staffId": null,
+    "displayName": null,
+    "version": 1
+   },
+   "maker": {
+    "kind": "STAFF",
+    "staffId": "00000000-0000-4000-8000-000000000901",
+    "displayName": "Synthetic Maker"
+   },
+   "checker": null,
+   "requiredMakerPermission": "finance.wht.prepare",
+   "requiredCheckerPermission": "finance.wht.approve",
+   "reason": "June 2027 WHT schedule reconciled to 2310.",
+   "decisionReason": null,
+   "staleReason": null,
+   "details": {
+    "action": "WHT_REMITTANCE_AUTHORIZE",
+    "batchReference": "SFW-000000012D",
+    "currency": "NGN",
+    "amountMinor": "155821",
+    "allocationCount": 1,
+    "scheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da",
+    "authorityCode": "SYNTH-AUTHORITY",
+    "periodStart": "2027-06-01",
+    "periodEnd": "2027-06-30",
+    "whtPolicyCode": "WHT_10PCT_V1",
+    "clearingAccountCode": "1010",
+    "fromStatus": "DRAFT",
+    "toStatus": "AUTHORIZED"
+   },
+   "authorityNotBefore": null,
+   "createdAt": "2027-07-02T09:30:00.000Z",
+   "expiresAt": "2027-07-09T09:30:00.000Z",
+   "decidedAt": null,
+   "executedAt": null,
+   "executionResult": null,
+   "viewer": {
+    "canApprove": false,
+    "canReject": false,
+    "canCancel": true,
+    "blockedReason": "SELF_APPROVAL",
+    "stepUp": {}
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

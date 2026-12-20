@@ -130,6 +130,7 @@ export const SECURITY_EVENT_CATEGORIES: Record<string, readonly string[]> = {
     'STAFF_APPROVAL_EXPIRED',
     'STAFF_APPROVAL_STALE',
     'STAFF_APPROVAL_DECISION_DENIED',
+    'STAFF_APPROVAL_REQUEST_DENIED',
   ],
 };
 

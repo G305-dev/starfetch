@@ -2648,3 +2648,310 @@ model MoneyFlowVerification {
   @@index([verifierStaffId])
   @@map("money_flow_verifications")
 }
+
+// ── Phase A7 (migration 20261218090000): notifications, campaigns, transactional outbox ──────────────────────────
+// Scalar-only models (no Prisma relations): integrity triggers + key-custody guards (ADMIN_A7_AUTHZ_GUARDS.sql) own the rules.
+
+model NotificationTemplate {
+  id               String   @id @db.Uuid
+  templateKey      String   @unique @db.VarChar(64)
+  name             String   @db.VarChar(120)
+  category         String   @db.VarChar(16)
+  audience         String   @db.VarChar(8)
+  eventType        String?  @unique @db.VarChar(48)
+  status           String   @default("ACTIVE") @db.VarChar(10)
+  activeVersionId  String?  @db.Uuid
+  version          Int      @default(1)
+  createdByStaffId String?  @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence    String?
+
+  @@map("notification_templates")
+}
+
+model NotificationTemplateVersion {
+  id                String    @id @db.Uuid
+  templateId        String    @db.Uuid
+  versionNo         Int
+  status            String    @default("DRAFT") @db.VarChar(12)
+  channels          String[]  @db.VarChar(8)
+  subject           String?   @db.VarChar(200)
+  bodyText          String?
+  inAppTitle        String    @db.VarChar(120)
+  inAppBody         String    @db.VarChar(1000)
+  ctaUrl            String?   @db.VarChar(500)
+  variables         String[]  @default([]) @db.VarChar(40)
+  contentHash       String    @db.Char(64)
+  createdByStaffId  String?   @db.Uuid
+  approvalRequestId String?   @unique @db.Uuid
+  approvedByStaffId String?   @db.Uuid
+  approvedAt        DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@unique([templateId, versionNo])
+  @@map("notification_template_versions")
+}
+
+model NotificationRequest {
+  id                  String    @id @db.Uuid
+  kind                String    @db.VarChar(8)
+  reference           String    @unique @db.VarChar(24)
+  name                String    @db.VarChar(120)
+  objective           String?   @db.VarChar(24)
+  status              String    @default("DRAFT") @db.VarChar(12)
+  currentVersionId    String?   @db.Uuid
+  version             Int       @default(1)
+  createdByStaffId    String    @db.Uuid
+  approvalRequestId   String?   @db.Uuid
+  approvedVersionId   String?   @db.Uuid
+  approvedBindingHash String?   @db.Char(64)
+  approvedAt          DateTime? @db.Timestamptz(3)
+  publishedAt         DateTime? @db.Timestamptz(3)
+  publishedByStaffId  String?   @db.Uuid
+  scheduledFor        DateTime? @db.Timestamptz(3)
+  cancelledAt         DateTime? @db.Timestamptz(3)
+  cancelledByStaffId  String?   @db.Uuid
+  cancelReason        String?   @db.VarChar(2000)
+  fanoutCursor        String?   @db.Uuid
+  fanoutStartedAt     DateTime? @db.Timestamptz(3)
+  fanoutCompletedAt   DateTime? @db.Timestamptz(3)
+  recipientCount      Int?
+  fanoutRecipientLimit Int?
+  fanoutHoldReason    String?   @db.VarChar(48)
+  fanoutHeldAt        DateTime? @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence       String?
+
+  @@index([kind, status, createdAt], map: "notification_requests_status_idx")
+  @@map("notification_requests")
+}
+
+model NotificationRequestVersion {
+  id                String    @id @db.Uuid
+  requestId         String    @db.Uuid
+  versionNo         Int
+  templateVersionId String    @db.Uuid
+  contentHash       String    @db.Char(64)
+  purpose           String    @db.VarChar(500)
+  productId         String?   @db.Uuid
+  variables         Json      @default("{}")
+  audience          Json
+  channels          String[]  @db.VarChar(8)
+  scheduledFor      DateTime? @db.Timestamptz(3)
+  bindingHash       String    @db.Char(64)
+  createdByStaffId  String    @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@unique([requestId, versionNo])
+  @@map("notification_request_versions")
+}
+
+model NotificationSettingsVersion {
+  id                 String   @id @db.Uuid
+  versionNo          Int      @unique
+  settings           Json
+  settingsHash       String   @db.Char(64)
+  approvalRequestId  String   @unique @db.Uuid
+  requestedByStaffId String   @db.Uuid
+  approvedByStaffId  String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence      String?
+
+  @@map("notification_settings_versions")
+}
+
+model NotificationEvent {
+  id                String   @id @db.Uuid
+  eventType         String   @db.VarChar(48)
+  sourceType        String   @db.VarChar(40)
+  sourceId          String   @db.VarChar(80)
+  audience          String   @db.VarChar(8)
+  approvalRequestId String?  @db.Uuid
+  dedupeKey         String   @unique @db.VarChar(200)
+  data              Json     @default("{}")
+  recipientCount    Int      @default(0)
+  occurredAt        DateTime @db.Timestamptz(3)
+  insertTxid        BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@index([eventType, occurredAt], map: "notification_events_type_idx")
+  @@map("notification_events")
+}
+
+model NotificationMessage {
+  id                String   @id @db.Uuid
+  eventId           String?  @db.Uuid
+  requestId         String?  @db.Uuid
+  requestVersionId  String?  @db.Uuid
+  recipientKind     String   @db.VarChar(8)
+  recipientUserId   String?  @db.Uuid
+  recipientStaffId  String?  @db.Uuid
+  category          String   @db.VarChar(16)
+  templateVersionId String   @db.Uuid
+  contentHash       String   @db.Char(64)
+  variables         Json     @default("{}")
+  dedupeKey         String   @unique @db.VarChar(200)
+  insertTxid        BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("notification_messages")
+}
+
+model NotificationDelivery {
+  id                String    @id @db.Uuid
+  messageId         String    @db.Uuid
+  channel           String    @db.VarChar(8)
+  generation        Int       @default(1)
+  status            String    @default("QUEUED") @db.VarChar(12)
+  attemptCount      Int       @default(0)
+  nextAttemptAt     DateTime? @db.Timestamptz(3)
+  leaseToken        String?   @db.Uuid
+  leaseExpiresAt    DateTime? @db.Timestamptz(3)
+  lastErrorCode     String?   @db.VarChar(48)
+  emailMessageId    String?   @db.VarChar(160)
+  suppressionReason String?   @db.VarChar(40)
+  retryOfDeliveryId String?   @db.Uuid
+  retryApprovalId   String?   @unique @db.Uuid
+  queuedAt          DateTime  @default(now()) @db.Timestamptz(3)
+  acceptedAt        DateTime? @db.Timestamptz(3)
+  deliveredAt       DateTime? @db.Timestamptz(3)
+  readAt            DateTime? @db.Timestamptz(3)
+  failedAt          DateTime? @db.Timestamptz(3)
+  cancelledAt       DateTime? @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @db.Timestamptz(3)
+  insertTxid        BigInt    @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+
+  @@unique([messageId, channel, generation], map: "notification_deliveries_message_channel_generation_key")
+  @@index([status, channel, updatedAt], map: "notification_deliveries_status_idx")
+  @@map("notification_deliveries")
+}
+
+model NotificationDeliveryAttempt {
+  id          String    @id @db.Uuid
+  deliveryId  String    @db.Uuid
+  attemptNo   Int
+  leaseToken  String    @db.Uuid
+  workerRunId String    @db.VarChar(64)
+  startedAt   DateTime  @db.Timestamptz(3)
+  finishedAt  DateTime? @db.Timestamptz(3)
+  outcome     String?   @db.VarChar(20)
+  errorCode   String?   @db.VarChar(48)
+
+  @@unique([deliveryId, attemptNo], map: "notification_delivery_attempts_delivery_no_key")
+  @@map("notification_delivery_attempts")
+}
+
+model MarketingConsentEvent {
+  id        String   @id @db.Uuid
+  userId    String   @db.Uuid
+  status    String   @db.VarChar(10)
+  source    String   @db.VarChar(24)
+  messageId String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, createdAt], map: "marketing_consent_events_user_idx")
+  @@map("marketing_consent_events")
+}
+
+// ── A4/A5 operational closeout (migration 20261219090000): release decisions + WHT remittance ───────────────────
+// Scalar-only models (no Prisma relations): integrity triggers + key-custody guards (ADMIN_A4A5_AUTHZ_GUARDS.sql) own the rules.
+// a4a5_release_decisions is written ONLY by the database owner (ADMIN_A4A5_RELEASE_DECISION_RECORD.sql); the runtime reads it.
+
+model A4A5ReleaseDecision {
+  id                   String   @id @db.Uuid
+  decisionKey          String   @db.VarChar(16)
+  effectiveVersion     Int
+  supersedesDecisionId String?  @unique(map: "a4a5_release_decisions_supersedes_key") @db.Uuid
+  approvedValue        Json
+  approvedValueSha256  String   @db.Char(64)
+  approverName         String   @db.VarChar(200)
+  approverRole         String   @db.VarChar(200)
+  decidedOn            DateTime @db.Date
+  scope                String   @db.VarChar(2000)
+  evidenceReference    String   @db.VarChar(500)
+  evidenceSha256       String   @db.Char(64)
+  contentHash          String   @db.Char(64)
+  recordedBy           String   @default(dbgenerated("SESSION_USER")) @db.VarChar(128)
+  recordedAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([decisionKey, effectiveVersion], map: "a4a5_release_decisions_key_version_key")
+  @@map("a4a5_release_decisions")
+}
+
+model WhtRemittanceBatch {
+  id                   String    @id @db.Uuid
+  batchReference       String    @unique @db.VarChar(16)
+  currency             String    @db.Char(3)
+  authorityCode        String    @db.VarChar(40)
+  periodStart          DateTime  @db.Date
+  periodEnd            DateTime  @db.Date
+  amountMinor          BigInt
+  allocationCount      Int
+  scheduleHash         String    @db.Char(64)
+  whtPolicyCode        String    @db.VarChar(40)
+  policyBasis          String    @db.VarChar(24)
+  releaseDecisionId    String?   @db.Uuid
+  clearingAccountCode  String    @db.VarChar(8)
+  status               String    @db.VarChar(12)
+  version              Int       @default(1)
+  preparedByStaffId    String    @db.Uuid
+  preparedSessionId    String    @db.Uuid
+  createdTxid          BigInt    @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  authorizeApprovalId  String?   @db.Uuid
+  authorizedAt         DateTime? @db.Timestamptz(3)
+  settleApprovalId     String?   @db.Uuid
+  settledAt            DateTime? @db.Timestamptz(3)
+  failureCode          String?   @db.VarChar(32)
+  statementLineId      String?   @db.Uuid
+  referenceKeyId       String?   @db.VarChar(64)
+  referenceDigest      String?   @db.Char(64)
+  referenceMasked      String?   @db.VarChar(24)
+  valueDate            DateTime? @db.Date
+  evidenceReference    String?   @db.VarChar(200)
+  journalId            String?   @unique @db.Uuid
+  cancelApprovalId     String?   @db.Uuid
+  cancelReasonCode     String?   @db.VarChar(32)
+  cancelledAt          DateTime? @db.Timestamptz(3)
+  correctionApprovalId String?   @db.Uuid
+  correctionReasonCode String?   @db.VarChar(32)
+  correctionJournalId  String?   @unique @db.Uuid
+  correctedAt          DateTime? @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence        String?
+
+  @@index([currency, periodStart, periodEnd], map: "wht_remittance_batches_currency_period_idx")
+  @@map("wht_remittance_batches")
+}
+
+model WhtRemittanceAllocation {
+  id                  String    @id @db.Uuid
+  batchId             String    @db.Uuid
+  lineNo              Int
+  sourceJournalId     String    @db.Uuid
+  sourceLineNo        Int
+  sourceType          String    @db.VarChar(24)
+  investmentId        String    @db.Uuid
+  investmentAccountId String    @db.Uuid
+  currency            String    @db.Char(3)
+  amountMinor         BigInt
+  whtPolicyCode       String    @db.VarChar(40)
+  whtRateBps          Int
+  taxableBaseMinor    BigInt
+  classification      String    @db.VarChar(32)
+  creditPostedOn      DateTime  @db.Date
+  active              Boolean   @default(true)
+  releasedAt          DateTime? @db.Timestamptz(3)
+  releaseReason       String?   @db.VarChar(12)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([batchId, lineNo], map: "wht_remittance_allocations_batch_line_key")
+  @@index([investmentId], map: "wht_remittance_allocations_investment_idx")
+  @@map("wht_remittance_allocations")
+}

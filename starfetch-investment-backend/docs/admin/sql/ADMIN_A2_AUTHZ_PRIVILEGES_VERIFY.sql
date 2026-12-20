@@ -26,7 +26,10 @@ DECLARE
   protected text[] := ARRAY['staff_sessions', 'staff_step_up_grants', 'admin_approval_requests', 'staff_role_assignments',
                             'staff_role_approvals', 'staff_accounts', 'staff_mfa_factors', 'staff_password_resets',
                             'staff_auth_challenges'];
-  auditor_fns text[] := ARRAY['admin_authz.verify_ledger(bigint,bigint)', 'admin_authz.reconcile()', 'admin_authz.ledger_entries(bigint,integer)'];
+  -- a7_monitor_stats(): A7 outbox aggregates (counts / ages only) for the independent monitor; present only once
+  -- ADMIN_A7_AUTHZ_GUARDS.sql is installed (an absent function is simply not enumerated below).
+  auditor_fns text[] := ARRAY['admin_authz.verify_ledger(bigint,bigint)', 'admin_authz.reconcile()', 'admin_authz.ledger_entries(bigint,integer)',
+                              'admin_authz.a7_monitor_stats()'];
 BEGIN
   -- Phase A3: once its migration exists, the A3 tables are protected too (custody SELECT + custody guard).
   IF to_regclass('public.investment_accounts') IS NOT NULL THEN
@@ -57,13 +60,21 @@ BEGIN
     IF to_regclass('public.investment_interest_periods') IS NOT NULL THEN
       protected := protected || ARRAY['investment_interest_periods', 'money_flow_verifications'];
     END IF;
+    -- Operational closeout (m30): the guarded WHT batches; allocations and release decisions are custody read-only.
+    IF to_regclass('public.wht_remittance_batches') IS NOT NULL THEN
+      protected := protected || ARRAY['wht_remittance_batches'];
+      FOREACH t IN ARRAY ARRAY['wht_remittance_allocations', 'a4a5_release_decisions'] LOOP
+        read_only := read_only || t;
+        IF NOT has_table_privilege(z, format('public.%I', t), 'SELECT') THEN diffs := diffs || format('%s lacks SELECT on %s', z, t); END IF;
+      END LOOP;
+    END IF;
     FOR r IN SELECT c.relname, t.tgname, p.pronamespace::regnamespace::text nsp
                FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
               WHERE c.relnamespace = 'public'::regnamespace AND t.tgname = 'zz_authz_evidence_guard'
                 AND c.relname IN ('products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions',
                                   'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements',
                                   'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods',
-                                  'money_flow_verifications') LOOP
+                                  'money_flow_verifications', 'wht_remittance_batches') LOOP
       IF r.nsp <> 'admin_authz' THEN
         diffs := diffs || format('%s.%s still uses the fail-closed placeholder (run ADMIN_A4A5_AUTHZ_GUARDS.sql)', r.relname, r.tgname);
       END IF;
@@ -79,6 +90,22 @@ BEGIN
       IF has_table_privilege(z, format('public.%I', t), 'INSERT') OR has_table_privilege(z, format('public.%I', t), 'UPDATE')
          OR has_table_privilege(z, format('public.%I', t), 'DELETE') THEN
         diffs := diffs || format('%s may write %s', z, t);
+      END IF;
+    END LOOP;
+  END IF;
+  -- Phase A7: once migration 29 exists, the ten A7 tables are protected too (placeholder = difference until
+  -- ADMIN_A7_AUTHZ_GUARDS.sql runs).
+  IF to_regclass('public.notification_deliveries') IS NOT NULL THEN
+    protected := protected || ARRAY['notification_templates', 'notification_template_versions', 'notification_requests', 'notification_request_versions',
+                                    'notification_settings_versions', 'notification_events', 'notification_messages', 'notification_deliveries',
+                                    'notification_delivery_attempts', 'marketing_consent_events'];
+    FOREACH t IN ARRAY ARRAY['notification_templates', 'notification_template_versions', 'notification_requests', 'notification_request_versions',
+                             'notification_settings_versions', 'notification_events', 'notification_messages', 'notification_deliveries',
+                             'notification_delivery_attempts', 'marketing_consent_events'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_trigger tg JOIN pg_proc p ON p.oid = tg.tgfoid
+                      WHERE tg.tgrelid = format('public.%I', t)::regclass AND tg.tgname = 'zz_authz_evidence_guard' AND tg.tgenabled = 'O'
+                        AND p.pronamespace = 'admin_authz'::regnamespace) THEN
+        diffs := diffs || format('%s.zz_authz_evidence_guard missing or still the fail-closed placeholder (run ADMIN_A7_AUTHZ_GUARDS.sql)', t);
       END IF;
     END LOOP;
   END IF;

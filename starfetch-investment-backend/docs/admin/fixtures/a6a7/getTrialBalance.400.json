@@ -1,0 +1,82 @@
+{
+ "operation": "GET /admin/finance/trial-balance",
+ "operationId": "getTrialBalance",
+ "status": 400,
+ "variant": "VALIDATION_FAILED",
+ "description": "400 VALIDATION_FAILED",
+ "request": {
+  "path": "/api/v1/admin/finance/trial-balance",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "54b695f6-3b14-4dcd-8fa9-196f1abf6f8b",
+    "displayName": "Synthetic fin6",
+    "role": "STAFF",
+    "roles": [
+     "FINANCE"
+    ],
+    "permissions": [
+     "approvals.read",
+     "finance.adjustment.request",
+     "finance.approve",
+     "finance.read",
+     "finance.reconcile",
+     "finance.reconcile.approve",
+     "finance.statement-import",
+     "investments.approve",
+     "investments.book",
+     "investments.funding.verify",
+     "investments.prepare",
+     "investments.read",
+     "investments.redemption.approve",
+     "investments.redemption.request",
+     "investments.rollover.approve",
+     "investments.rollover.request",
+     "investors.read",
+     "maturities.read",
+     "maturities.settlement.request",
+     "maturities.settlement.verify",
+     "money-flows.verify",
+     "products.approve",
+     "products.deactivate.request",
+     "products.draft",
+     "products.publish",
+     "products.rate-change.request",
+     "products.read",
+     "transactions.approve",
+     "transactions.prepare",
+     "transactions.read",
+     "transactions.reverse.approve",
+     "transactions.reverse.request",
+     "transactions.settle.request",
+     "transactions.settle.verify"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:16:01.000Z",
+    "idleExpiresAt": "2026-11-27T10:16:01.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:01:01.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "0df2d31e-3dcf-4266-a60c-3d7874942234"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "VALIDATION_FAILED",
+   "message": "currency is required (one explicit currency; no FX conversion is performed).",
+   "requestId": "5c3d1668-e1d2-4aec-addf-b9aaf412ab2c"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

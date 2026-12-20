@@ -666,6 +666,170 @@ fx('listProducts.503', 'get', '/products', 503, error=err('FEATURE_UNAVAILABLE',
 fx('requestInvestmentChange.503.dependency', 'post', '/investments/{investmentId}/change-requests', 503,
    error=err('FEATURE_UNAVAILABLE', 'This feature is not available.', {'feature': 'FINANCIAL_LEDGER'}), note='A4 on, A5 off: funding/booking need the ledger.')
 
+# ── 0.7.0-a4a5-ops: operational closeout fixtures (synthetic; one coherent WHT flow on the SFV-301 maturity settlement) ──
+import hashlib as _hl, re as _re
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SNAP = json.load(open(os.path.join(_HERE, 'a4a5_ops_runtime_snapshot.json'), encoding='utf-8'))
+_OPS_SRC = open(os.path.join(_HERE, '..', '..', '..', 'src', 'modules', 'admin', 'a4a5', 'a4a5-operational.service.ts'), encoding='utf-8').read()
+OS_ITEMS = _re.findall(r"\{ id: '(OS-\d)', item: '((?:[^'\\]|\\.)*)' \}", _OPS_SRC)
+OS_SCOPE = _re.search(r"scope: '((?:[^'\\]|\\.)*)',\n\s+readiness", _OPS_SRC).group(1)
+assert len(OS_ITEMS) == 6, 'cannot read OPENING_STATE_CHECKLIST'
+POL13 = next(p for p in doc['x-starfetch-policy-register'] if p['id'] == 'POL-13')['status']
+blk_of = lambda mode, a: next(x for x in _SNAP[mode]['actions'] if x['action'] == a)['blockers']
+T_WHT_PREP, T_WHT_AUTH, T_WHT_POST, T_WHT_CORR = '2027-07-02T09:00:00.000Z', '2027-07-02T11:00:00.000Z', '2027-07-05T15:00:00.000Z', '2027-07-09T10:00:00.000Z'
+fx('getReleasePolicy.200.production', 'get', '/finance/release-policy', 200, {**{k: v for k, v in _SNAP['production'].items() if k != 'entries' and k != 'actions'},
+   'asOf': T_WHT_PREP, 'entries': _SNAP['production']['entries'], 'actions': _SNAP['production']['actions']},
+   note='Production, no owner decision recorded (the state today): DEC-1/DEC-2 entries BASELINE_APPROVED, everything else BLOCKED. Runtime snapshot (dump-a4a5-ops-runtime.ts).')
+fx('getReleasePolicy.200.synthetic', 'get', '/finance/release-policy', 200, {**{k: v for k, v in _SNAP['synthetic'].items() if k != 'entries' and k != 'actions'},
+   'asOf': T_WHT_PREP, 'entries': _SNAP['synthetic']['entries'], 'actions': _SNAP['synthetic']['actions']},
+   note='ADMIN_A4A5_POLICY_MODE=synthetic-test-only in a synthetic environment (ignored in production).')
+
+BATCH, JRN_MAT, JRN_WHT, JRN_WHT_C, WHT_LINE = U(1101), U(603), U(1111), U(1112), U(1121)
+WHT_REF = ref('SFW', 1101)
+WHT_AMT, WHT_BASE = '155821', '1558219'
+alloc = {'lineNo': 1, 'sourceJournalId': JRN_MAT, 'sourceLineNo': 4, 'sourceType': 'MATURITY_SETTLEMENT', 'investmentId': INV, 'investmentAccountId': ACCT, 'currency': 'NGN',
+         'amountMinor': WHT_AMT, 'whtPolicyCode': 'WHT_10PCT_V1', 'whtRateBps': 1000, 'taxableBaseMinor': WHT_BASE, 'classification': 'INTEREST_AT_MATURITY', 'creditPostedOn': '2027-06-02'}
+WHT_HASH = _hl.sha256('\n'.join('|'.join(str(alloc[k]) for k in ['lineNo', 'sourceJournalId', 'sourceLineNo', 'sourceType', 'investmentId', 'investmentAccountId', 'currency',
+                                                                   'amountMinor', 'whtPolicyCode', 'whtRateBps', 'taxableBaseMinor', 'classification', 'creditPostedOn'])
+                                  for _ in [0]).encode()).hexdigest()
+sched_line = lambda state, batch=None: {'sourceJournalId': JRN_MAT, 'sourceJournalReference': ref('SFL', 603), 'sourceLineNo': 4, 'sourceType': 'MATURITY_SETTLEMENT', 'sourceId': MAT,
+                                        'classification': 'INTEREST_AT_MATURITY', 'investmentId': INV, 'investmentReference': ref('SFV', 301), 'accountId': ACCT, 'accountReference': ACCT_REF,
+                                        'currency': 'NGN', 'amountMinor': WHT_AMT, 'sourceTaxMinor': WHT_AMT, 'taxableBaseMinor': WHT_BASE, 'whtPolicyCode': 'WHT_10PCT_V1', 'whtRateBps': 1000,
+                                        'creditPostedOn': '2027-06-02', 'state': state, 'batchId': batch and BATCH, 'batchReference': batch and WHT_REF, 'batchStatus': batch}
+liab = {'currency': 'NGN', 'openingMinor': '0', 'creditsMinor': WHT_AMT, 'remittancesMinor': '0', 'correctionsMinor': '0', 'otherDebitsMinor': '0', 'otherCreditsMinor': '0',
+        'closingMinor': WHT_AMT, 'identityHolds': True, 'negative': False}
+sched = {'currency': 'NGN', 'periodStart': '2027-06-01', 'periodEnd': '2027-06-30', 'unit': 'MINOR', 'minorUnitScale': 2, 'liability': liab,
+         'totals': {'creditCount': 1, 'eligibleMinor': WHT_AMT, 'allocatedMinor': '0', 'remittedMinor': '0', 'unclassifiedMinor': '0', 'sourceMismatchMinor': '0'}, 'complete': True,
+         'proposal': {'whtPolicyCode': 'WHT_10PCT_V1', 'allocationCount': 1, 'amountMinor': WHT_AMT, 'scheduleHash': WHT_HASH},
+         'blockers': blk_of('synthetic', 'WHT_REMITTANCE_AUTHORIZE'), 'lines': [sched_line('ELIGIBLE')]}
+SCHED_Q = '?currency=NGN&periodStart=2027-06-01&periodEnd=2027-06-30&whtPolicyCode=WHT_10PCT_V1'
+fx('getWhtSchedule.200.eligible', 'get', '/finance/wht/schedule', 200, sched, request={'query': SCHED_Q},
+   note='Synthetic mode, June 2027 closed: the SFV-301 maturity WHT credit (10 % of the gross attributable interest, DEC-2 instructed example) is ELIGIBLE; send proposal.amountMinor + proposal.scheduleHash to prepare.')
+fx('getWhtSchedule.200.production-blocked', 'get', '/finance/wht/schedule', 200, {**sched, 'blockers': blk_of('production', 'WHT_REMITTANCE_AUTHORIZE')}, request={'query': SCHED_Q},
+   note='Production today: the schedule and roll-forward are readable, but remittance is blocked until the named owner decisions (POL-16 / POL-26 / POL-13 …) are recorded and released.')
+fx('getWhtSchedule.200.after-correction', 'get', '/finance/wht/schedule', 200,
+   {**sched, 'liability': {**liab, 'remittancesMinor': WHT_AMT, 'correctionsMinor': WHT_AMT}, 'periodStart': '2027-06-01', 'periodEnd': '2027-07-31'},
+   request={'query': '?currency=NGN&periodStart=2027-06-01&periodEnd=2027-07-31&whtPolicyCode=WHT_10PCT_V1'},
+   note='June–July 2027 after the remittance was posted (DR 2310) and then corrected (CR 2310): 0 + 155821 − 155821 + 155821 = 155821; the credit is ELIGIBLE again for a new batch.')
+
+WACTS = [a['action'] for a in doc['x-starfetch-action-matrix'] if a['route'].startswith('POST /finance/wht/')]
+
+
+def wht_batch(status, version, **kw):
+    b = {'id': BATCH, 'batchReference': WHT_REF, 'status': status, 'version': version, 'etag': f'"{version}"', 'currency': 'NGN', 'authorityCode': 'SYNTH-AUTHORITY',
+         'periodStart': '2027-06-01', 'periodEnd': '2027-06-30', 'amountMinor': WHT_AMT, 'allocationCount': 1, 'scheduleHash': WHT_HASH, 'whtPolicyCode': 'WHT_10PCT_V1',
+         'policyBasis': 'SYNTHETIC_TEST_ONLY', 'releaseDecisionId': None, 'clearingAccountCode': '1010', 'preparedByStaffId': STAFF['maker'], 'createdAt': T_WHT_PREP,
+         'authorizedAt': None, 'settledAt': None, 'failureCode': None, 'referenceMasked': None, 'valueDate': None, 'journalId': None, 'cancelReasonCode': None, 'cancelledAt': None,
+         'correctionReasonCode': None, 'correctionJournalId': None, 'correctedAt': None}
+    b.update(kw)
+    return b
+
+
+def wht_detail(item, applicable, history, journals=(), released=None):
+    d = dict(item)
+    a = {k: v for k, v in alloc.items() if k != 'investmentAccountId'}
+    d['allocations'] = [{**a, 'accountId': ACCT, 'active': released is None, 'releasedAt': released and released[0], 'releaseReason': released and released[1]}]
+    d['allocations'][0] = {k: d['allocations'][0][k] for k in ['lineNo', 'sourceJournalId', 'sourceLineNo', 'sourceType', 'classification', 'investmentId', 'accountId', 'currency',
+                                                               'amountMinor', 'whtPolicyCode', 'whtRateBps', 'taxableBaseMinor', 'creditPostedOn', 'active', 'releasedAt', 'releaseReason']}
+    d['journals'] = list(journals)
+    d['history'] = history
+    d['availableActions'], d['stepUp'] = actions(WACTS, {a: act('UNAVAILABLE', M[a]['makerPermission']) for a in WACTS if a not in applicable},
+                                                 'wht_remittance_batch', BATCH, item['version'])
+    return d
+
+
+H_PREP = {'occurredAt': T_WHT_PREP, 'event': 'WHT_REMITTANCE_BATCH_PREPARED', 'approvalRequestId': None, 'fromStatus': None, 'toStatus': 'DRAFT'}
+H_AUTH = {'occurredAt': T_WHT_AUTH, 'event': 'WHT_REMITTANCE_AUTHORIZED', 'approvalRequestId': U(971), 'fromStatus': 'DRAFT', 'toStatus': 'AUTHORIZED'}
+H_POST = {'occurredAt': T_WHT_POST, 'event': 'WHT_REMITTANCE_POSTED', 'approvalRequestId': U(972), 'fromStatus': 'AUTHORIZED', 'toStatus': 'POSTED'}
+H_CORR = {'occurredAt': T_WHT_CORR, 'event': 'WHT_REMITTANCE_CORRECTED', 'approvalRequestId': U(973), 'fromStatus': 'POSTED', 'toStatus': 'CORRECTED'}
+J_POST = {'id': JRN_WHT, 'journalReference': ref('SFL', 1111), 'postingTemplate': 'WHT_REMITTANCE_POSTED', 'postedAt': T_WHT_POST}
+J_CORR = {'id': JRN_WHT_C, 'journalReference': ref('SFL', 1112), 'postingTemplate': 'WHT_REMITTANCE_CORRECTED', 'postedAt': T_WHT_CORR}
+draft = wht_batch('DRAFT', 1)
+posted = wht_batch('POSTED', 3, authorizedAt=T_WHT_AUTH, settledAt=T_WHT_POST, referenceMasked='****7781', valueDate='2027-07-05', journalId=JRN_WHT)
+corrected = {**posted, 'status': 'CORRECTED', 'version': 4, 'etag': '"4"', 'correctionReasonCode': 'PAYMENT_RETURNED_BY_BANK', 'correctionJournalId': JRN_WHT_C, 'correctedAt': T_WHT_CORR}
+PREP_BODY = {'currency': 'NGN', 'periodStart': '2027-06-01', 'periodEnd': '2027-06-30', 'whtPolicyCode': 'WHT_10PCT_V1', 'authorityCode': 'SYNTH-AUTHORITY',
+             'clearingAccountCode': '1010', 'expectedAmountMinor': WHT_AMT, 'expectedScheduleHash': WHT_HASH}
+fx('prepareWhtRemittanceBatch.201', 'post', '/finance/wht/remittance-batches', 201,
+   wht_detail(draft, ['WHT_REMITTANCE_AUTHORIZE', 'WHT_REMITTANCE_CANCEL'], [H_PREP]), request={'headers': H(), 'body': PREP_BODY},
+   note='Synthetic: SYNTH-AUTHORITY and clearing account 1010 are placeholders — in production both must come from the released POL-26 owner decision (1010 only if Finance confirms it is the actual funding source).')
+fx('prepareWhtRemittanceBatch.422.stale', 'post', '/finance/wht/remittance-batches', 422,
+   error=err('ACTION_BLOCKED', 'This WHT remittance batch cannot be prepared.', {'blockers': ['WHT_SCHEDULE_STALE']}),
+   request={'headers': H(), 'body': {**PREP_BODY, 'expectedAmountMinor': '155820'}}, note='The reviewed amount / hash differ from the current schedule: reload GET /finance/wht/schedule.')
+fx('prepareWhtRemittanceBatch.422.production', 'post', '/finance/wht/remittance-batches', 422,
+   error=err('ACTION_BLOCKED', 'This WHT remittance batch cannot be prepared.', {'blockers': sorted(set(blk_of('production', 'WHT_REMITTANCE_AUTHORIZE')) | {'RELEASE_POLICY_NOT_ACTIVE'})}),
+   request={'headers': H(), 'body': PREP_BODY}, note='Production with no released POL-26 decision.')
+fx('listWhtRemittanceBatches.200', 'get', '/finance/wht/remittance-batches', 200, page([posted]))
+fx('getWhtRemittanceBatch.200.draft', 'get', '/finance/wht/remittance-batches/{batchId}', 200,
+   wht_detail(draft, ['WHT_REMITTANCE_AUTHORIZE', 'WHT_REMITTANCE_CANCEL'], [H_PREP]))
+fx('getWhtRemittanceBatch.200.posted', 'get', '/finance/wht/remittance-batches/{batchId}', 200,
+   wht_detail(posted, ['WHT_REMITTANCE_CORRECTION'], [H_PREP, H_AUTH, H_POST], [J_POST]),
+   note='Posted after the independently verified bank DEBIT line: journal DR 2310 / CR 1010 for 155821; the bank reference is stored only as digests + masked tail.')
+fx('getWhtRemittanceBatch.200.corrected', 'get', '/finance/wht/remittance-batches/{batchId}', 200,
+   wht_detail(corrected, [], [H_PREP, H_AUTH, H_POST, H_CORR], [J_POST, J_CORR], released=(T_WHT_CORR, 'CORRECTED')),
+   note='Compensating mirror journal (DR 1010 / CR 2310); the original journal is untouched; the allocation is released for a new batch.')
+wbase = {'batchReference': WHT_REF, 'currency': 'NGN', 'amountMinor': WHT_AMT, 'allocationCount': 1, 'scheduleHash': WHT_HASH, 'authorityCode': 'SYNTH-AUTHORITY',
+         'periodStart': '2027-06-01', 'periodEnd': '2027-06-30', 'whtPolicyCode': 'WHT_10PCT_V1', 'clearingAccountCode': '1010'}
+fx('requestWhtRemittanceChange.202.authorize', 'post', '/finance/wht/remittance-batches/{batchId}/change-requests', 202,
+   approval('WHT_REMITTANCE_AUTHORIZE', 'wht_remittance_batch', BATCH, 1, {**wbase, 'fromStatus': 'DRAFT', 'toStatus': 'AUTHORIZED'},
+            M['WHT_REMITTANCE_AUTHORIZE']['makerPermission'], M['WHT_REMITTANCE_AUTHORIZE']['checkerPermission'], created='2027-07-02T09:30:00.000Z'),
+   request={'headers': H('"1"', True), 'body': {'action': 'WHT_REMITTANCE_AUTHORIZE', 'reason': 'June 2027 WHT schedule reconciled to 2310.'}},
+   note='Three people: an independent verifier records POST /money-flow-verifications before the approver (finance.wht.approve) decides. Authorisation creates no journal.')
+fx('requestWhtRemittanceChange.202.settle', 'post', '/finance/wht/remittance-batches/{batchId}/change-requests', 202,
+   approval('WHT_REMITTANCE_SETTLE', 'wht_remittance_batch', BATCH, 2, {**wbase, 'fromStatus': 'AUTHORIZED', 'toStatus': 'POSTED', 'outcome': 'POSTED', 'statementLineId': WHT_LINE,
+                                                                         'referenceMasked': '****7781', 'valueDate': '2027-07-05', 'evidenceReference': 'SYNTH-REMITTANCE-RECEIPT-001'},
+            M['WHT_REMITTANCE_SETTLE']['makerPermission'], M['WHT_REMITTANCE_SETTLE']['checkerPermission'], created='2027-07-05T14:00:00.000Z'),
+   request={'headers': H('"2"', True), 'body': {'action': 'WHT_REMITTANCE_SETTLE', 'reason': 'Bank debit for the remittance is on the imported statement.', 'outcome': 'POSTED',
+                                                'evidence': {'statementLineId': WHT_LINE, 'bankReference': 'SYNTHREF7781', 'valueDate': '2027-07-05', 'evidenceReference': 'SYNTH-REMITTANCE-RECEIPT-001'}}},
+   note='The 202 receipt is the A2 approval view; `details` shows the masked reference only (never the digests).')
+fx('requestWhtRemittanceChange.202.correction', 'post', '/finance/wht/remittance-batches/{batchId}/change-requests', 202,
+   approval('WHT_REMITTANCE_CORRECTION', 'wht_remittance_batch', BATCH, 3, {**wbase, 'fromStatus': 'POSTED', 'toStatus': 'CORRECTED', 'reasonCode': 'PAYMENT_RETURNED_BY_BANK', 'journalId': JRN_WHT},
+            M['WHT_REMITTANCE_CORRECTION']['makerPermission'], M['WHT_REMITTANCE_CORRECTION']['checkerPermission'], created='2027-07-08T10:00:00.000Z'),
+   request={'headers': H('"3"', True), 'body': {'action': 'WHT_REMITTANCE_CORRECTION', 'reason': 'Bank returned the remittance payment.', 'reasonCode': 'PAYMENT_RETURNED_BY_BANK'}})
+fx('requestWhtRemittanceChange.422.production', 'post', '/finance/wht/remittance-batches/{batchId}/change-requests', 422,
+   error=err('ACTION_BLOCKED', 'This action is blocked.', {'blockers': blk_of('production', 'WHT_REMITTANCE_AUTHORIZE')}),
+   request={'headers': H('"1"', True), 'body': {'action': 'WHT_REMITTANCE_AUTHORIZE', 'reason': 'June 2027 WHT schedule reconciled to 2310.'}})
+
+checklist = lambda sat: [{'id': i, 'item': t.replace("\\'", "'"), 'satisfied': sat.get(i)} for i, t in OS_ITEMS]
+fx('getOpeningState.200.not-recorded', 'get', '/finance/opening-state', 200, {
+    'policyId': 'POL-13', 'registerStatus': POL13, 'scope': OS_SCOPE.replace("\\'", "'"), 'readiness': 'NOT_RECORDED', 'blocker': 'OPENING_STATE_NOT_RECORDED', 'decision': None,
+    'cutoffDate': None, 'firstLedgerActivityAt': T1, 'unit': 'MINOR',
+    'rows': [{'currency': 'NGN', 'ledgerAccountCode': '1010', 'recordedMinor': None, 'ledgerMinor': '-50000000', 'status': 'NOT_RECORDED'},
+             {'currency': 'NGN', 'ledgerAccountCode': '2010', 'recordedMinor': None, 'ledgerMinor': '50000000', 'status': 'NOT_RECORDED'}],
+    'checklist': checklist({'OS-1': False, 'OS-2': False, 'OS-3': False, 'OS-4': False})},
+   note='No POL-13 owner decision: nothing is an opening balance; recorded figures are null (unknown, never zero). ledgerMinor is credit-positive (an asset debit balance is negative).')
+fx('getOpeningState.200.recorded-not-released', 'get', '/finance/opening-state', 200, {
+    'policyId': 'POL-13', 'registerStatus': POL13, 'scope': OS_SCOPE.replace("\\'", "'"), 'readiness': 'RECORDED_NOT_RELEASED', 'blocker': 'OPENING_STATE_NOT_RECORDED',
+    'decision': {'decisionId': U(1131), 'effectiveVersion': 1, 'approverName': 'Synthetic Finance Owner', 'approverRole': 'Synthetic Head of Finance', 'decidedOn': '2026-11-30',
+                 'evidenceReference': 'SYNTH-OPENING-POSITION-001', 'intact': True},
+    'cutoffDate': '2026-11-30', 'firstLedgerActivityAt': None, 'unit': 'MINOR',
+    'rows': [{'currency': 'NGN', 'ledgerAccountCode': '1010', 'recordedMinor': '0', 'ledgerMinor': '0', 'status': 'MATCH'},
+             {'currency': 'NGN', 'ledgerAccountCode': '2010', 'recordedMinor': '0', 'ledgerMinor': '0', 'status': 'MATCH'}],
+    'checklist': checklist({'OS-1': True, 'OS-2': True, 'OS-3': True, 'OS-4': False})},
+   note='SYNTHETIC decision (not a real approval): a new-business-only zero position at the cut-off matches the ledger; still blocked until POL-13 is APPROVED in code and pinned by the release.')
+
+amt = lambda v, s: {'minor': v, 'state': s}
+fx('getAccountBalanceContract.200', 'get', '/finance/balance-contract/{accountId}', 200, {
+    'accountId': ACCT, 'accountReference': ACCT_REF, 'accountStatus': 'ACTIVE', 'asOf': T_INV_FUNDED, 'contractVersion': 'balance-contract/1', 'unit': 'MINOR', 'openingState': 'NOT_RELEASED',
+    'balances': [{'currency': 'NGN', 'minorUnitScale': 2, 'projectionStatus': 'CONSISTENT', 'completeness': 'INCOMPLETE', 'completenessReasons': ['OPENING_STATE_NOT_RELEASED'],
+                  'pendingMovementsExcluded': 0, 'available': amt('25000000', 'LEDGER_ONLY'), 'posted': amt('50000000', 'LEDGER_ONLY'), 'reserved': amt('25000000', 'LEDGER_ONLY'),
+                  'postedPrincipal': amt('0', 'LEDGER_ONLY'), 'identity': 'available + reserved = posted (cash, ledger account 2010); principal (2020) is disjoint', 'mismatches': []}],
+    'reservations': [{'reservationId': RES, 'sourceType': 'INVESTMENT', 'sourceId': INV, 'sourceReference': ref('SFV', 301), 'sourceStatus': 'FUNDED', 'currency': 'NGN',
+                      'amountMinor': '25000000', 'reservedAt': T_INV_FUNDED, 'consumedBy': 'INVESTMENT_BOOK', 'consumeBlockers': blk_of('production', 'INVESTMENT_BOOK'),
+                      'releasedBy': 'INVESTMENT_FUNDING_RELEASE', 'releaseBlockers': blk_of('production', 'INVESTMENT_FUNDING_RELEASE'),
+                      'ledgerEffectOnRelease': 'none (cash never left 2010; reservation RELEASED, available restored)'}],
+    'viewerCanReadReservations': True},
+   note='Production-like: figures come from posted journals but are LEDGER_ONLY until the POL-13 opening state is released — show them with the "ledger only" label, never as verified.')
+fx('getAccountBalanceContract.200.unknown', 'get', '/finance/balance-contract/{accountId}', 200, {
+    'accountId': ACCT, 'accountReference': ACCT_REF, 'accountStatus': 'ACTIVE', 'asOf': T2, 'contractVersion': 'balance-contract/1', 'unit': 'MINOR', 'openingState': 'NOT_RELEASED',
+    'balances': [{'currency': 'NGN', 'minorUnitScale': 2, 'projectionStatus': 'INCONSISTENT', 'completeness': 'UNKNOWN',
+                  'completenessReasons': ['PROJECTION_INCONSISTENT', 'OPENING_STATE_NOT_RELEASED'], 'pendingMovementsExcluded': 0,
+                  'available': amt(None, 'UNKNOWN'), 'posted': amt(None, 'UNKNOWN'), 'reserved': amt(None, 'UNKNOWN'), 'postedPrincipal': amt(None, 'UNKNOWN'),
+                  'identity': 'available + reserved = posted (cash, ledger account 2010); principal (2020) is disjoint', 'mismatches': ['POSITION_CASH_NE_JOURNALS']}],
+    'reservations': [], 'viewerCanReadReservations': True},
+   note='Projection disagrees with the journals: every amount is UNKNOWN (null) — render "unknown", never 0.')
+fx('getWhtSchedule.503', 'get', '/finance/wht/schedule', 503, error=err('FEATURE_UNAVAILABLE', 'This feature is not available.', {'feature': 'FINANCIAL_LEDGER'}),
+   note='Also the answer during A4/A5 read-only inspection (ADMIN_A4A5_READ_ONLY_ENABLED): the operational closeout routes are NOT in the 15-route allowlist.')
+
 # ── 0.5.1: request instants ──
 CREATED = {'requestProductChange.202': '2026-12-01T09:15:00.000Z', 'requestInvestmentChange.202': '2026-12-01T10:35:00.000Z',
            'requestTransactionChange.202.settle': '2026-12-01T10:00:00.000Z', 'requestReconciliationChange.202': '2026-12-02T08:20:00.000Z',

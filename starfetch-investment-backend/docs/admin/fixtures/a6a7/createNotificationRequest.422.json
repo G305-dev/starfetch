@@ -1,0 +1,48 @@
+{
+ "operation": "POST /admin/notifications/requests",
+ "operationId": "createNotificationRequest",
+ "status": 422,
+ "variant": "ACTION_BLOCKED-TEMPLATE_CATEGORY_MISMATCH",
+ "description": "422 ACTION_BLOCKED",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Service notice",
+   "templateVersionId": "4f19757d-b834-48dc-8783-6fb726939d61",
+   "purpose": "Planned maintenance notice to affected investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "1387dd21-2bed-4f39-8bef-8ed3b1e1da0b"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "A manual notification uses a TRANSACTIONAL investor template (not a system event template).",
+   "context": {
+    "blockers": [
+     "TEMPLATE_CATEGORY_MISMATCH"
+    ]
+   },
+   "requestId": "d993dcfe-220e-46af-aecf-1f985982210f"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

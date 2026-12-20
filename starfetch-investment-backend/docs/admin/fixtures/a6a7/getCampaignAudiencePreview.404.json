@@ -1,0 +1,61 @@
+{
+ "operation": "GET /admin/campaigns/{campaignId}/audience-preview",
+ "operationId": "getCampaignAudiencePreview",
+ "status": 404,
+ "variant": "NOT_FOUND",
+ "description": "404 NOT_FOUND",
+ "request": {
+  "path": "/api/v1/admin/campaigns/468ccffb-9dff-40aa-aad5-85232441ce6a/audience-preview",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "04cfbff0-3063-43aa-a90e-2fd7cfe3f226",
+    "displayName": "Synthetic mkt101",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:25:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:25:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:10:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "97424712-3ace-4fbe-be8a-27da48a8c2ca"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "The request was not found.",
+   "requestId": "8fb4445e-95d8-45c6-9ffb-4243e11e7484"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

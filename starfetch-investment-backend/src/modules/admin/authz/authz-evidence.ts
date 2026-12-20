@@ -65,7 +65,16 @@ export type EvidenceTable =
   | 'ledger_reservations'
   | 'ledger_currencies'
   | 'bank_statements'
-  | 'reconciliation_items';
+  | 'reconciliation_items'
+  // Phase A7 (ADMIN_A7_AUTHZ_GUARDS.sql)
+  | 'notification_templates'
+  | 'notification_template_versions'
+  | 'notification_requests'
+  | 'notification_request_versions'
+  | 'notification_settings_versions'
+  | 'notification_events'
+  // Operational closeout, migration 30 (ADMIN_A4A5_AUTHZ_GUARDS.sql 1g6)
+  | 'wht_remittance_batches';
 
 export interface EvidenceClaim {
   v: 1;

@@ -8,6 +8,7 @@ import { AdminExceptionsFilter, AdminNoStoreInterceptor } from '../core/admin-ht
 import { AdminRequest } from '../core/admin-request';
 import { AdminServiceAuthGuard } from '../core/service-auth.guard';
 import { GovernanceCall } from '../governance/approval.service';
+import { A4A5OperationalService } from './a4a5-operational.service';
 import { FinanceService } from './finance.service';
 import { ProductsInvestmentsService } from './products-investments.service';
 
@@ -330,5 +331,73 @@ export class AdminFinanceController {
   @RequirePermission('finance.adjustment.request')
   adjustment(@Req() req: AdminRequest, @Body() b: unknown) {
     return this.svc.requestAdjustment(call(req), body(b));
+  }
+}
+
+/**
+ * Operational closeout (A5 flag): release-policy status, WHT liability schedule and remittance batches, POL-13 opening state
+ * and the account balance contract. Deliberately a separate controller: none of these routes is on the read-only inspection
+ * allowlist (FinancialLedgerFeatureGuard admits read-only mode for AdminFinanceController's 9 handlers only), so with only
+ * ADMIN_A4A5_READ_ONLY_ENABLED set they answer 503 like every other non-inspection route.
+ */
+@Controller('admin')
+@UseGuards(AdminServiceAuthGuard, StaffCredentialGuard, AdminCsrfGuard, FinancialLedgerFeatureGuard, AdminAuthorizationGuard)
+@UseFilters(AdminExceptionsFilter)
+@UseInterceptors(AdminNoStoreInterceptor)
+@AdminCredential('session')
+export class AdminA4A5OperationalController {
+  constructor(private readonly svc: A4A5OperationalService) {}
+
+  @Get('finance/release-policy')
+  @RequirePermission('finance.read')
+  releasePolicy(@Query() q: Record<string, unknown>) {
+    query(q, []);
+    return this.svc.releasePolicy();
+  }
+
+  @Get('finance/wht/schedule')
+  @RequirePermission('finance.read')
+  whtSchedule(@Query() q: Record<string, unknown>) {
+    return this.svc.whtSchedule(query(q, ['currency', 'periodStart', 'periodEnd', 'whtPolicyCode']));
+  }
+
+  @Get('finance/wht/remittance-batches')
+  @RequirePermission('finance.read')
+  whtBatches(@Query() q: Record<string, unknown>) {
+    return this.svc.listWhtBatches(query(q, ['page', 'pageSize', 'status', 'currency']));
+  }
+
+  @Post('finance/wht/remittance-batches')
+  @HttpCode(HttpStatus.CREATED)
+  @AdminCsrf()
+  @RequirePermission('finance.wht.prepare')
+  prepareWhtBatch(@Req() req: AdminRequest, @Body() b: unknown) {
+    return this.svc.prepareWhtBatch(call(req), body(b));
+  }
+
+  @Get('finance/wht/remittance-batches/:batchId')
+  @RequirePermission('finance.read')
+  whtBatch(@Req() req: AdminRequest, @Param('batchId', uuid()) id: string) {
+    return this.svc.getWhtBatch(viewer(req), id);
+  }
+
+  @Post('finance/wht/remittance-batches/:batchId/change-requests')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @AdminCsrf()
+  @RequirePermission('finance.read')
+  whtBatchChange(@Req() req: AdminRequest, @Param('batchId', uuid()) id: string, @Body() b: unknown) {
+    return this.svc.requestWhtChange(call(req), id, body(b));
+  }
+
+  @Get('finance/opening-state')
+  @RequirePermission('finance.read')
+  openingState(@Query() q: Record<string, unknown>) {
+    return this.svc.openingState(query(q, ['currency']));
+  }
+
+  @Get('finance/balance-contract/:accountId')
+  @RequirePermission('finance.read')
+  balanceContract(@Req() req: AdminRequest, @Param('accountId', uuid()) id: string, @Query() q: Record<string, unknown>) {
+    return this.svc.balanceContract(viewer(req), id, query(q, ['currency']));
   }
 }

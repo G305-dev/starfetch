@@ -1,0 +1,27 @@
+{
+ "operation": "POST /admin/notifications/requests/{requestId}/cancel",
+ "operationId": "cancelNotificationRequest",
+ "status": 403,
+ "variant": "STEP_UP_REQUIRED",
+ "description": "403 STEP_UP_REQUIRED",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests/9dfb641f-1666-4b9e-9a3b-62ad6230d119/cancel",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"3\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "reason": "Maintenance was postponed."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "STEP_UP_REQUIRED",
+   "message": "Re-authentication is required for this action.",
+   "requestId": "a5d0229e-bb11-4086-92c4-7cb64ae37480"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

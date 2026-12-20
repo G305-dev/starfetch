@@ -1,0 +1,94 @@
+{
+ "operation": "GET /admin/notifications/requests",
+ "operationId": "listNotificationRequests",
+ "status": 200,
+ "variant": null,
+ "description": "200 success",
+ "request": {
+  "path": "/api/v1/admin/notifications/requests",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "04cfbff0-3063-43aa-a90e-2fd7cfe3f226",
+    "displayName": "Synthetic mkt101",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "approvals.read",
+     "campaigns.approve",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.approve",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.settings.manage",
+     "notifications.templates.manage",
+     "settings.change.approve"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T11:25:31.000Z",
+    "idleExpiresAt": "2026-11-27T11:25:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T19:10:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "97424712-3ace-4fbe-be8a-27da48a8c2ca"
+   }
+  }
+ },
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "4eca753f-f7b5-4d48-9693-b12e5a2a19e6",
+     "kind": "MANUAL",
+     "reference": "SFN-E6Y90M354F",
+     "name": "Service notice",
+     "objective": null,
+     "status": "COMPLETED",
+     "version": 3,
+     "etag": "\"3\"",
+     "createdByStaffId": "e9578de0-280c-4575-8801-fc8d77c1bc25",
+     "approvalRequestId": "f548ea7f-4e52-4704-a57e-930769e5d7de",
+     "approvedAt": "2026-11-27T11:15:31.000Z",
+     "publishedAt": null,
+     "publishedByStaffId": null,
+     "scheduledFor": null,
+     "cancelledAt": null,
+     "cancelledByStaffId": null,
+     "cancelReason": null,
+     "dispatch": {
+      "startedAt": "2026-12-17T18:25:40.878Z",
+      "completedAt": "2026-12-17T18:25:40.885Z",
+      "recipientCount": 1,
+      "recipientLimit": 5000,
+      "hold": null
+     },
+     "createdAt": "2026-12-17T18:25:40.663Z",
+     "updatedAt": "2026-12-17T18:25:40.885Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "0fdf08fe-c2df-4848-aceb-0a11e8c5104a"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

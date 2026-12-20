@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)
-  version: 1.1.1-a2-ir
+  version: 1.2.0-a2-ops
   summary: Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.
   description: 'Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, X-Request-ID, CSRF cookie
     echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).
@@ -20,6 +20,9 @@ info:
     * All A2 version mismatches use 409 RESOURCE_VERSION_STALE, not 412. Missing or unparsable required If-Match returns 428. A matching version
     but invalid or mismatched step-up grant returns 403 STEP_UP_INVALID. Approval target changes can close the request as STALE (409); do not
     retry that request.
+
+    * 1.2.0-a2-ops (additive): GET /roles/{roleKey} adds effectiveVersion / effectivePermissions / readAt; role definition changes accept expectedEffectiveVersion,
+    which is required for removals and initial definitions (428 / 409 ROLE_EFFECTIVE_VERSION_STALE / 422 EMPTY_INITIAL_DEFINITION).
 
     * ROLE_CONFLICT is 422; APPROVAL_EXPIRED is 409 (not 410). Security-event categories are the eight values in the security/events category
     enum.
@@ -1192,12 +1195,21 @@ paths:
       - Roles and permissions
       summary: Request a role-definition change (full permission list)
       operationId: a2PostRolesRolekeyDefinitionChanges
-      description: Maker request for `ROLE_DEFINITION_CHANGE` (requires `staff.role.assign.request`; an independent checker needs the action's
+      description: 'Maker request for `ROLE_DEFINITION_CHANGE` (requires `staff.role.assign.request`; an independent checker needs the action''s
         checker permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
         Step-up operation `governance.request.ROLE_DEFINITION_CHANGE`, bound to the target, its version and the SHA-256 of these exact body bytes.
         Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. If-Match = latest
         definition version (`etag` of GET /roles/{roleKey}). SUPER_ADMIN can never receive the forbidden finance/compliance decision permissions;
-        AUDITOR stays read-only.
+        AUDITOR stays read-only. **Effective-version binding (1.2.0, additive):** send `expectedEffectiveVersion` = the `effectiveVersion` of
+        the GET /roles/{roleKey} read the list was edited from (null when the role has no effective definition) and build `permissions` from that
+        read''s `effectivePermissions`. It is REQUIRED when the list removes any currently effective permission (428 PRECONDITION_REQUIRED, context
+        `{field: expectedEffectiveVersion, reasonCode: REMOVES_EFFECTIVE_PERMISSIONS, currentEffectiveVersion, latestVersion}`) and for a role''s
+        initial definition (428, reasonCode INITIAL_DEFINITION); a value that differs from the current effective version → 409 ROLE_EFFECTIVE_VERSION_STALE
+        `{currentEffectiveVersion, expectedEffectiveVersion, latestVersion}` (reload and re-apply the edit; never auto-retry). An empty initial
+        definition → 422 INVALID_STATE (reasonCode EMPTY_INITIAL_DEFINITION). These refusals are audited (STAFF_APPROVAL_REQUEST_DENIED). Pure
+        additions without the field remain accepted (`details.effectiveVersionBinding` = NOT_REQUIRED; BOUND when supplied). `details.added` /
+        `removed` / `baseVersion` are recomputed under lock from the effective definition; if it changes before approval, approval closes the
+        request as STALE (staleReason EFFECTIVE_VERSION_CHANGED, 409).'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1801,8 +1813,9 @@ components:
             $ref: '#/components/schemas/Error'
     E409:
       description: CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed)
-        / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED
-        / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED
+        / ROLE_EFFECTIVE_VERSION_STALE (role definition change bound to an outdated effective version) / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING
+        / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED
+        / MFA_NOT_ENROLLED
       content:
         application/json:
           schema:
@@ -1814,7 +1827,8 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E428:
-      description: PRECONDITION_REQUIRED (required If-Match missing or unparsable)
+      description: PRECONDITION_REQUIRED (required If-Match missing or unparsable; or, on role definition changes, a required expectedEffectiveVersion
+        missing — context.field)
       content:
         application/json:
           schema:
@@ -1894,6 +1908,7 @@ components:
       - NO_ELIGIBLE_CHECKER
       - RECOVERY_AUTHORIZER_INELIGIBLE
       - RECOVERY_ALREADY_AUTHORIZED
+      - ROLE_EFFECTIVE_VERSION_STALE
     DecisionMode:
       type: string
       enum:
@@ -2237,6 +2252,14 @@ components:
           minLength: 8
           maxLength: 2000
           description: Business reason (trimmed 8–2000 chars). Stored and shown to the checker; do not include personal data or secrets.
+        expectedEffectiveVersion:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          maximum: 999999999
+          description: '1.2.0: the `effectiveVersion` the list was derived from (null = the role has no effective definition). Required when the
+            list removes an effective permission or is the initial definition; see the operation description.'
     AvailableAction:
       type: object
       description: 'Keys: the staff ApprovalAction names, plus (A2-IR) STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION (decisionMode INDEPENDENT_AUTHORIZATION;
@@ -2533,6 +2556,23 @@ components:
       properties:
         etag:
           type: string
+          description: Quoted LATEST definition version (any status) — send as If-Match.
+        latestVersion:
+          type: integer
+        effectiveVersion:
+          type:
+          - integer
+          - 'null'
+          description: '1.2.0: version of the APPROVED definition effective at `readAt` (null = the role confers nothing). Send as expectedEffectiveVersion.'
+        effectivePermissions:
+          type: array
+          items:
+            type: string
+          description: '1.2.0: sorted permissions of that effective definition ([] if none). The role editor starts from this list.'
+        readAt:
+          type: string
+          format: date-time
+          description: '1.2.0: server time of the read.'
     PermissionList:
       type: object
       additionalProperties: true

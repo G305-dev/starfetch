@@ -1,0 +1,27 @@
+{
+ "operation": "GET /me/notifications",
+ "operationId": "listInvestorNotifications",
+ "status": 200,
+ "variant": "EMPTY",
+ "description": "200 success — EMPTY",
+ "request": {
+  "path": "/api/v1/me/notifications",
+  "headers": {
+   "Authorization": "Bearer <investor-access-token>"
+  },
+  "body": null
+ },
+ "response": {
+  "data": {
+   "items": [],
+   "page": 1,
+   "pageSize": 25,
+   "total": 0
+  },
+  "meta": {
+   "requestId": "a186906a-73fe-49b7-b6fa-92d60ba0afc6"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

@@ -1,0 +1,50 @@
+{
+ "operation": "PATCH /admin/campaigns/{campaignId}",
+ "operationId": "updateCampaign",
+ "status": 422,
+ "variant": "ACTION_BLOCKED-REQUEST_NOT_DRAFT",
+ "description": "422 ACTION_BLOCKED",
+ "request": {
+  "path": "/api/v1/admin/campaigns/bbbc6baa-9f4d-477e-b8ad-4b036b8bdc75",
+  "headers": {
+   "Idempotency-Key": "<idempotency-key>",
+   "If-Match": "\"4\"",
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "name": "Synthetic awareness (revised)",
+   "templateVersionId": "28c9181a-e904-4b06-bb40-7fec81b36228",
+   "purpose": "Educational campaign for synthetic investors.",
+   "variables": {
+    "headline": "Planned maintenance on <Saturday> & \"Sunday\"",
+    "reference": "SYN-REF-1"
+   },
+   "audience": {
+    "kind": "INVESTORS",
+    "userIds": [
+     "275903d7-7985-4521-a871-3c79111fc0d5",
+     "41350d7c-2f6f-4d29-87a8-df1ac60817eb"
+    ]
+   },
+   "channels": [
+    "IN_APP",
+    "EMAIL"
+   ],
+   "scheduledFor": null
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "Only a DRAFT can be edited.",
+   "context": {
+    "blockers": [
+     "REQUEST_NOT_DRAFT"
+    ]
+   },
+   "requestId": "c5c6e1ea-0958-4cca-ab97-847d53a9e3a1"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

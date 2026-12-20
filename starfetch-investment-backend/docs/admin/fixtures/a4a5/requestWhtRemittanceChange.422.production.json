@@ -1,0 +1,32 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+ "operationId": "requestWhtRemittanceChange",
+ "status": 422,
+ "note": "",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001",
+   "If-Match": "\"1\"",
+   "X-SF-Step-Up": "<single-use step-up token>"
+  },
+  "body": {
+   "action": "WHT_REMITTANCE_AUTHORIZE",
+   "reason": "June 2027 WHT schedule reconciled to 2310."
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This action is blocked.",
+   "context": {
+    "blockers": [
+     "POLICY_NOT_CONFIGURED",
+     "PERMISSION_NOT_APPROVED"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

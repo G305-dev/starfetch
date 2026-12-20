@@ -1,0 +1,37 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/wht/remittance-batches",
+ "operationId": "prepareWhtRemittanceBatch",
+ "status": 422,
+ "note": "Production with no released POL-26 decision.",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001"
+  },
+  "body": {
+   "currency": "NGN",
+   "periodStart": "2027-06-01",
+   "periodEnd": "2027-06-30",
+   "whtPolicyCode": "WHT_10PCT_V1",
+   "authorityCode": "SYNTH-AUTHORITY",
+   "clearingAccountCode": "1010",
+   "expectedAmountMinor": "155821",
+   "expectedScheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da"
+  }
+ },
+ "response": {
+  "error": {
+   "code": "ACTION_BLOCKED",
+   "message": "This WHT remittance batch cannot be prepared.",
+   "context": {
+    "blockers": [
+     "PERMISSION_NOT_APPROVED",
+     "POLICY_NOT_CONFIGURED",
+     "RELEASE_POLICY_NOT_ACTIVE"
+    ]
+   },
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

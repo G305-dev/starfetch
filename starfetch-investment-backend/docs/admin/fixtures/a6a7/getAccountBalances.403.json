@@ -1,0 +1,59 @@
+{
+ "operation": "GET /admin/finance/account-balances/{accountId}",
+ "operationId": "getAccountBalances",
+ "status": 403,
+ "variant": "FORBIDDEN",
+ "description": "403 FORBIDDEN",
+ "request": {
+  "path": "/api/v1/admin/finance/account-balances/d9faf105-4cce-43e7-9dca-eed94c4203f2",
+  "headers": {
+   "X-CSRF-Token": "<csrf-token>"
+  },
+  "body": {
+   "data": {
+    "staffId": "683bf8ae-d56c-4921-886e-185cdff7cbf3",
+    "displayName": "Synthetic mkt13",
+    "role": "STAFF",
+    "roles": [
+     "MARKETING"
+    ],
+    "permissions": [
+     "admin.dashboard.read",
+     "campaigns.draft",
+     "campaigns.publish",
+     "campaigns.read",
+     "notifications.compose",
+     "notifications.read",
+     "notifications.retry.request",
+     "notifications.schedule",
+     "notifications.templates.manage",
+     "products.read",
+     "reports.read"
+    ],
+    "mfaVerified": true,
+    "amr": [
+     "pwd",
+     "otp",
+     "mfa"
+    ],
+    "sessionExpiresAt": "2026-11-27T10:32:31.000Z",
+    "idleExpiresAt": "2026-11-27T10:32:31.000Z",
+    "absoluteExpiresAt": "2026-11-27T18:17:31.000Z",
+    "securityActionRequired": "LOW_RECOVERY_CODES",
+    "accountVersion": 1
+   },
+   "meta": {
+    "requestId": "c843d1fe-6519-4a49-af67-c862bda10824"
+   }
+  }
+ },
+ "response": {
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "You do not have permission for this action.",
+   "requestId": "ef3728eb-e15d-42ee-9d7c-b87768478add"
+  }
+ },
+ "cacheControl": "no-store",
+ "source": "captured from a restricted-role sandbox e2e run (synthetic data); validated strictly against the contract"
+}

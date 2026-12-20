@@ -1,0 +1,75 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/wht/schedule",
+ "operationId": "getWhtSchedule",
+ "status": 200,
+ "note": "June–July 2027 after the remittance was posted (DR 2310) and then corrected (CR 2310): 0 + 155821 − 155821 + 155821 = 155821; the credit is ELIGIBLE again for a new batch.",
+ "request": {
+  "query": "?currency=NGN&periodStart=2027-06-01&periodEnd=2027-07-31&whtPolicyCode=WHT_10PCT_V1"
+ },
+ "response": {
+  "data": {
+   "currency": "NGN",
+   "periodStart": "2027-06-01",
+   "periodEnd": "2027-07-31",
+   "unit": "MINOR",
+   "minorUnitScale": 2,
+   "liability": {
+    "currency": "NGN",
+    "openingMinor": "0",
+    "creditsMinor": "155821",
+    "remittancesMinor": "155821",
+    "correctionsMinor": "155821",
+    "otherDebitsMinor": "0",
+    "otherCreditsMinor": "0",
+    "closingMinor": "155821",
+    "identityHolds": true,
+    "negative": false
+   },
+   "totals": {
+    "creditCount": 1,
+    "eligibleMinor": "155821",
+    "allocatedMinor": "0",
+    "remittedMinor": "0",
+    "unclassifiedMinor": "0",
+    "sourceMismatchMinor": "0"
+   },
+   "complete": true,
+   "proposal": {
+    "whtPolicyCode": "WHT_10PCT_V1",
+    "allocationCount": 1,
+    "amountMinor": "155821",
+    "scheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da"
+   },
+   "blockers": [],
+   "lines": [
+    {
+     "sourceJournalId": "00000000-0000-4000-8000-000000000603",
+     "sourceJournalReference": "SFL-00000000JV",
+     "sourceLineNo": 4,
+     "sourceType": "MATURITY_SETTLEMENT",
+     "sourceId": "00000000-0000-4000-8000-000000000401",
+     "classification": "INTEREST_AT_MATURITY",
+     "investmentId": "00000000-0000-4000-8000-000000000301",
+     "investmentReference": "SFV-000000009D",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "accountReference": "SFI-0000000035",
+     "currency": "NGN",
+     "amountMinor": "155821",
+     "sourceTaxMinor": "155821",
+     "taxableBaseMinor": "1558219",
+     "whtPolicyCode": "WHT_10PCT_V1",
+     "whtRateBps": 1000,
+     "creditPostedOn": "2027-06-02",
+     "state": "ELIGIBLE",
+     "batchId": null,
+     "batchReference": null,
+     "batchStatus": null
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}
