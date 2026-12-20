@@ -59,6 +59,8 @@ export type A2ErrorView = {
   conflicts?: string[];
   reason?: string;
   staleReason?: string;
+  reasonCode?: string;
+  field?: string;
   status?: string;
   retryAfterSeconds?: number;
   feature?: string;
@@ -158,6 +160,11 @@ const COPY: Record<string, { message: string; kind: A2ErrorKind; action?: string
     message: "The current record version must be supplied before this action can be sent.",
     kind: "refetch",
     action: "Reload the record and try again",
+  },
+  ROLE_EFFECTIVE_VERSION_STALE: {
+    message: "Effective role permissions changed since your review.",
+    kind: "refetch",
+    action: "Reload the role, review the current permissions and create a new request",
   },
   RESOURCE_VERSION_STALE: {
     message: "This record changed since you loaded it.",
@@ -285,6 +292,8 @@ function readContext(payload: Record<string, unknown>): Partial<A2ErrorView> {
   }
   if (typeof ctx.reason === "string" && ctx.reason.length <= 60) out.reason = ctx.reason;
   if (typeof ctx.staleReason === "string" && ctx.staleReason.length <= 200) out.staleReason = ctx.staleReason;
+  if (typeof ctx.reasonCode === "string" && /^[A-Z0-9_]{1,80}$/.test(ctx.reasonCode)) out.reasonCode = ctx.reasonCode;
+  if (typeof ctx.field === "string" && /^[A-Za-z0-9_.]{1,80}$/.test(ctx.field)) out.field = ctx.field;
   if (typeof ctx.status === "string" && ctx.status.length <= 40) out.status = ctx.status;
   /*
    * A3 `context.blockers` — strings on the wire, objects in the provisional YAML.
@@ -353,6 +362,8 @@ export function classifyA2Error(status: number, json: unknown, retryAfterSeconds
   const mapped = COPY[rawCode];
   const context = readContext(error);
 
+  if (rawCode === "INVALID_STATE" && context.reasonCode === "EMPTY_INITIAL_DEFINITION") return {code:rawCode, message:"An initial role definition must contain at least one permission.", kind:"conflict", action:"Select and review at least one permission", httpStatus:status, ...context};
+  if (rawCode === "PRECONDITION_REQUIRED" && context.field === "expectedEffectiveVersion") return {code:rawCode, message:"The effective-version binding is missing from this request.", kind:"refetch", action:"Reload the role and contact support if this persists", httpStatus:status, ...context};
   if (mapped) {
     return {
       code: rawCode,

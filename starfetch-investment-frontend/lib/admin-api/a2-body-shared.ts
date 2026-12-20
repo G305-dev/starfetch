@@ -64,7 +64,7 @@ export const A2_BODY_FIELDS: Record<A2OperationId, readonly string[] | null> = {
   staffRoleRevoke: ["roleKey", "reason"],
 
   // Role definitions and decisions.
-  roleDefinitionChange: ["permissions", "reason"],
+  roleDefinitionChange: ["permissions", "reason", "expectedEffectiveVersion"],
   approvalApprove: ["reason", "identityVerified"],
   approvalReject: ["reason"],
   // OPTIONAL body: `{reason?}`. The contract says send `{}` when omitted, so this
@@ -233,6 +233,7 @@ export function validateFields(operation: A2OperationId, body: Record<string, un
       if (!Array.isArray(permissions) || permissions.length > 102) return "Choose at most 102 permissions";
       if (permissions.some((p) => typeof p !== "string" || p.length < 3 || p.length > 80)) return "A permission key is not valid";
       if (new Set(permissions).size !== permissions.length) return "Permissions must not repeat";
+      if (body.expectedEffectiveVersion !== undefined && body.expectedEffectiveVersion !== null && (!Number.isInteger(body.expectedEffectiveVersion) || (body.expectedEffectiveVersion as number) < 1 || (body.expectedEffectiveVersion as number) > 999999999)) return "expectedEffectiveVersion must be a version or null";
       return validReason(body.reason) ? null : `reason must be ${REASON_MIN}–${REASON_MAX} characters`;
     }
 
