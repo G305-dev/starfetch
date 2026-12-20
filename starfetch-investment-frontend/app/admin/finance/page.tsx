@@ -20,7 +20,7 @@ export default function Page() {
     <ProtectedPage permission={PERMISSIONS.financeRead}>
       {readPhaseGate("A5").readOnly && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          Read-only inspection. Financial changes and approval requests are disabled. Records shown are those recorded in A4/A5, not verified opening balances or a complete historical ledger.
+          Read-only inspection. Financial changes and approval requests are disabled. Records shown are those recorded in A4/A5, not verified opening positions or a complete historical ledger.
         </div>
       )}
       <FinanceOverviewPage />

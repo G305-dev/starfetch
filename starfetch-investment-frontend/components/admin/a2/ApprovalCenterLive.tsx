@@ -871,7 +871,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
           idempotency={idempotency}
           onClose={() => setDecide(null)}
           onDone={(message) => { setDecide(null); setNotice(message); refreshAll(); }}
-          onError={(view) => { setDecide(null); setActionError(view); if (view.kind === "refetch") refreshAll(); }}
+          onError={(view) => { setDecide(null); setActionError(view); if (view.staleReason === "EFFECTIVE_VERSION_CHANGED" && detail) { markDecisionUncertain(detail.id, true); refreshAll(); } else if (view.kind === "refetch") refreshAll(); }}
           onUncertain={(view) => {
             /*
              * CLOSE THE DIALOG, KEEP THE QUESTION OPEN.
@@ -1089,6 +1089,7 @@ function ApprovalDetailPanel({
         ]}
       />
 
+      {approval.action === "ROLE_DEFINITION_CHANGE" && approval.details && <div className="mt-4 rounded border border-star-200 p-3 text-xs"><p className="font-bold">Role permission change from backend</p>{([ ["Added permissions", "added"], ["Removed permissions", "removed"], ["Base version", "baseVersion"], ["Expected effective version", "expectedEffectiveVersion"], ["Effective-version binding", "effectiveVersionBinding"] ] as const).map(([label,key]) => { const value = approval.details?.[key]; return <p key={key}>{label}: {value === undefined ? "Not available" : value === null ? "None" : Array.isArray(value) ? value.join(", ") || "None" : String(value)}</p>; })}</div>}
       {approval.details && Object.keys(approval.details).length > 0 && (
         <div className="mt-4 rounded-lg border border-star-200 bg-[#f9fbf8] p-3">
           <p className="text-[11px] font-extrabold uppercase tracking-wide text-star-muted">Requested change</p>

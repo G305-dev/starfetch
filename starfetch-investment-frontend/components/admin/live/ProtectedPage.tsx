@@ -4,6 +4,7 @@ import type { Permission } from "@/lib/admin-api/contracts";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { ViewerPermissionsProvider } from "@/components/admin/live/ViewerPermissions";
 import { AlertTriangle } from "lucide-react";
+import { readPhaseGate } from "@/lib/admin-api/a45-bff";
 
 /**
  * PROTECTED PAGE — session-verified wrapper, optionally permission-gated.
@@ -64,7 +65,7 @@ export async function ProtectedPage({
    * re-checks every request.
    */
   return (
-    <AdminShell session={session}>
+    <AdminShell session={session} inspectionPhases={{ A4: readPhaseGate("A4").readOnly === true, A5: readPhaseGate("A5").readOnly === true }}>
       <ViewerPermissionsProvider staffId={session.staffId} permissions={session.permissions}>{children}</ViewerPermissionsProvider>
     </AdminShell>
   );

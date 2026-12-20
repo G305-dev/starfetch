@@ -223,14 +223,16 @@ export type RoleSummary = {
   [k: string]: unknown;
 };
 
+/** Versioned definitions returned by GET /roles/{roleKey}. The latest version
+ * binds a change; the effective version supplies current permissions. */
 export type RoleDetail = {
   roleKey: A2RoleKey | string;
-  status?: string;
-  version?: number;
-  /** The ROLE's etag — the value a definition change must send. */
-  etag?: string;
-  permissions?: string[];
-  history?: Array<Record<string, unknown>>;
+  latestVersion: number;
+  effectiveVersion: number | null;
+  effectivePermissions: string[];
+  readAt: string;
+  etag: string;
+  definitions: Array<{version: number; status: string; effective: boolean; permissions: string[]} & Record<string, unknown>>;
   [k: string]: unknown;
 };
 

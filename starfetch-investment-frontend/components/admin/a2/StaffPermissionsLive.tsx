@@ -54,6 +54,7 @@ import { send, A2ApiError } from "@/lib/admin-api/a2-client";
 import { classifyA2Error, blockedIntentView, type A2ErrorView } from "@/lib/admin-api/a2-errors";
 import { checkRequestAccepted } from "@/lib/admin-api/a2-mutation-results";
 import { validateRoleHistory } from "@/lib/admin-api/a2-validate";
+import { resolveRoleDetail, isInitialRoleDefinition, sameRoleSnapshot, validateInitialCatalogue, buildRoleChange, type ResolvedRoleDetail } from "@/lib/admin-api/a2-role-definition";
 import { alreadyAnnounced, deriveStaffLifecycle, markAnnounced, type StaffLifecycle } from "@/lib/admin-api/a2-recovery";
 import { serializeA2Body } from "@/lib/admin-api/a2-body-shared";
 import { createRaceGuard, type RaceGuard } from "@/lib/admin-api/a2-race";
@@ -2898,6 +2899,7 @@ function RoleHistoryPanel({
               <li key={index} className="rounded-lg border border-star-200 px-2.5 py-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-2">
                   {version !== null && <span className="font-mono font-bold text-star-900">v{version}</span>}
+                  {entry.effective === true && <StatusPill tone="positive">Effective</StatusPill>}
                   {status && <StatusPill tone={historyTone(status)}>{status}</StatusPill>}
                   {at && <span className="text-star-muted">{at}</span>}
                   {by && <span className="text-star-muted">· {by}</span>}
@@ -2969,7 +2971,14 @@ function RolesAndPermissions({
   const guard = useRef(createRaceGuard());
   const [roles, setRoles] = useState<RoleSummary[] | null>(null);
   const [permissions, setPermissions] = useState<PermissionEntryList | null>(null);
-  const [selected, setSelected] = useState<RoleDetail | null>(null);
+  const [selected, setSelected] = useState<ResolvedRoleDetail | null>(null);
+  const selectedRef = useRef<ResolvedRoleDetail | null>(null);
+  const submitLock = useRef(false);
+  const roleIntentActive = useRef(false);
+  const latestDefinitionGate = useRef(definitionGate);
+  latestDefinitionGate.current = definitionGate;
+  const [initialAcknowledged, setInitialAcknowledged] = useState(false);
+  const [acceptedDiff, setAcceptedDiff] = useState<{added:string[];removed:string[]}|null>(null);
   /**
    * The validated role definition history. `null` = not loaded yet; an object with
    * `absent: true` = the backend sent no history field at all.
@@ -3005,26 +3014,27 @@ function RolesAndPermissions({
    * bug rather than a cosmetic flicker.
    */
   const openRole = useCallback((roleKey: string) => {
-    const ticket = guard.current.claim("roleDetail", roleKey);
     setEditing(false);
-    // Clearing here is what stops a previous role's history showing under this one
-    // while the new request is in flight.
     setHistory(null);
+    setAcceptedDiff(null);
+    roleIntentActive.current = false;
+    selectedRef.current = null;
+    setSelected(null);
+    setInitialAcknowledged(false);
+    const ticket = guard.current.claim("roleDetail", roleKey);
     send<RoleDetail>({ method: "GET", path: `/roles/${roleKey}` })
       .then((r) => {
         // Newest request for the slot AND still the selected role.
         if (!guard.current.mayApply("roleDetail", ticket, roleKey)) return;
-        setSelected(r.data);
-        setDraft(r.data.permissions ?? []);
-        /*
-         * ROLE DEFINITION HISTORY.
-         *
-         * `GET /roles/{roleKey}` is the contract's "Role definition history" operation
-         * and this response is where it arrives. Round 3 fetched it and threw this
-         * field away. Validated before display: a malformed history is reported as
-         * unavailable rather than half-rendered.
-         */
-        setHistory(validateRoleHistory(r.data.history));
+        const role = resolveRoleDetail(r.data, roleKey);
+        if (!role) {
+          setError({ code: "INVALID_ROLE_DEFINITION", kind: "refetch", message: "Role definitions or version information could not be validated. No permissions will be changed.", action: "Reload the role and contact support if this persists", retrySameIntent: false } as A2ErrorView);
+          return;
+        }
+        selectedRef.current = role;
+        setSelected(role);
+        if (role.effectiveVersion !== null) setDraft([...role.effectivePermissions]);
+        setHistory(validateRoleHistory(role.definitions));
       })
       .catch((e: unknown) => {
         if (!guard.current.mayApply("roleDetail", ticket, roleKey)) return;
@@ -3047,7 +3057,7 @@ function RolesAndPermissions({
   const [roleReservation, setRoleReservation] = useState<Reservation | null>(null);
 
   const reserveRoleChange = (bytes: string): boolean => {
-    if (!selected) return false;
+    if (!selected || (selected.effectiveVersion === null && (!isInitialRoleDefinition(selected) || !validateInitialCatalogue(permissions) || !initialAcknowledged || draft.length === 0 || !draft.every(k => permissions.items.some(p => p.key === k && p.grantable === true))))) return false;
     if (!definitionGate.allowed) {
       onNotice(`Role definition change refused: ${definitionGate.reason}`);
       return false;
@@ -3055,7 +3065,7 @@ function RolesAndPermissions({
     const claim = idempotency.begin({
       operation: "governance.request.STAFF_ROLE_DEFINITION_CHANGE",
       targetId: String(selected.roleKey),
-      targetVersion: Number(selected.version ?? 0),
+      targetVersion: selected.latestVersion,
       // The bytes the step-up will hash, passed explicitly because `setBodyText`
       // has not been committed yet when this runs.
       bodyText: bytes,
@@ -3065,11 +3075,12 @@ function RolesAndPermissions({
       return false;
     }
     setRoleReservation(claim.reservation);
+    roleIntentActive.current = true;
     return true;
   };
 
   const submit = async (stepUpToken: string) => {
-    if (!selected) return;
+    if (!selected || submitLock.current || (selected.effectiveVersion === null && (!isInitialRoleDefinition(selected) || !validateInitialCatalogue(permissions) || !initialAcknowledged || draft.length === 0 || !draft.every(k => permissions.items.some(p => p.key === k && p.grantable === true))))) return;
     // Guard 3: the mutation itself. Defence in depth — every gate above could be
     // bypassed by a code path added later, and this one cannot.
     if (!definitionGate.allowed) {
@@ -3089,6 +3100,22 @@ function RolesAndPermissions({
     const reservation = roleReservation;
     if (!reservation || reservation.bodyText !== bodyText) {
       setError(blockedIntentView("This change was not reserved, so nothing was sent. Reload the role and try again."));
+      return;
+    }
+    submitLock.current = true;
+    // Re-read after step-up, immediately before transmitting. An unchanged latest
+    // version alone does not prove the time-dependent effective snapshot is unchanged.
+    try {
+      const latest = await send<unknown>({method:"GET", path:`/roles/${selected.roleKey}`});
+      const fresh = resolveRoleDetail(latest.data, selected.roleKey);
+      if (!fresh || !roleIntentActive.current || !latestDefinitionGate.current.allowed || selectedRef.current !== selected || !sameRoleSnapshot(selected, fresh)) throw new Error("Role snapshot changed");
+    } catch {
+      idempotency.abandonReservation(reservation);
+      setStage("form");
+      setEditing(false);
+      openRole(selected.roleKey);
+      setError({code:"ROLE_SNAPSHOT_CHANGED",kind:"refetch",message:"Role definition could not be revalidated or changed during review. Nothing was sent; reload and review again.",action:"Review the reloaded role",retrySameIntent:false} as A2ErrorView);
+      submitLock.current = false;
       return;
     }
     try {
@@ -3135,10 +3162,21 @@ function RolesAndPermissions({
        * permanently blocked.
        */
       idempotency.settle("confirmed", reservation);
+      const details = (result.data as {details?:unknown}).details;
+      if (details && typeof details === "object" && !Array.isArray(details)) {
+        const d = details as Record<string, unknown>;
+        if (Array.isArray(d.added) && d.added.every(p => typeof p === "string") && Array.isArray(d.removed) && d.removed.every(p => typeof p === "string")) setAcceptedDiff({added:d.added, removed:d.removed});
+      }
       setEditing(false);
-      onNotice(`Role definition change requested for ${String(selected.roleKey).replace(/_/g, " ")}. It appears in the Approval Center.`);
+      setStage("form");
+      onNotice(`Awaiting independent approval for ${String(selected.roleKey).replace(/_/g, " ")}; permissions are not yet effective. Review the request in Approval Center.`);
     } catch (e) {
-      setError(errorView(e));
+      const view = errorView(e);
+      setError(view);
+      if (view.code === "RESOURCE_VERSION_STALE" || view.code === "ROLE_EFFECTIVE_VERSION_STALE" || view.code === "PRECONDITION_REQUIRED") {
+        setEditing(false);
+        openRole(selected.roleKey);
+      }
       /*
        * SAME SPINNER TRAP AS THE INVITE FORM.
        *
@@ -3149,6 +3187,8 @@ function RolesAndPermissions({
        */
       setStage("form");
       idempotency.settleError(e, reservation);
+    } finally {
+      submitLock.current = false;
     }
   };
 
@@ -3160,16 +3200,22 @@ function RolesAndPermissions({
         operation="governance.request.ROLE_DEFINITION_CHANGE"
         targetType="staff_role"
         targetId={String(selected.roleKey)}
-        targetVersion={selected.version ?? 0}
+        targetVersion={selected.latestVersion}
         bodyText={bodyText}
         summary={[
           ["Role", String(selected.roleKey).replace(/_/g, " ")],
-          ["Permissions", `${draft.length} selected`],
-          ["Definition version", String(selected.version ?? 0)],
+          ["Added permissions", draft.filter(p => !selected.effectivePermissions.includes(p)).sort().join(", ") || "None"],
+          ["Removed permissions", selected.effectivePermissions.filter(p => !draft.includes(p)).sort().join(", ") || "None"],
+          ["Expected effective version", String(selected.effectiveVersion ?? "none")],
+          ["Definition version", String(selected.latestVersion)],
         ]}
-        consequence="Changing a role's permissions changes what every holder of that role can do once the request is approved."
+        consequence="Changing a role's permissions changes what every holder of that role can do once approved. An independent eligible checker who does not hold the affected role is required for expansions."
         onAuthorized={({ stepUpToken }) => submit(stepUpToken)}
-        onCancel={() => closeDialog(() => setStage("form"))}
+        onCancel={() => {
+          roleIntentActive.current = false;
+          if (roleReservation) idempotency.abandonReservation(roleReservation);
+          closeDialog(() => setStage("form"));
+        }}
       />
     );
   }
@@ -3206,18 +3252,19 @@ function RolesAndPermissions({
               <button
                 type="button"
                 className={button}
-                disabled={!definitionGate.allowed}
+                disabled={!definitionGate.allowed || (selected.effectiveVersion === null && (!isInitialRoleDefinition(selected) || !validateInitialCatalogue(permissions)))}
                 aria-describedby={definitionGate.allowed ? undefined : "role-definition-denied"}
                 title={definitionGate.allowed ? undefined : definitionGate.reason}
                 onClick={() => {
                   // Guard 2: the click handler refuses too, so a synthetic click or a
                   // keyboard activation on a re-enabled element cannot bypass the gate.
-                  if (!definitionGate.allowed) return;
+                  if (!definitionGate.allowed || (selected.effectiveVersion === null && (!isInitialRoleDefinition(selected) || !validateInitialCatalogue(permissions)))) return;
+                  setInitialAcknowledged(false);
                   setEditing(true);
-                  setDraft(selected.permissions ?? []);
+                  setDraft(selected.effectiveVersion === null ? [] : [...selected.effectivePermissions]);
                 }}
               >
-                Edit definition
+                {selected.effectiveVersion === null && isInitialRoleDefinition(selected) ? "Prepare initial definition" : "Edit definition"}
               </button>
               {!definitionGate.allowed && (
                 <span id="role-definition-denied" className="max-w-[22rem] text-right text-[11px] font-bold text-amber-800">
@@ -3227,13 +3274,16 @@ function RolesAndPermissions({
             </div>
           ) : undefined}
         >
+          {acceptedDiff && <div role="status" className="mb-3 rounded border border-star-200 p-3 text-xs"><p>Awaiting independent approval; not yet effective.</p><p>Backend added: {acceptedDiff.added.join(", ") || "None"}</p><p>Backend removed: {acceptedDiff.removed.join(", ") || "None"}</p></div>}
           {!selected && <p className="text-xs text-star-muted">No role selected.</p>}
           {selected && !editing && (
             <div className="flex flex-wrap gap-1">
-              {(selected.permissions ?? []).map((p) => (
+              <p className="w-full text-xs text-star-muted">Effective version: {selected.effectiveVersion ?? "none"} · Latest version: {selected.latestVersion}{selected.effectiveVersion !== null && selected.latestVersion > selected.effectiveVersion ? " (newer definition is not the effective version)" : ""}</p>
+              {selected.effectiveVersion === null && <p role="alert" className="w-full text-xs text-amber-800">{isInitialRoleDefinition(selected) ? "No effective permissions: the baseline is unapproved and grants nothing. Prepare an initial definition by explicitly selecting permissions for independent approval." : "No effective definition could be established. Editing is unavailable."}</p>}
+              {(selected.effectivePermissions ?? []).map((p) => (
                 <span key={p} className="rounded bg-[#f4f8f3] px-1.5 py-0.5 font-mono text-[10px] text-[#526157]">{p}</span>
               ))}
-              {(selected.permissions ?? []).length === 0 && <p className="text-xs text-star-muted">No permissions granted.</p>}
+              {selected.effectiveVersion !== null && selected.effectivePermissions.length === 0 && <p className="text-xs text-star-muted">No permissions granted.</p>}
             </div>
           )}
 
@@ -3246,6 +3296,8 @@ function RolesAndPermissions({
               <p className="text-[11px] text-star-muted">
                 {permissions?.items.length ?? 0} permissions in the catalogue. Only grantable permissions may be added.
               </p>
+              {selected.effectiveVersion === null && <div className="space-y-2 text-xs"><p role="status">Initial definition: no permissions are preselected. The unapproved baseline does not grant access. Select permissions intentionally and review them with an independent checker who does not hold this role.</p><label className="flex items-start gap-2"><input type="checkbox" checked={initialAcknowledged} onChange={e=>setInitialAcknowledged(e.target.checked)} /> I reviewed the initial permissions and understand approval is independent.</label></div>}
+              {draft.filter(key => !permissions?.items.some(p => p.key === key)).length > 0 && <p role="status" className="text-xs text-amber-800">Existing permissions missing from the catalogue will be preserved: {draft.filter(key => !permissions?.items.some(p => p.key === key)).join(", ")}</p>}
               <div className="max-h-80 overflow-y-auto rounded-lg border border-star-200 p-2">
                 {(permissions?.items ?? []).map((p) => (
                   <label key={p.key} className="flex items-start gap-2 rounded px-2 py-1 text-[11px] hover:bg-[#f6f9f4]">
@@ -3253,7 +3305,7 @@ function RolesAndPermissions({
                       type="checkbox"
                       className="mt-0.5 h-3.5 w-3.5"
                       checked={draft.includes(p.key)}
-                      disabled={p.grantable === false}
+                      disabled={p.grantable === false && !draft.includes(p.key)}
                       onChange={() => setDraft((d) => (d.includes(p.key) ? d.filter((x) => x !== p.key) : [...d, p.key]))}
                     />
                     <span>
@@ -3264,6 +3316,7 @@ function RolesAndPermissions({
                 ))}
                 {(permissions?.items.length ?? 0) === 0 && <p className="p-2 text-xs text-star-muted">Permission catalogue unavailable.</p>}
               </div>
+              <div className="rounded border border-star-200 p-3 text-xs" aria-label="Permission changes"><p>Added: {draft.filter(p => !selected.effectivePermissions.includes(p)).sort().join(", ") || "None"}</p><p>Removed: {selected.effectivePermissions.filter(p => !draft.includes(p)).sort().join(", ") || "None"}</p></div>
               <label className="block text-xs font-bold">
                 Reason
                 <textarea className={input + " mt-1 min-h-20"} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} />
@@ -3273,7 +3326,7 @@ function RolesAndPermissions({
                 <button
                   type="button"
                   className={button}
-                  disabled={reason.trim().length < 8}
+                  disabled={reason.trim().length < 8 || (selected.effectiveVersion === null && (!initialAcknowledged || draft.length === 0 || !validateInitialCatalogue(permissions) || !draft.every(k=>permissions.items.some(p=>p.key===k && p.grantable===true))))}
                   onClick={() => {
                     /*
                      * ONE SERIALISATION, USED TWICE. `setBodyText` is asynchronous, so
@@ -3282,7 +3335,7 @@ function RolesAndPermissions({
                      * The button therefore reserves on the next tick, once the bytes it
                      * just wrote are the ones React holds.
                      */
-                    const bytes = serializeA2Body("roleDefinitionChange", { permissions: draft, reason: reason.trim() });
+                    const bytes = serializeA2Body("roleDefinitionChange", buildRoleChange(selected, draft, reason).body);
                     setBodyText(bytes);
                     // RESERVE BEFORE STEP-UP: a refusal never issues a challenge.
                     if (!reserveRoleChange(bytes)) return;

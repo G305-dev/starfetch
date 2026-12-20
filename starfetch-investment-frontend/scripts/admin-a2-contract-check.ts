@@ -341,7 +341,7 @@ const contract = parseDocument(document);
     ["staffRecoveryReview", ["recoveryAuthorizationId", "identityVerification", "reason", "emergency"]],
     ["staffMfaReset", ["identityVerification", "reason"]],
     ["staffRoleGrant", ["roleKey", "reason"]],
-    ["roleDefinitionChange", ["permissions", "reason"]],
+    ["roleDefinitionChange", ["permissions", "reason", "expectedEffectiveVersion"]],
     ["approvalApprove", ["reason", "identityVerified"]],
     ["approvalReject", ["reason"]],
     ["approvalCancel", ["reason"]],
