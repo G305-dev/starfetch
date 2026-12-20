@@ -684,6 +684,8 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       'product_term_versions', 'products', 'reconciliation_items',
       'staff_accounts', 'staff_auth_challenges', 'staff_mfa_factors', 'staff_password_resets',
       'staff_role_approvals', 'staff_role_assignments', 'staff_sessions', 'staff_step_up_grants',
+      // Operational closeout (migration 30, ADMIN_A4A5_AUTHZ_GUARDS.sql 1g6).
+      'wht_remittance_batches',
     ]);
     expect(rows.every((r) => r.en === 'O')).toBe(true);
     const s = await seedActiveStaff(t, email());

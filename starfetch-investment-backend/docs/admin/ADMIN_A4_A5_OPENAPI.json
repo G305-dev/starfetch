@@ -1,10 +1,10 @@
 {
  "openapi": "3.1.0",
  "info": {
-  "title": "Starfetch Admin API — Phase A4 + A5 products, investments, transactions, ledger & reconciliation (CONTRACT 0.5.1 — IMPLEMENTED AND TESTED IN THE SANDBOX, NOT DEPLOYED)",
-  "version": "0.5.1-a4a5",
+  "title": "Starfetch Admin API — Phase A4 + A5 products, investments, transactions, ledger & reconciliation (CONTRACT 0.7.0-a4a5-ops — IMPLEMENTED AND TESTED IN THE SANDBOX, NOT DEPLOYED; OWNER APPROVALS PENDING)",
+  "version": "0.7.0-a4a5-ops",
   "summary": "Products and immutable term versions, investment instructions, maturities, deposit/withdrawal transactions, double-entry ledger, statements and reconciliation.",
-  "description": "Companion to ADMIN_A1_OPENAPI.yaml, ADMIN_A2_GOVERNANCE_OPENAPI.yaml and ADMIN_A3_INVESTOR_ACCOUNTS_OPENAPI.yaml. All transport rules apply unchanged: BFF HMAC signing (SF-ADMIN-HMAC-V1), X-Request-ID, CSRF cookie echo, staff session, `{data, meta}` / `{error}` envelopes, Cache-Control: no-store, UTC timestamps, 64 KiB body limit.\n\n* Feature gates (default OFF): ADMIN_PRODUCTS_INVESTMENTS_ENABLED=approved-v1 (products, investments, maturities) and ADMIN_FINANCIAL_LEDGER_ENABLED=approved-v1 (transactions, finance). Both also need ADMIN_STAFF_GOVERNANCE_ENABLED and ADMIN_INVESTOR_ACCOUNTS_ENABLED. Enabling one never enables the other. Off → 503 FEATURE_UNAVAILABLE {feature}.\n* The ledger additionally fails closed (FINANCIAL_LEDGER off) without ADMIN_LEDGER_REFERENCE_DIGEST_KEY (≥32 bytes, base64/base64url, not reused from another admin secret) and ADMIN_LEDGER_REFERENCE_DIGEST_KEY_ID (^[A-Za-z0-9._-]{1,64}$). Rotation: put the old key in ADMIN_LEDGER_REFERENCE_DIGEST_PREVIOUS_KEYS (`keyId:secret,…`, max 8) — references recorded under a key that is no longer configured block settlement/matching with REFERENCE_KEY_ROTATED. ADMIN_A4A5_POLICY_MODE=synthetic-test-only is ignored in production.\n* 0.5.1 erratum (additive, no schema change): (1) the synthetic fixtures were regenerated from coherent per-resource flows and are checked semantically, not only by JSON Schema — funding is the consumed reservation of the ORIGINAL cash booking (historical; null for rollover-funded investments), outstanding = invested − redeemed, every figure re-derived from the investment's own term; new fixture getInvestment.200.rollover-funded. (2) The database now also binds the booking / rollover maturity schedule to the immutable term and the approval instant (start date = UTC date of the executing approval, due date = start + tenor, the term's calculation policy, expected return = the policy's interest). The API computes these figures itself, so no request or response changes; a write that disagrees is refused by the database and nothing is posted.\n* Every effect is a maker REQUEST (202 + PENDING A2 approval) decided ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject). Direct writes exist only for non-financial staging: create/patch a DRAFT product, prepare a DRAFT investment or transaction, import a statement. None of them moves or posts money.\n* Approval ≠ settlement ≠ posting. Money is credited only when TRANSACTION_SETTLE (outcome SETTLED) is approved with exact evidence; settlement and posting are one atomic database transaction (POSTED). Every posting is one balanced journal per currency.\n* Production policy mode: actions depending on a PENDING policy-register entry are BLOCKED (POLICY_NOT_CONFIGURED / PERMISSION_NOT_APPROVED / TAX_POLICY_NOT_CONFIRMED) — see x-starfetch-policy-register (status + approval source). 0.4.0: management APPROVED simple interest, interest at maturity by default, configurable approved terms, early (full / partial) redemption with a 30 % penalty on the attributable interest, rollover with consent, and maker-checker; WHT 10 % awaits Finance / Compliance confirmation. UNSUPPORTED entries (DPM / NDPM returns) are blocked in every mode.\n* GET /governance/capabilities (A2 transport, documented here for 0.4.0) reports the viewer, every feature with its dependencies and the collection-level direct actions (PRODUCT_DRAFT_CREATE, INVESTMENT_PREPARE, TRANSACTION_PREPARE, STATEMENT_IMPORT).\n* Amounts are positive integer minor units as decimal strings; one currency per journal; NGN only for new records; null = unavailable (never zero).\n* Blockers are CODE STRINGS (x-starfetch-blocker-labels; unknown → x-starfetch-blocker-fallback-label, still blocked).\n* Lists return {items, page, pageSize, total} inside `data`.\n* The action matrix (maker, checker, independence, step-up, versions, feature, policies, effect) is x-starfetch-action-matrix.",
+  "description": "Companion to ADMIN_A1_OPENAPI.yaml, ADMIN_A2_GOVERNANCE_OPENAPI.yaml and ADMIN_A3_INVESTOR_ACCOUNTS_OPENAPI.yaml. All transport rules apply unchanged: BFF HMAC signing (SF-ADMIN-HMAC-V1), X-Request-ID, CSRF cookie echo, staff session, `{data, meta}` / `{error}` envelopes, Cache-Control: no-store, UTC timestamps, 64 KiB body limit.\n\n* Feature gates (default OFF): ADMIN_PRODUCTS_INVESTMENTS_ENABLED=approved-v1 (products, investments, maturities) and ADMIN_FINANCIAL_LEDGER_ENABLED=approved-v1 (transactions, finance). Both also need ADMIN_STAFF_GOVERNANCE_ENABLED and ADMIN_INVESTOR_ACCOUNTS_ENABLED. Enabling one never enables the other. Off → 503 FEATURE_UNAVAILABLE {feature}.\n* The ledger additionally fails closed (FINANCIAL_LEDGER off) without ADMIN_LEDGER_REFERENCE_DIGEST_KEY (≥32 bytes, base64/base64url, not reused from another admin secret) and ADMIN_LEDGER_REFERENCE_DIGEST_KEY_ID (^[A-Za-z0-9._-]{1,64}$). Rotation: put the old key in ADMIN_LEDGER_REFERENCE_DIGEST_PREVIOUS_KEYS (`keyId:secret,…`, max 8) — references recorded under a key that is no longer configured block settlement/matching with REFERENCE_KEY_ROTATED. ADMIN_A4A5_POLICY_MODE=synthetic-test-only is ignored in production.\n* 0.5.1 erratum (additive, no schema change): (1) the synthetic fixtures were regenerated from coherent per-resource flows and are checked semantically, not only by JSON Schema — funding is the consumed reservation of the ORIGINAL cash booking (historical; null for rollover-funded investments), outstanding = invested − redeemed, every figure re-derived from the investment's own term; new fixture getInvestment.200.rollover-funded. (2) The database now also binds the booking / rollover maturity schedule to the immutable term and the approval instant (start date = UTC date of the executing approval, due date = start + tenor, the term's calculation policy, expected return = the policy's interest). The API computes these figures itself, so no request or response changes; a write that disagrees is refused by the database and nothing is posted.\n* 0.7.0-a4a5-ops (operational closeout, additive; 0.6.0 is the separate A6/A7 document): GET /finance/release-policy (versioned, owner-recorded, insert-only release decisions; a register entry other than the DEC-1/DEC-2 baseline is usable in production only when APPROVED in code AND pinned by the release AND recorded intact), WHT payable schedule + controlled MANUAL remittance batches (prepare → three-person authorise → evidence-bound settle posting DR 2310 / CR approved clearing → compensating correction), POL-13 opening-state comparison (read-only) and the account balance contract balance-contract/1. Every money step is blocked in production until the named owner decisions exist (POL-13, POL-16, POL-26 and the policies of each action). No existing operation, schema property or status code changed; A4A5ApprovalDetails gained the WHT batch keys.\n* Every effect is a maker REQUEST (202 + PENDING A2 approval) decided ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject). Direct writes exist only for non-financial staging: create/patch a DRAFT product, prepare a DRAFT investment or transaction, import a statement. None of them moves or posts money.\n* Approval ≠ settlement ≠ posting. Money is credited only when TRANSACTION_SETTLE (outcome SETTLED) is approved with exact evidence; settlement and posting are one atomic database transaction (POSTED). Every posting is one balanced journal per currency.\n* Production policy mode: actions depending on a PENDING policy-register entry are BLOCKED (POLICY_NOT_CONFIGURED / PERMISSION_NOT_APPROVED / TAX_POLICY_NOT_CONFIRMED) — see x-starfetch-policy-register (status + approval source). 0.4.0: management APPROVED simple interest, interest at maturity by default, configurable approved terms, early (full / partial) redemption with a 30 % penalty on the attributable interest, rollover with consent, and maker-checker; WHT 10 % awaits Finance / Compliance confirmation. UNSUPPORTED entries (DPM / NDPM returns) are blocked in every mode.\n* GET /governance/capabilities (A2 transport, documented here for 0.4.0) reports the viewer, every feature with its dependencies and the collection-level direct actions (PRODUCT_DRAFT_CREATE, INVESTMENT_PREPARE, TRANSACTION_PREPARE, STATEMENT_IMPORT).\n* Amounts are positive integer minor units as decimal strings; one currency per journal; NGN only for new records; null = unavailable (never zero).\n* Blockers are CODE STRINGS (x-starfetch-blocker-labels; unknown → x-starfetch-blocker-fallback-label, still blocked).\n* Lists return {items, page, pageSize, total} inside `data`.\n* The action matrix (maker, checker, independence, step-up, versions, feature, policies, effect) is x-starfetch-action-matrix.",
   "license": {
    "name": "Proprietary — Starfetch Invest Ltd",
    "identifier": "LicenseRef-Proprietary"
@@ -46,6 +46,12 @@
   },
   {
    "name": "Money-flow verification"
+  },
+  {
+   "name": "Finance — WHT remittance"
+  },
+  {
+   "name": "Finance — release policy, opening state & balances"
   }
  ],
  "security": [
@@ -1306,7 +1312,7 @@
     ],
     "summary": "Record the independent verification of a pending three-person money-flow request (201)",
     "operationId": "verifyMoneyFlow",
-    "description": "0.5.0 (DEC-2 #6, POL-27): initiator → VERIFIER → approver. Applies to INVESTMENT_REDEMPTION, INVESTMENT_ROLLOVER, MATURITY_SETTLEMENT, INTEREST_PAYMENT_SETTLEMENT, TRANSACTION_REVERSE, LEDGER_ADJUSTMENT (VERIFICATION_NOT_APPLICABLE otherwise). The verifier independently checks the request figures, evidence and quote, then records this verification bound to the request id, the request payloadHash (`requestPayloadHash` must equal it — 409 RESOURCE_VERSION_STALE otherwise) and the target version. The verifier must not be the maker or the affected staff member (403 VERIFIER_NOT_INDEPENDENT); the later approver must differ from both (INDEPENDENT_ACTOR_REQUIRED). Insert-only, one per request (409 VERIFICATION_ALREADY_RECORDED; same Idempotency-Key + same body → the original, 201). Step-up: operation `finance.money-flow.verify`, targetType `admin_approval_request`, targetId = request id, targetVersion = request version, payloadHash = SHA-256 of the body bytes. Verification never moves money; the database refuses an approval of these actions without a matching independent verification.",
+    "description": "0.5.0 (DEC-2 #6, POL-27): initiator → VERIFIER → approver. Applies to INVESTMENT_REDEMPTION, INVESTMENT_ROLLOVER, MATURITY_SETTLEMENT, INTEREST_PAYMENT_SETTLEMENT, TRANSACTION_REVERSE, LEDGER_ADJUSTMENT, WHT_REMITTANCE_AUTHORIZE, WHT_REMITTANCE_CORRECTION (VERIFICATION_NOT_APPLICABLE otherwise). The verifier independently checks the request figures, evidence and quote, then records this verification bound to the request id, the request payloadHash (`requestPayloadHash` must equal it — 409 RESOURCE_VERSION_STALE otherwise) and the target version. The verifier must not be the maker or the affected staff member (403 VERIFIER_NOT_INDEPENDENT); the later approver must differ from both (INDEPENDENT_ACTOR_REQUIRED). Insert-only, one per request (409 VERIFICATION_ALREADY_RECORDED; same Idempotency-Key + same body → the original, 201). Step-up: operation `finance.money-flow.verify`, targetType `admin_approval_request`, targetId = request id, targetVersion = request version, payloadHash = SHA-256 of the body bytes. Verification never moves money; the database refuses an approval of these actions without a matching independent verification.",
     "security": [
      {
       "bffSignature": [],
@@ -2287,7 +2293,9 @@
         "ADJUSTMENT",
         "INVESTMENT_REDEMPTION",
         "INVESTMENT_ROLLOVER",
-        "INTEREST_PAYMENT"
+        "INTEREST_PAYMENT",
+        "WHT_REMITTANCE",
+        "WHT_CORRECTION"
        ]
       }
      }
@@ -3054,6 +3062,669 @@
      "LEDGER_ADJUSTMENT"
     ]
    }
+  },
+  "/finance/release-policy": {
+   "get": {
+    "tags": [
+     "Finance — release policy, opening state & balances"
+    ],
+    "summary": "Release activation status of every policy-register entry and the policy blockers of every action",
+    "operationId": "getReleasePolicy",
+    "description": "Requires `finance.read`. Read-only. No query parameters. `entries[].activation`: BASELINE_APPROVED (APPROVED in code by DEC-1/DEC-2, no release decision needed), ACTIVE (APPROVED in code AND the latest intact owner decision equals this release's pin), BLOCKED, or SYNTHETIC_TEST_ONLY (synthetic-test-only mode, never in production). A decision is recorded ONLY by the database owner with docs/admin/sql/ADMIN_A4A5_RELEASE_DECISION_RECORD.sql (insert-only, versioned, hashes recomputed on every read); no request, header or flag can declare a policy approved. `actions[].blockers` are exactly the policy blockers prepare / quote / verification / approval apply (RELEASE_POLICY_NOT_ACTIVE / _STALE / _MISMATCH / RELEASE_DECISION_INTEGRITY, POLICY_NOT_CONFIGURED, OPENING_STATE_NOT_RECORDED, …).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ReleasePolicy"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/finance/wht/schedule": {
+   "get": {
+    "tags": [
+     "Finance — WHT remittance"
+    ],
+    "summary": "WHT payable (2310) liability roll-forward and the traced source schedule for one currency and period",
+    "operationId": "getWhtSchedule",
+    "description": "Requires `finance.read`. Read-only. Every 2310 CREDIT in the period is traced to its source journal line, source (maturity / redemption / rollover / periodic interest), investment, A3 account, booked WHT policy version and rate, taxable base and classification. Roll-forward: opening + credits − remittances + corrections (− other debits + other credits, which must be 0) = closing; `liability.identityHolds` and `liability.negative` are recomputed from posted journals. Unknown classification (UNCLASSIFIED), a credit that disagrees with its source (SOURCE_MISMATCH), a negative liability, an open period or other 2310 movements are BLOCKERS — never shown as zero. Redaction: references and ids only — no TIN, no investor name, no bank details. `lines` is the generic reconciliation / tax schedule export (not a government form, not a filing).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "name": "currency",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+      },
+      "description": "Required. NGN only."
+     },
+     {
+      "name": "periodStart",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+       "description": "Calendar date YYYY-MM-DD"
+      },
+      "description": "Required. Credits posted on or after this UTC date."
+     },
+     {
+      "name": "periodEnd",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+       "description": "Calendar date YYYY-MM-DD"
+      },
+      "description": "Required. Credits posted on or before this UTC date (inclusive)."
+     },
+     {
+      "name": "whtPolicyCode",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "minLength": 3,
+       "maxLength": 40
+      },
+      "description": "Optional: propose a batch for this WHT policy (proposal.amountMinor + proposal.scheduleHash to send to prepare)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/WhtSchedule"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/finance/wht/remittance-batches": {
+   "get": {
+    "tags": [
+     "Finance — WHT remittance"
+    ],
+    "summary": "List WHT remittance batches",
+    "operationId": "listWhtRemittanceBatches",
+    "description": "Requires `finance.read`. Read-only. Unknown query parameters → 400 VALIDATION_FAILED. Deterministic order (newest first, then id).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "DRAFT",
+        "AUTHORIZED",
+        "POSTED",
+        "FAILED",
+        "CANCELLED",
+        "CORRECTED"
+       ]
+      }
+     },
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/WhtBatchPage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Finance — WHT remittance"
+    ],
+    "summary": "Prepare a DRAFT WHT remittance batch pinning the eligible schedule (201; no money, no journal)",
+    "operationId": "prepareWhtRemittanceBatch",
+    "description": "Requires `finance.wht.prepare` (re-checked inside the transaction). Pins amount, currency, authority, period, WHT policy, clearing account, the individual 2310 credit allocations (one active allocation per credit, database-unique) and the schedule hash. The maker sends the amount and hash they reviewed in GET /finance/wht/schedule: any difference → 422 ACTION_BLOCKED [WHT_SCHEDULE_STALE]. The period must be closed (periodEnd < today), the clearing account an ASSET account that is not per-investor, and — in production — POL-26 must be released (authority, clearing account and WHT policy codes inside the recorded owner decision; WHT_AUTHORITY_NOT_CONFIGURED / WHT_CLEARING_ACCOUNT_NOT_APPROVED / RELEASE_POLICY_NOT_ACTIVE otherwise) together with every policy of WHT_REMITTANCE_AUTHORIZE / SETTLE. Nothing is remitted: the transfer is manual and outside the app. Idempotency-Key required (same key + same body → the same batch, 201; different body → 422 IDEMPOTENCY_KEY_REUSED).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.wht.prepare",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/WhtBatchDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WhtBatchPrepareBody"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/finance/wht/remittance-batches/{batchId}": {
+   "get": {
+    "tags": [
+     "Finance — WHT remittance"
+    ],
+    "summary": "WHT batch detail: pinned allocations, lineage journals, immutable history, available actions and step-up bindings",
+    "operationId": "getWhtRemittanceBatch",
+    "description": "Requires `finance.read`. Read-only. Allocations stay visible after release (active=false, releasedAt, releaseReason = CANCELLED / FAILED / CORRECTED).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "name": "batchId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/WhtBatchDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/finance/wht/remittance-batches/{batchId}/change-requests": {
+   "post": {
+    "tags": [
+     "Finance — WHT remittance"
+    ],
+    "summary": "Request WHT_REMITTANCE_AUTHORIZE / SETTLE / CANCEL / CORRECTION",
+    "operationId": "requestWhtRemittanceChange",
+    "description": "Maker request (WHT_REMITTANCE_AUTHORIZE, WHT_REMITTANCE_SETTLE, WHT_REMITTANCE_CANCEL, WHT_REMITTANCE_CORRECTION). Route permission `finance.read`; the service then requires the action-specific maker permission (`WHT_REMITTANCE_AUTHORIZE` → maker `finance.wht.prepare`; `WHT_REMITTANCE_SETTLE` → maker `finance.wht.prepare`; `WHT_REMITTANCE_CANCEL` → maker `finance.wht.prepare`; `WHT_REMITTANCE_CORRECTION` → maker `finance.wht.prepare`) — 403 FORBIDDEN with context.requiredPermission otherwise. Creates a PENDING request in the A2 Approval Center and returns **202** with the unchanged A2 ApprovalRequest view; NOTHING changes until a different eligible person approves it with POST /approvals/{id}/approve (If-Match = request etag, step-up governance.approve). Step-up for this request: operation `governance.request.<ACTION>`, the target type of the action, the target id (path), the target `version` (= If-Match without quotes) and the SHA-256 of these exact body bytes — use the ready `stepUp.<ACTION>` binding of the detail. Blockers are re-checked on approval (a blocker or a moved version closes the request STALE: 409). Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. One PENDING request per action and target (409 APPROVAL_ALREADY_PENDING). targetType `wht_remittance_batch`; If-Match = batch etag. DRAFT → AUTHORIZED (AUTHORIZE: three people — maker, independent money-flow verifier (POST /money-flow-verifications), approver `finance.wht.approve`; the batch preparer may not approve). Authorisation creates NO journal and claims no payment. AUTHORIZED → POSTED (SETTLE outcome POSTED, checker `transactions.settle.verify`, independent of the authoriser): only with an imported, unused DEBIT statement line that matches amount, currency, reference digest (any configured key) and value date; posts ONE journal DR 2310 / CR the pinned clearing account (template WHT_REMITTANCE_POSTED, source type WHT_REMITTANCE) in the same transaction; the bank reference can never be reused by a settlement, statement match or another remittance. AUTHORIZED → FAILED (SETTLE outcome FAILED) and DRAFT / AUTHORIZED → CANCELLED post nothing and release the allocations. POSTED → CORRECTED (CORRECTION, three people, checker `finance.approve`, independent of the settler): one compensating mirror journal DR clearing / CR 2310 (WHT_REMITTANCE_CORRECTED, source type WHT_CORRECTION); the original journal stays immutable; allocations released for a new batch. Policy release, the pinned schedule hash and the actors are re-checked on approval; a moved schedule closes the request STALE. Never blind-retry a remittance: reconcile the statement first.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "name": "batchId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     },
+     {
+      "$ref": "#/components/parameters/StepUp"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted — PENDING approval request created (or idempotent replay)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ApprovalRequest"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WhtBatchChangeBody"
+       }
+      }
+     }
+    },
+    "x-starfetch-approval-actions": [
+     "WHT_REMITTANCE_AUTHORIZE",
+     "WHT_REMITTANCE_SETTLE",
+     "WHT_REMITTANCE_CANCEL",
+     "WHT_REMITTANCE_CORRECTION"
+    ]
+   }
+  },
+  "/finance/opening-state": {
+   "get": {
+    "tags": [
+     "Finance — release policy, opening state & balances"
+    ],
+    "summary": "POL-13 opening-state comparison and signed-checklist status (read-only; never seeds or imports)",
+    "operationId": "getOpeningState",
+    "description": "Requires `finance.read`. Read-only. Compares the reconciled opening position Finance recorded as the POL-13 owner decision (cut-off date; per currency and ledger account, signed balance) with the posted ledger at the cut-off. Without a decision: readiness NOT_RECORDED, every recorded figure null and ledger figures null when no ledger row exists — unknown, never zero; empty A4/A5 tables are not an opening balance. OS-5 / OS-6 are manual sign-offs (satisfied = null). Dry-run tool for Finance: node scripts/ops/release-value-hash.mjs --check POL-13 <value.json> (offline shape + hash check).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+      },
+      "description": "Optional: one currency only."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/OpeningState"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/finance/balance-contract/{accountId}": {
+   "get": {
+    "tags": [
+     "Finance — release policy, opening state & balances"
+    ],
+    "summary": "Account balance contract `balance-contract/1`: available / posted / reserved, unit and scale, completeness, verified zero vs unknown, reservation dependencies",
+    "operationId": "getAccountBalanceContract",
+    "description": "Requires `finance.read`. Read-only. The A6 projection is unchanged; this adds the states the screens need. `completeness`: COMPLETE (projection consistent AND the POL-13 opening state released), INCOMPLETE (consistent, opening state not released — figures are LEDGER_ONLY), UNKNOWN (projection INCONSISTENT — every amount UNKNOWN). Amount `state`: VERIFIED, VERIFIED_ZERO (a real, complete zero), LEDGER_ONLY, UNKNOWN (`minor` null). Never render UNKNOWN or LEDGER_ONLY as a verified 0. Each ACTIVE reservation names the action that consumes it (INVESTMENT_BOOK / TRANSACTION_SETTLE) and the one that releases it (INVESTMENT_FUNDING_RELEASE / TRANSACTION_SETTLE outcome FAILED) with their current blockers; releasing posts no journal (cash never left 2010).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "finance.read",
+    "x-starfetch-feature": "FINANCIAL_LEDGER",
+    "parameters": [
+     {
+      "name": "accountId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z]{3}$",
+       "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+      },
+      "description": "Optional: one currency only."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/BalanceContract"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -3381,7 +4052,29 @@
      "INDEPENDENT_VERIFICATION_REQUIRED",
      "VERIFICATION_NOT_APPLICABLE",
      "VERIFICATION_ALREADY_RECORDED",
-     "VERIFIER_NOT_INDEPENDENT"
+     "VERIFIER_NOT_INDEPENDENT",
+     "RELEASE_POLICY_NOT_ACTIVE",
+     "RELEASE_POLICY_STALE",
+     "RELEASE_POLICY_MISMATCH",
+     "RELEASE_DECISION_INTEGRITY",
+     "OPENING_STATE_NOT_RECORDED",
+     "WHT_BATCH_NOT_DRAFT",
+     "WHT_BATCH_NOT_AUTHORIZED",
+     "WHT_BATCH_NOT_POSTED",
+     "WHT_BATCH_TRANSITION",
+     "WHT_SCHEDULE_EMPTY",
+     "WHT_SCHEDULE_STALE",
+     "WHT_SCHEDULE_MISMATCH",
+     "WHT_SOURCE_ALREADY_ALLOCATED",
+     "WHT_SOURCE_MISMATCH",
+     "WHT_SOURCE_UNCLASSIFIED",
+     "WHT_PERIOD_NOT_CLOSED",
+     "WHT_AUTHORITY_NOT_CONFIGURED",
+     "WHT_CLEARING_ACCOUNT_NOT_APPROVED",
+     "WHT_LIABILITY_NEGATIVE",
+     "WHT_BANK_DEBIT_MISMATCH",
+     "WHT_BANK_DEBIT_REQUIRED",
+     "BANK_REFERENCE_ALREADY_USED"
     ],
     "description": "Blocker CODE (string union — never an object). Render with `x-starfetch-blocker-labels`; a code the client does not know must be shown with `x-starfetch-blocker-fallback-label` and treated as BLOCKED."
    },
@@ -3446,7 +4139,8 @@
        "investment_interest_period",
        "financial_transaction",
        "reconciliation_item",
-       "ledger_currency"
+       "ledger_currency",
+       "wht_remittance_batch"
       ]
      },
      "targetId": {
@@ -6658,7 +7352,9 @@
        "MATURITY_SETTLEMENT",
        "INTEREST_PAYMENT_SETTLEMENT",
        "TRANSACTION_REVERSE",
-       "LEDGER_ADJUSTMENT"
+       "LEDGER_ADJUSTMENT",
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_CORRECTION"
       ]
      },
      "targetType": {
@@ -6670,7 +7366,8 @@
        "investment_interest_period",
        "financial_transaction",
        "reconciliation_item",
-       "ledger_currency"
+       "ledger_currency",
+       "wht_remittance_batch"
       ]
      },
      "targetId": {
@@ -8296,7 +8993,9 @@
        "ADJUSTMENT",
        "INVESTMENT_REDEMPTION",
        "INVESTMENT_ROLLOVER",
-       "INTEREST_PAYMENT"
+       "INTEREST_PAYMENT",
+       "WHT_REMITTANCE",
+       "WHT_CORRECTION"
       ]
      },
      "sourceId": {
@@ -8421,7 +9120,9 @@
        "ADJUSTMENT",
        "INVESTMENT_REDEMPTION",
        "INVESTMENT_ROLLOVER",
-       "INTEREST_PAYMENT"
+       "INTEREST_PAYMENT",
+       "WHT_REMITTANCE",
+       "WHT_CORRECTION"
       ]
      },
      "sourceId": {
@@ -10064,7 +10765,11 @@
        "TRANSACTION_REVERSE",
        "RECONCILIATION_MATCH",
        "RECONCILIATION_RESOLVE",
-       "LEDGER_ADJUSTMENT"
+       "LEDGER_ADJUSTMENT",
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_SETTLE",
+       "WHT_REMITTANCE_CANCEL",
+       "WHT_REMITTANCE_CORRECTION"
       ]
      },
      "status": {
@@ -10340,7 +11045,11 @@
        "TRANSACTION_REVERSE",
        "RECONCILIATION_MATCH",
        "RECONCILIATION_RESOLVE",
-       "LEDGER_ADJUSTMENT"
+       "LEDGER_ADJUSTMENT",
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_SETTLE",
+       "WHT_REMITTANCE_CANCEL",
+       "WHT_REMITTANCE_CORRECTION"
       ]
      },
      "productReference": {
@@ -10779,8 +11488,2164 @@
      },
      "requiresIndependentVerification": {
       "type": "boolean"
+     },
+     "batchReference": {
+      "type": "string"
+     },
+     "authorityCode": {
+      "type": "string"
+     },
+     "allocationCount": {
+      "type": "integer"
+     },
+     "scheduleHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "clearingAccountCode": {
+      "type": "string"
+     },
+     "referenceMasked": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\*+[A-Za-z0-9]{1,4}$",
+      "description": "Masked reference: asterisks + last ≤4 characters. The full reference is never stored or returned."
+     },
+     "journalId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
      }
     }
+   },
+   "ReleasePolicy": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "PRODUCTION",
+       "SYNTHETIC_TEST_ONLY"
+      ]
+     },
+     "asOf": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601"
+     },
+     "decisionRecord": {
+      "type": "string"
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ReleasePolicyEntry"
+      }
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ReleasePolicyAction"
+      }
+     }
+    },
+    "required": [
+     "mode",
+     "asOf",
+     "decisionRecord",
+     "entries",
+     "actions"
+    ]
+   },
+   "ReleasePolicyEntry": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "policyId": {
+      "type": "string",
+      "pattern": "^POL-[0-9]{2}$"
+     },
+     "registerStatus": {
+      "type": "string"
+     },
+     "activation": {
+      "type": "string",
+      "enum": [
+       "ACTIVE",
+       "BASELINE_APPROVED",
+       "SYNTHETIC_TEST_ONLY",
+       "BLOCKED"
+      ]
+     },
+     "blocker": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Blocker"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expected": {
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "effectiveVersion": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "approvedValueSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+         }
+        },
+        "required": [
+         "effectiveVersion",
+         "approvedValueSha256"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The pin of this release (A4A5_RELEASE_PINS); null = no decision expected / none pinned."
+     },
+     "recordedDecision": {
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "decisionId": {
+          "type": "string",
+          "format": "uuid"
+         },
+         "effectiveVersion": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "approvedValueSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+         },
+         "approverName": {
+          "type": "string"
+         },
+         "approverRole": {
+          "type": "string"
+         },
+         "decidedOn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Calendar date YYYY-MM-DD"
+         },
+         "scope": {
+          "type": "string"
+         },
+         "evidenceReference": {
+          "type": "string"
+         },
+         "intact": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "decisionId",
+         "effectiveVersion",
+         "approvedValueSha256",
+         "approverName",
+         "approverRole",
+         "decidedOn",
+         "scope",
+         "evidenceReference",
+         "intact"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Latest recorded owner decision; null = none recorded."
+     }
+    },
+    "required": [
+     "policyId",
+     "registerStatus",
+     "activation",
+     "blocker",
+     "expected",
+     "recordedDecision"
+    ]
+   },
+   "ReleasePolicyAction": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "PRODUCT_APPROVE",
+       "PRODUCT_PUBLISH",
+       "PRODUCT_DEACTIVATE",
+       "PRODUCT_TERMS_CHANGE",
+       "INVESTMENT_APPROVE",
+       "INVESTMENT_FUNDING_VERIFY",
+       "INVESTMENT_FUNDING_RELEASE",
+       "INVESTMENT_BOOK",
+       "INVESTMENT_REDEMPTION",
+       "INVESTMENT_ROLLOVER",
+       "MATURITY_SETTLEMENT",
+       "INTEREST_PAYMENT_SETTLEMENT",
+       "TRANSACTION_APPROVE",
+       "TRANSACTION_SETTLE",
+       "TRANSACTION_REVERSE",
+       "RECONCILIATION_MATCH",
+       "RECONCILIATION_RESOLVE",
+       "LEDGER_ADJUSTMENT",
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_SETTLE",
+       "WHT_REMITTANCE_CANCEL",
+       "WHT_REMITTANCE_CORRECTION"
+      ]
+     },
+     "policies": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "dependsOn": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "PRODUCT_APPROVE",
+        "PRODUCT_PUBLISH",
+        "PRODUCT_DEACTIVATE",
+        "PRODUCT_TERMS_CHANGE",
+        "INVESTMENT_APPROVE",
+        "INVESTMENT_FUNDING_VERIFY",
+        "INVESTMENT_FUNDING_RELEASE",
+        "INVESTMENT_BOOK",
+        "INVESTMENT_REDEMPTION",
+        "INVESTMENT_ROLLOVER",
+        "MATURITY_SETTLEMENT",
+        "INTEREST_PAYMENT_SETTLEMENT",
+        "TRANSACTION_APPROVE",
+        "TRANSACTION_SETTLE",
+        "TRANSACTION_REVERSE",
+        "RECONCILIATION_MATCH",
+        "RECONCILIATION_RESOLVE",
+        "LEDGER_ADJUSTMENT",
+        "WHT_REMITTANCE_AUTHORIZE",
+        "WHT_REMITTANCE_SETTLE",
+        "WHT_REMITTANCE_CANCEL",
+        "WHT_REMITTANCE_CORRECTION"
+       ]
+      }
+     },
+     "releasedBy": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "PRODUCT_APPROVE",
+        "PRODUCT_PUBLISH",
+        "PRODUCT_DEACTIVATE",
+        "PRODUCT_TERMS_CHANGE",
+        "INVESTMENT_APPROVE",
+        "INVESTMENT_FUNDING_VERIFY",
+        "INVESTMENT_FUNDING_RELEASE",
+        "INVESTMENT_BOOK",
+        "INVESTMENT_REDEMPTION",
+        "INVESTMENT_ROLLOVER",
+        "MATURITY_SETTLEMENT",
+        "INTEREST_PAYMENT_SETTLEMENT",
+        "TRANSACTION_APPROVE",
+        "TRANSACTION_SETTLE",
+        "TRANSACTION_REVERSE",
+        "RECONCILIATION_MATCH",
+        "RECONCILIATION_RESOLVE",
+        "LEDGER_ADJUSTMENT",
+        "WHT_REMITTANCE_AUTHORIZE",
+        "WHT_REMITTANCE_SETTLE",
+        "WHT_REMITTANCE_CANCEL",
+        "WHT_REMITTANCE_CORRECTION"
+       ]
+      }
+     },
+     "blockers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Blocker"
+      }
+     }
+    },
+    "required": [
+     "action",
+     "policies",
+     "dependsOn",
+     "releasedBy",
+     "blockers"
+    ]
+   },
+   "WhtLiability": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+     },
+     "openingMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "creditsMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "remittancesMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "correctionsMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "otherDebitsMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "otherCreditsMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "closingMinor": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+     },
+     "identityHolds": {
+      "type": "boolean"
+     },
+     "negative": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "currency",
+     "openingMinor",
+     "creditsMinor",
+     "remittancesMinor",
+     "correctionsMinor",
+     "otherDebitsMinor",
+     "otherCreditsMinor",
+     "closingMinor",
+     "identityHolds",
+     "negative"
+    ],
+    "description": "opening + credits − remittances + corrections − otherDebits + otherCredits = closing (ledger 2310, posted journals only)."
+   },
+   "WhtScheduleLine": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "sourceJournalId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "sourceJournalReference": {
+      "type": "string"
+     },
+     "sourceLineNo": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "sourceType": {
+      "type": "string",
+      "enum": [
+       "FINANCIAL_TRANSACTION",
+       "INVESTMENT_BOOKING",
+       "MATURITY_SETTLEMENT",
+       "REVERSAL",
+       "ADJUSTMENT",
+       "INVESTMENT_REDEMPTION",
+       "INVESTMENT_ROLLOVER",
+       "INTEREST_PAYMENT",
+       "WHT_REMITTANCE",
+       "WHT_CORRECTION"
+      ]
+     },
+     "sourceId": {
+      "type": "string"
+     },
+     "classification": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "INTEREST_AT_MATURITY",
+       "INTEREST_ON_EARLY_REDEMPTION",
+       "INTEREST_ON_ROLLOVER",
+       "PERIODIC_INTEREST",
+       null
+      ]
+     },
+     "investmentId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "investmentReference": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "accountId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "accountReference": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+     },
+     "amountMinor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$",
+      "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+     },
+     "sourceTaxMinor": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer minor units as a string; null = not measured / not available (never zero)."
+     },
+     "taxableBaseMinor": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "Integer minor units as a string; null = not measured / not available (never zero)."
+     },
+     "whtPolicyCode": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "whtRateBps": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "creditPostedOn": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ELIGIBLE",
+       "ALLOCATED",
+       "REMITTED",
+       "UNCLASSIFIED",
+       "SOURCE_MISMATCH"
+      ]
+     },
+     "batchId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "batchReference": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "batchStatus": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "DRAFT",
+       "AUTHORIZED",
+       "POSTED",
+       "FAILED",
+       "CANCELLED",
+       "CORRECTED",
+       null
+      ]
+     }
+    },
+    "required": [
+     "sourceJournalId",
+     "sourceJournalReference",
+     "sourceLineNo",
+     "sourceType",
+     "sourceId",
+     "classification",
+     "investmentId",
+     "investmentReference",
+     "accountId",
+     "accountReference",
+     "currency",
+     "amountMinor",
+     "sourceTaxMinor",
+     "taxableBaseMinor",
+     "whtPolicyCode",
+     "whtRateBps",
+     "creditPostedOn",
+     "state",
+     "batchId",
+     "batchReference",
+     "batchStatus"
+    ]
+   },
+   "WhtSchedule": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+     },
+     "periodStart": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "periodEnd": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "MINOR"
+      ]
+     },
+     "minorUnitScale": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "liability": {
+      "$ref": "#/components/schemas/WhtLiability"
+     },
+     "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "creditCount": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "eligibleMinor": {
+        "type": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+       },
+       "allocatedMinor": {
+        "type": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+       },
+       "remittedMinor": {
+        "type": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+       },
+       "unclassifiedMinor": {
+        "type": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+       },
+       "sourceMismatchMinor": {
+        "type": "string",
+        "pattern": "^(0|-?[1-9][0-9]*)$",
+        "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+       }
+      },
+      "required": [
+       "creditCount",
+       "eligibleMinor",
+       "allocatedMinor",
+       "remittedMinor",
+       "unclassifiedMinor",
+       "sourceMismatchMinor"
+      ]
+     },
+     "complete": {
+      "type": "boolean"
+     },
+     "proposal": {
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "whtPolicyCode": {
+          "type": "string"
+         },
+         "allocationCount": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "amountMinor": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$",
+          "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+         },
+         "scheduleHash": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+         }
+        },
+        "required": [
+         "whtPolicyCode",
+         "allocationCount",
+         "amountMinor",
+         "scheduleHash"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Only with ?whtPolicyCode: what prepare would pin now."
+     },
+     "blockers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Blocker"
+      }
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WhtScheduleLine"
+      }
+     }
+    },
+    "required": [
+     "currency",
+     "periodStart",
+     "periodEnd",
+     "unit",
+     "minorUnitScale",
+     "liability",
+     "totals",
+     "complete",
+     "proposal",
+     "blockers",
+     "lines"
+    ]
+   },
+   "WhtBatchItem": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "batchReference": {
+      "type": "string",
+      "pattern": "^SFW-[0-9A-HJKMNP-TV-Z]{10}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "DRAFT",
+       "AUTHORIZED",
+       "POSTED",
+       "FAILED",
+       "CANCELLED",
+       "CORRECTED"
+      ]
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonic version of the mutable resource."
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+     },
+     "authorityCode": {
+      "type": "string"
+     },
+     "periodStart": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "periodEnd": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "amountMinor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$",
+      "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+     },
+     "allocationCount": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "scheduleHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "whtPolicyCode": {
+      "type": "string"
+     },
+     "policyBasis": {
+      "type": "string",
+      "enum": [
+       "RELEASE_DECISION",
+       "SYNTHETIC_TEST_ONLY"
+      ]
+     },
+     "releaseDecisionId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "clearingAccountCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}$"
+     },
+     "preparedByStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601"
+     },
+     "authorizedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "settledAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "failureCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "BANK_DEBIT_NOT_FOUND",
+       "PAYMENT_RETURNED",
+       "PAYMENT_REJECTED",
+       "OTHER",
+       null
+      ]
+     },
+     "referenceMasked": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\*+[A-Za-z0-9]{1,4}$",
+      "description": "Masked reference: asterisks + last ≤4 characters. The full reference is never stored or returned."
+     },
+     "valueDate": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD or null"
+     },
+     "journalId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "cancelReasonCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "SCHEDULE_ERROR",
+       "POLICY_CHANGED",
+       "DUPLICATE_BATCH",
+       "OTHER",
+       null
+      ]
+     },
+     "cancelledAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "correctionReasonCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "PAYMENT_RETURNED_BY_BANK",
+       "REMITTED_IN_ERROR",
+       "AMOUNT_ERROR",
+       "OTHER",
+       null
+      ]
+     },
+     "correctionJournalId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "correctedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     }
+    },
+    "required": [
+     "id",
+     "batchReference",
+     "status",
+     "version",
+     "etag",
+     "currency",
+     "authorityCode",
+     "periodStart",
+     "periodEnd",
+     "amountMinor",
+     "allocationCount",
+     "scheduleHash",
+     "whtPolicyCode",
+     "policyBasis",
+     "releaseDecisionId",
+     "clearingAccountCode",
+     "preparedByStaffId",
+     "createdAt",
+     "authorizedAt",
+     "settledAt",
+     "failureCode",
+     "referenceMasked",
+     "valueDate",
+     "journalId",
+     "cancelReasonCode",
+     "cancelledAt",
+     "correctionReasonCode",
+     "correctionJournalId",
+     "correctedAt"
+    ]
+   },
+   "WhtBatchPage": {
+    "type": "object",
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "total"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WhtBatchItem"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "total": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "description": "Paged list. Frontend PageMeta {page, pageSize, total, totalPages = ceil(total / pageSize)}."
+   },
+   "WhtBatchDetail": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "batchReference": {
+      "type": "string",
+      "pattern": "^SFW-[0-9A-HJKMNP-TV-Z]{10}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "DRAFT",
+       "AUTHORIZED",
+       "POSTED",
+       "FAILED",
+       "CANCELLED",
+       "CORRECTED"
+      ]
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Monotonic version of the mutable resource."
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+     },
+     "authorityCode": {
+      "type": "string"
+     },
+     "periodStart": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "periodEnd": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "amountMinor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$",
+      "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+     },
+     "allocationCount": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "scheduleHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "whtPolicyCode": {
+      "type": "string"
+     },
+     "policyBasis": {
+      "type": "string",
+      "enum": [
+       "RELEASE_DECISION",
+       "SYNTHETIC_TEST_ONLY"
+      ]
+     },
+     "releaseDecisionId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "clearingAccountCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}$"
+     },
+     "preparedByStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601"
+     },
+     "authorizedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "settledAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "failureCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "BANK_DEBIT_NOT_FOUND",
+       "PAYMENT_RETURNED",
+       "PAYMENT_REJECTED",
+       "OTHER",
+       null
+      ]
+     },
+     "referenceMasked": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\*+[A-Za-z0-9]{1,4}$",
+      "description": "Masked reference: asterisks + last ≤4 characters. The full reference is never stored or returned."
+     },
+     "valueDate": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD or null"
+     },
+     "journalId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "cancelReasonCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "SCHEDULE_ERROR",
+       "POLICY_CHANGED",
+       "DUPLICATE_BATCH",
+       "OTHER",
+       null
+      ]
+     },
+     "cancelledAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "correctionReasonCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "PAYMENT_RETURNED_BY_BANK",
+       "REMITTED_IN_ERROR",
+       "AMOUNT_ERROR",
+       "OTHER",
+       null
+      ]
+     },
+     "correctionJournalId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "correctedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "allocations": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "lineNo": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "sourceJournalId": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "sourceLineNo": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "sourceType": {
+         "type": "string"
+        },
+        "classification": {
+         "type": "string",
+         "enum": [
+          "INTEREST_AT_MATURITY",
+          "INTEREST_ON_EARLY_REDEMPTION",
+          "INTEREST_ON_ROLLOVER",
+          "PERIODIC_INTEREST"
+         ]
+        },
+        "investmentId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "uuid"
+        },
+        "accountId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "uuid"
+        },
+        "currency": {
+         "type": "string",
+         "pattern": "^[A-Z]{3}$",
+         "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+        },
+        "amountMinor": {
+         "type": "string",
+         "pattern": "^[1-9][0-9]{0,14}$",
+         "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+        },
+        "whtPolicyCode": {
+         "type": "string"
+        },
+        "whtRateBps": {
+         "type": "integer"
+        },
+        "taxableBaseMinor": {
+         "type": "string",
+         "pattern": "^(0|-?[1-9][0-9]*)$",
+         "description": "Integer amount in minor units as a decimal string (sign only where documented)."
+        },
+        "creditPostedOn": {
+         "type": "string",
+         "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+         "description": "Calendar date YYYY-MM-DD"
+        },
+        "active": {
+         "type": "boolean"
+        },
+        "releasedAt": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "date-time",
+         "description": "UTC ISO-8601 or null"
+        },
+        "releaseReason": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          "CANCELLED",
+          "FAILED",
+          "CORRECTED",
+          null
+         ]
+        }
+       },
+       "required": [
+        "lineNo",
+        "sourceJournalId",
+        "sourceLineNo",
+        "sourceType",
+        "classification",
+        "investmentId",
+        "accountId",
+        "currency",
+        "amountMinor",
+        "whtPolicyCode",
+        "whtRateBps",
+        "taxableBaseMinor",
+        "creditPostedOn",
+        "active",
+        "releasedAt",
+        "releaseReason"
+       ]
+      }
+     },
+     "journals": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "id": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "journalReference": {
+         "type": "string"
+        },
+        "postingTemplate": {
+         "type": "string",
+         "enum": [
+          "WHT_REMITTANCE_POSTED",
+          "WHT_REMITTANCE_CORRECTED"
+         ]
+        },
+        "postedAt": {
+         "type": "string",
+         "format": "date-time",
+         "description": "UTC ISO-8601"
+        }
+       },
+       "required": [
+        "id",
+        "journalReference",
+        "postingTemplate",
+        "postedAt"
+       ]
+      }
+     },
+     "history": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "occurredAt": {
+         "type": "string",
+         "format": "date-time",
+         "description": "UTC ISO-8601"
+        },
+        "event": {
+         "type": "string"
+        },
+        "approvalRequestId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "format": "uuid"
+        },
+        "fromStatus": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "toStatus": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "occurredAt",
+        "event",
+        "approvalRequestId",
+        "fromStatus",
+        "toStatus"
+       ]
+      },
+      "description": "Immutable lifecycle events, oldest first (max 50)."
+     },
+     "availableActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_SETTLE",
+       "WHT_REMITTANCE_CANCEL",
+       "WHT_REMITTANCE_CORRECTION"
+      ],
+      "properties": {
+       "WHT_REMITTANCE_AUTHORIZE": {
+        "$ref": "#/components/schemas/AvailableAction"
+       },
+       "WHT_REMITTANCE_SETTLE": {
+        "$ref": "#/components/schemas/AvailableAction"
+       },
+       "WHT_REMITTANCE_CANCEL": {
+        "$ref": "#/components/schemas/AvailableAction"
+       },
+       "WHT_REMITTANCE_CORRECTION": {
+        "$ref": "#/components/schemas/AvailableAction"
+       }
+      }
+     },
+     "stepUp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "WHT_REMITTANCE_AUTHORIZE",
+       "WHT_REMITTANCE_SETTLE",
+       "WHT_REMITTANCE_CANCEL",
+       "WHT_REMITTANCE_CORRECTION"
+      ],
+      "properties": {
+       "WHT_REMITTANCE_AUTHORIZE": {
+        "$ref": "#/components/schemas/StepUpBinding"
+       },
+       "WHT_REMITTANCE_SETTLE": {
+        "$ref": "#/components/schemas/StepUpBinding"
+       },
+       "WHT_REMITTANCE_CANCEL": {
+        "$ref": "#/components/schemas/StepUpBinding"
+       },
+       "WHT_REMITTANCE_CORRECTION": {
+        "$ref": "#/components/schemas/StepUpBinding"
+       }
+      }
+     }
+    },
+    "required": [
+     "id",
+     "batchReference",
+     "status",
+     "version",
+     "etag",
+     "currency",
+     "authorityCode",
+     "periodStart",
+     "periodEnd",
+     "amountMinor",
+     "allocationCount",
+     "scheduleHash",
+     "whtPolicyCode",
+     "policyBasis",
+     "releaseDecisionId",
+     "clearingAccountCode",
+     "preparedByStaffId",
+     "createdAt",
+     "authorizedAt",
+     "settledAt",
+     "failureCode",
+     "referenceMasked",
+     "valueDate",
+     "journalId",
+     "cancelReasonCode",
+     "cancelledAt",
+     "correctionReasonCode",
+     "correctionJournalId",
+     "correctedAt",
+     "allocations",
+     "journals",
+     "history",
+     "availableActions",
+     "stepUp"
+    ]
+   },
+   "WhtBatchPrepareBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "currency": {
+      "type": "string",
+      "enum": [
+       "NGN"
+      ],
+      "description": "Only NGN is accepted for new records (CURRENCY_NOT_SUPPORTED otherwise)."
+     },
+     "periodStart": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "periodEnd": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD"
+     },
+     "whtPolicyCode": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 40
+     },
+     "authorityCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{1,39}$"
+     },
+     "clearingAccountCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}$"
+     },
+     "expectedAmountMinor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$",
+      "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+     },
+     "expectedScheduleHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+     }
+    },
+    "required": [
+     "currency",
+     "periodStart",
+     "periodEnd",
+     "whtPolicyCode",
+     "authorityCode",
+     "clearingAccountCode",
+     "expectedAmountMinor",
+     "expectedScheduleHash"
+    ]
+   },
+   "WhtBatchChangeBody": {
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "type": "string",
+        "enum": [
+         "WHT_REMITTANCE_AUTHORIZE"
+        ]
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters. Shown to the checker."
+       }
+      },
+      "required": [
+       "action",
+       "reason"
+      ]
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "type": "string",
+        "enum": [
+         "WHT_REMITTANCE_CANCEL"
+        ]
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters. Shown to the checker."
+       },
+       "reasonCode": {
+        "type": "string",
+        "enum": [
+         "SCHEDULE_ERROR",
+         "POLICY_CHANGED",
+         "DUPLICATE_BATCH",
+         "OTHER"
+        ]
+       }
+      },
+      "required": [
+       "action",
+       "reason",
+       "reasonCode"
+      ]
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "type": "string",
+        "enum": [
+         "WHT_REMITTANCE_CORRECTION"
+        ]
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters. Shown to the checker."
+       },
+       "reasonCode": {
+        "type": "string",
+        "enum": [
+         "PAYMENT_RETURNED_BY_BANK",
+         "REMITTED_IN_ERROR",
+         "AMOUNT_ERROR",
+         "OTHER"
+        ]
+       }
+      },
+      "required": [
+       "action",
+       "reason",
+       "reasonCode"
+      ]
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "type": "string",
+        "enum": [
+         "WHT_REMITTANCE_SETTLE"
+        ]
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters. Shown to the checker."
+       },
+       "outcome": {
+        "type": "string",
+        "enum": [
+         "POSTED"
+        ]
+       },
+       "evidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "statementLineId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The imported DEBIT statement line of the manual bank transfer."
+         },
+         "bankReference": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.: -]*$",
+          "description": "The bank reference as printed; stored only as keyed digests + masked tail, never returned."
+         },
+         "valueDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Calendar date YYYY-MM-DD"
+         },
+         "evidenceReference": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.: -]*$",
+          "description": "Signed evidence / filing reference (metadata only)."
+         }
+        },
+        "required": [
+         "statementLineId",
+         "bankReference",
+         "valueDate",
+         "evidenceReference"
+        ]
+       }
+      },
+      "required": [
+       "action",
+       "reason",
+       "outcome",
+       "evidence"
+      ]
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "action": {
+        "type": "string",
+        "enum": [
+         "WHT_REMITTANCE_SETTLE"
+        ]
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters. Shown to the checker."
+       },
+       "outcome": {
+        "type": "string",
+        "enum": [
+         "FAILED"
+        ]
+       },
+       "failureCode": {
+        "type": "string",
+        "enum": [
+         "BANK_DEBIT_NOT_FOUND",
+         "PAYMENT_RETURNED",
+         "PAYMENT_REJECTED",
+         "OTHER"
+        ]
+       },
+       "evidenceReference": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.: -]*$"
+       }
+      },
+      "required": [
+       "action",
+       "reason",
+       "outcome",
+       "failureCode",
+       "evidenceReference"
+      ]
+     }
+    ]
+   },
+   "OpeningState": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "policyId": {
+      "type": "string",
+      "enum": [
+       "POL-13"
+      ]
+     },
+     "registerStatus": {
+      "type": "string"
+     },
+     "scope": {
+      "type": "string"
+     },
+     "readiness": {
+      "type": "string",
+      "enum": [
+       "NOT_RECORDED",
+       "RECORDED_INVALID",
+       "RECORDED_MISMATCH",
+       "RECORDED_NOT_RELEASED",
+       "READY"
+      ]
+     },
+     "blocker": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Blocker"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "decision": {
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "decisionId": {
+          "type": "string",
+          "format": "uuid"
+         },
+         "effectiveVersion": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "approverName": {
+          "type": "string"
+         },
+         "approverRole": {
+          "type": "string"
+         },
+         "decidedOn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Calendar date YYYY-MM-DD"
+         },
+         "evidenceReference": {
+          "type": "string"
+         },
+         "intact": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "decisionId",
+         "effectiveVersion",
+         "approverName",
+         "approverRole",
+         "decidedOn",
+         "evidenceReference",
+         "intact"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cutoffDate": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Calendar date YYYY-MM-DD or null"
+     },
+     "firstLedgerActivityAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "UTC ISO-8601 or null"
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "MINOR"
+      ]
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "currency": {
+         "type": "string",
+         "pattern": "^[A-Z]{3}$",
+         "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+        },
+        "ledgerAccountCode": {
+         "type": "string",
+         "pattern": "^[0-9]{4}$"
+        },
+        "recordedMinor": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^(0|-?[1-9][0-9]*)$",
+         "description": "Integer minor units as a string; null = not measured / not available (never zero)."
+        },
+        "ledgerMinor": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^(0|-?[1-9][0-9]*)$",
+         "description": "Integer minor units as a string; null = not measured / not available (never zero)."
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "NOT_RECORDED",
+          "NOT_IN_RECORD",
+          "MATCH",
+          "MISMATCH"
+         ]
+        }
+       },
+       "required": [
+        "currency",
+        "ledgerAccountCode",
+        "recordedMinor",
+        "ledgerMinor",
+        "status"
+       ]
+      }
+     },
+     "checklist": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "id": {
+         "type": "string",
+         "enum": [
+          "OS-1",
+          "OS-2",
+          "OS-3",
+          "OS-4",
+          "OS-5",
+          "OS-6"
+         ]
+        },
+        "item": {
+         "type": "string"
+        },
+        "satisfied": {
+         "type": [
+          "boolean",
+          "null"
+         ],
+         "description": "null = manual sign-off, not derivable."
+        }
+       },
+       "required": [
+        "id",
+        "item",
+        "satisfied"
+       ]
+      }
+     }
+    },
+    "required": [
+     "policyId",
+     "registerStatus",
+     "scope",
+     "readiness",
+     "blocker",
+     "decision",
+     "cutoffDate",
+     "firstLedgerActivityAt",
+     "unit",
+     "rows",
+     "checklist"
+    ]
+   },
+   "BalanceAmount": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "minor": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^(0|-?[1-9][0-9]*)$",
+      "description": "null exactly when state = UNKNOWN."
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "VERIFIED",
+       "VERIFIED_ZERO",
+       "LEDGER_ONLY",
+       "UNKNOWN"
+      ]
+     }
+    },
+    "required": [
+     "minor",
+     "state"
+    ]
+   },
+   "BalanceContract": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "accountId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "accountReference": {
+      "type": "string"
+     },
+     "accountStatus": {
+      "type": "string"
+     },
+     "asOf": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601"
+     },
+     "contractVersion": {
+      "type": "string",
+      "enum": [
+       "balance-contract/1"
+      ]
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "MINOR"
+      ]
+     },
+     "openingState": {
+      "type": "string",
+      "enum": [
+       "RELEASED",
+       "NOT_RELEASED"
+      ]
+     },
+     "balances": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "currency": {
+         "type": "string",
+         "pattern": "^[A-Z]{3}$",
+         "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+        },
+        "minorUnitScale": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "projectionStatus": {
+         "type": "string",
+         "enum": [
+          "CONSISTENT",
+          "NO_ACTIVITY",
+          "INCONSISTENT"
+         ]
+        },
+        "completeness": {
+         "type": "string",
+         "enum": [
+          "COMPLETE",
+          "INCOMPLETE",
+          "UNKNOWN"
+         ]
+        },
+        "completenessReasons": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "enum": [
+           "PROJECTION_INCONSISTENT",
+           "OPENING_STATE_NOT_RELEASED"
+          ]
+         }
+        },
+        "pendingMovementsExcluded": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "available": {
+         "$ref": "#/components/schemas/BalanceAmount"
+        },
+        "posted": {
+         "$ref": "#/components/schemas/BalanceAmount"
+        },
+        "reserved": {
+         "$ref": "#/components/schemas/BalanceAmount"
+        },
+        "postedPrincipal": {
+         "$ref": "#/components/schemas/BalanceAmount"
+        },
+        "identity": {
+         "type": "string"
+        },
+        "mismatches": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "currency",
+        "minorUnitScale",
+        "projectionStatus",
+        "completeness",
+        "completenessReasons",
+        "pendingMovementsExcluded",
+        "available",
+        "posted",
+        "reserved",
+        "postedPrincipal",
+        "identity",
+        "mismatches"
+       ]
+      }
+     },
+     "reservations": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "reservationId": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "sourceType": {
+         "type": "string",
+         "enum": [
+          "INVESTMENT",
+          "WITHDRAWAL"
+         ]
+        },
+        "sourceId": {
+         "type": "string",
+         "format": "uuid"
+        },
+        "sourceReference": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sourceStatus": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "currency": {
+         "type": "string",
+         "pattern": "^[A-Z]{3}$",
+         "description": "ISO 4217 code. New A4/A5 records accept NGN only."
+        },
+        "amountMinor": {
+         "type": "string",
+         "pattern": "^[1-9][0-9]{0,14}$",
+         "description": "Positive integer amount in minor units (kobo for NGN) as a decimal STRING, 1 to 15 digits. Never a JSON number."
+        },
+        "reservedAt": {
+         "type": "string",
+         "format": "date-time",
+         "description": "UTC ISO-8601"
+        },
+        "consumedBy": {
+         "type": "string",
+         "enum": [
+          "INVESTMENT_BOOK",
+          "TRANSACTION_SETTLE"
+         ]
+        },
+        "consumeBlockers": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Blocker"
+         }
+        },
+        "releasedBy": {
+         "type": "string",
+         "enum": [
+          "INVESTMENT_FUNDING_RELEASE",
+          "TRANSACTION_SETTLE (outcome FAILED)"
+         ]
+        },
+        "releaseBlockers": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Blocker"
+         }
+        },
+        "ledgerEffectOnRelease": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "reservationId",
+        "sourceType",
+        "sourceId",
+        "sourceReference",
+        "sourceStatus",
+        "currency",
+        "amountMinor",
+        "reservedAt",
+        "consumedBy",
+        "consumeBlockers",
+        "releasedBy",
+        "releaseBlockers",
+        "ledgerEffectOnRelease"
+       ]
+      }
+     },
+     "viewerCanReadReservations": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "accountId",
+     "accountReference",
+     "accountStatus",
+     "asOf",
+     "contractVersion",
+     "unit",
+     "openingState",
+     "balances",
+     "reservations",
+     "viewerCanReadReservations"
+    ]
    }
   }
  },
@@ -10869,7 +13734,29 @@
   "INDEPENDENT_VERIFICATION_REQUIRED": "An independent verifier must verify this money movement before it can be approved.",
   "VERIFICATION_NOT_APPLICABLE": "This request does not use a separate money-flow verification.",
   "VERIFICATION_ALREADY_RECORDED": "This request has already been verified.",
-  "VERIFIER_NOT_INDEPENDENT": "The verifier must be a different person from the initiator and the approver."
+  "VERIFIER_NOT_INDEPENDENT": "The verifier must be a different person from the initiator and the approver.",
+  "RELEASE_POLICY_NOT_ACTIVE": "A policy this action needs has no recorded owner release decision for the version this release expects.",
+  "RELEASE_POLICY_STALE": "The owner release decision for a policy this action needs was superseded; this release expects an earlier version.",
+  "RELEASE_POLICY_MISMATCH": "The recorded owner release decision does not match the policy value this release implements.",
+  "RELEASE_DECISION_INTEGRITY": "A recorded release decision failed its integrity check and is not trusted.",
+  "OPENING_STATE_NOT_RECORDED": "Finance has not recorded a reconciled opening position (POL-13): new financial operations stay blocked.",
+  "WHT_BATCH_NOT_DRAFT": "The remittance batch is not a draft.",
+  "WHT_BATCH_NOT_AUTHORIZED": "The remittance batch is not authorised for payment.",
+  "WHT_BATCH_NOT_POSTED": "The remittance batch has not been posted.",
+  "WHT_BATCH_TRANSITION": "This change is not allowed for the remittance batch in its current state.",
+  "WHT_SCHEDULE_EMPTY": "There is no unremitted withholding tax for this currency, authority and period.",
+  "WHT_SCHEDULE_STALE": "The liability schedule changed since the batch was prepared: prepare a new batch.",
+  "WHT_SCHEDULE_MISMATCH": "The allocations do not add up to the pinned batch amount, count or schedule hash.",
+  "WHT_SOURCE_ALREADY_ALLOCATED": "A withholding-tax line is already allocated to another open or posted remittance batch.",
+  "WHT_SOURCE_MISMATCH": "An allocation does not match its posted withholding-tax line.",
+  "WHT_SOURCE_UNCLASSIFIED": "A withholding-tax line cannot be traced to its source interest, policy or investor: it blocks remittance until resolved.",
+  "WHT_PERIOD_NOT_CLOSED": "A remittance covers a closed period only (the period must end before today).",
+  "WHT_AUTHORITY_NOT_CONFIGURED": "No tax authority is approved for remittance (POL-26 decision).",
+  "WHT_CLEARING_ACCOUNT_NOT_APPROVED": "No bank clearing account is approved for remittance postings (POL-26 decision).",
+  "WHT_LIABILITY_NEGATIVE": "The withholding-tax payable balance would become negative.",
+  "WHT_BANK_DEBIT_MISMATCH": "The bank debit does not match the remittance amount, currency, reference or value date.",
+  "WHT_BANK_DEBIT_REQUIRED": "Posting a remittance needs the imported, verified bank debit of exactly this payment.",
+  "BANK_REFERENCE_ALREADY_USED": "This bank reference or statement line already evidences another movement."
  },
  "x-starfetch-blocker-fallback-label": "This action is blocked.",
  "x-starfetch-action-matrix": [
@@ -11668,6 +14555,203 @@
    },
    "distinctPeople": "THREE (initiator, independent verifier, approver — 0.5.0)",
    "effect": "One balanced ADJUSTMENT journal between allowed accounts (1010, 2990). No balance overwrite; investor accounts cannot be adjusted."
+  },
+  {
+   "action": "WHT_REMITTANCE_AUTHORIZE",
+   "route": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "targetType": "wht_remittance_batch",
+   "makerPermission": "finance.wht.prepare",
+   "checkerPermission": "finance.wht.approve",
+   "independentOf": [],
+   "evidenceVerifier": "independent money-flow verifier re-checks the pinned schedule hash and allocations",
+   "stepUp": {
+    "maker": {
+     "operation": "governance.request.WHT_REMITTANCE_AUTHORIZE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "wht_remittance_batch id (path)",
+     "targetVersion": "target version (If-Match)",
+     "payloadHash": "SHA-256 of the exact request body bytes"
+    },
+    "checker": {
+     "operation": "governance.approve | governance.reject",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version (If-Match)",
+     "payloadHash": "SHA-256 of the decision body bytes"
+    }
+   },
+   "feature": [
+    "FINANCIAL_LEDGER"
+   ],
+   "policies": [
+    "POL-01",
+    "POL-02",
+    "POL-09",
+    "POL-16",
+    "POL-17",
+    "POL-26",
+    "POL-27"
+   ],
+   "proposedPermissions": [
+    "finance.wht.prepare",
+    "finance.wht.approve",
+    "money-flows.verify"
+   ],
+   "independentVerification": {
+    "required": true,
+    "permission": "money-flows.verify",
+    "route": "POST /money-flow-verifications",
+    "stepUp": {
+     "operation": "finance.money-flow.verify",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version",
+     "payloadHash": "SHA-256 of the verification body bytes"
+    },
+    "rule": "verifier ≠ maker; approver ≠ maker and ≠ verifier (service + database)"
+   },
+   "distinctPeople": "THREE (initiator, independent verifier, approver — 0.5.0)",
+   "effect": "DRAFT → AUTHORIZED: the pinned schedule (allocations, amount, authority, period, policy) is authorised for payment. Posts NOTHING and moves no money; three distinct people."
+  },
+  {
+   "action": "WHT_REMITTANCE_SETTLE",
+   "route": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "targetType": "wht_remittance_batch",
+   "makerPermission": "finance.wht.prepare",
+   "checkerPermission": "transactions.settle.verify",
+   "independentOf": [
+    "WHT_REMITTANCE_AUTHORIZE"
+   ],
+   "evidenceVerifier": "checker (transactions.settle.verify) verifies the imported bank DEBIT line (amount, currency, reference digest, value date) before the remittance posts",
+   "stepUp": {
+    "maker": {
+     "operation": "governance.request.WHT_REMITTANCE_SETTLE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "wht_remittance_batch id (path)",
+     "targetVersion": "target version (If-Match)",
+     "payloadHash": "SHA-256 of the exact request body bytes"
+    },
+    "checker": {
+     "operation": "governance.approve | governance.reject",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version (If-Match)",
+     "payloadHash": "SHA-256 of the decision body bytes"
+    }
+   },
+   "feature": [
+    "FINANCIAL_LEDGER"
+   ],
+   "policies": [
+    "POL-01",
+    "POL-02",
+    "POL-06",
+    "POL-09",
+    "POL-11",
+    "POL-26"
+   ],
+   "proposedPermissions": [
+    "finance.wht.prepare"
+   ],
+   "independentVerification": {
+    "required": false
+   },
+   "distinctPeople": "TWO + independence (preparer ≠ settlement verifier; verifier ≠ authoriser)",
+   "effect": "AUTHORIZED → POSTED only against the verified bank DEBIT of exactly this remittance (journal WHT_REMITTANCE_POSTED: DR 2310 / CR the approved clearing account), or → FAILED (no journal; allocations released)."
+  },
+  {
+   "action": "WHT_REMITTANCE_CANCEL",
+   "route": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "targetType": "wht_remittance_batch",
+   "makerPermission": "finance.wht.prepare",
+   "checkerPermission": "finance.wht.approve",
+   "independentOf": [],
+   "evidenceVerifier": null,
+   "stepUp": {
+    "maker": {
+     "operation": "governance.request.WHT_REMITTANCE_CANCEL",
+     "targetType": "wht_remittance_batch",
+     "targetId": "wht_remittance_batch id (path)",
+     "targetVersion": "target version (If-Match)",
+     "payloadHash": "SHA-256 of the exact request body bytes"
+    },
+    "checker": {
+     "operation": "governance.approve | governance.reject",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version (If-Match)",
+     "payloadHash": "SHA-256 of the decision body bytes"
+    }
+   },
+   "feature": [
+    "FINANCIAL_LEDGER"
+   ],
+   "policies": [],
+   "proposedPermissions": [
+    "finance.wht.prepare",
+    "finance.wht.approve"
+   ],
+   "independentVerification": {
+    "required": false
+   },
+   "distinctPeople": "TWO (maker, checker finance.wht.approve)",
+   "effect": "DRAFT / AUTHORIZED → CANCELLED (terminal): allocations released; posts nothing. No policy dependency (release path)."
+  },
+  {
+   "action": "WHT_REMITTANCE_CORRECTION",
+   "route": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "targetType": "wht_remittance_batch",
+   "makerPermission": "finance.wht.prepare",
+   "checkerPermission": "finance.approve",
+   "independentOf": [
+    "WHT_REMITTANCE_SETTLE"
+   ],
+   "evidenceVerifier": null,
+   "stepUp": {
+    "maker": {
+     "operation": "governance.request.WHT_REMITTANCE_CORRECTION",
+     "targetType": "wht_remittance_batch",
+     "targetId": "wht_remittance_batch id (path)",
+     "targetVersion": "target version (If-Match)",
+     "payloadHash": "SHA-256 of the exact request body bytes"
+    },
+    "checker": {
+     "operation": "governance.approve | governance.reject",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version (If-Match)",
+     "payloadHash": "SHA-256 of the decision body bytes"
+    }
+   },
+   "feature": [
+    "FINANCIAL_LEDGER"
+   ],
+   "policies": [
+    "POL-01",
+    "POL-02",
+    "POL-09",
+    "POL-26",
+    "POL-27"
+   ],
+   "proposedPermissions": [
+    "finance.wht.prepare",
+    "money-flows.verify"
+   ],
+   "independentVerification": {
+    "required": true,
+    "permission": "money-flows.verify",
+    "route": "POST /money-flow-verifications",
+    "stepUp": {
+     "operation": "finance.money-flow.verify",
+     "targetType": "admin_approval_request",
+     "targetId": "approval request id",
+     "targetVersion": "request version",
+     "payloadHash": "SHA-256 of the verification body bytes"
+    },
+    "rule": "verifier ≠ maker; approver ≠ maker and ≠ verifier (service + database)"
+   },
+   "distinctPeople": "THREE (initiator, independent verifier, approver — 0.5.0)",
+   "effect": "POSTED → CORRECTED: one compensating mirror journal (DR clearing / CR 2310); the original journal stays immutable; allocations released; three distinct people."
   }
  ],
  "x-starfetch-state-machine": [
@@ -11978,6 +15062,59 @@
    ],
    "to": "RECONCILED",
    "note": "when its last open item is MATCHED or RESOLVED"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "DIRECT",
+   "from": [],
+   "to": "DRAFT",
+   "note": "POST /finance/wht/remittance-batches (finance.wht.prepare): pins the schedule (allocations of posted 2310 credits, amount, authority, period, policy, hash)"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "WHT_REMITTANCE_AUTHORIZE",
+   "from": [
+    "DRAFT"
+   ],
+   "to": "AUTHORIZED",
+   "note": "three distinct people; posts nothing; moves no money"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "WHT_REMITTANCE_SETTLE",
+   "from": [
+    "AUTHORIZED"
+   ],
+   "to": "POSTED",
+   "note": "verified bank DEBIT of exactly this remittance: journal WHT_REMITTANCE_POSTED (DR 2310 / CR approved clearing)"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "WHT_REMITTANCE_SETTLE",
+   "from": [
+    "AUTHORIZED"
+   ],
+   "to": "FAILED",
+   "note": "no journal; allocations released (terminal)"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "WHT_REMITTANCE_CANCEL",
+   "from": [
+    "DRAFT",
+    "AUTHORIZED"
+   ],
+   "to": "CANCELLED",
+   "note": "no journal; allocations released (terminal); no policy dependency"
+  },
+  {
+   "subject": "wht_remittance_batch",
+   "via": "WHT_REMITTANCE_CORRECTION",
+   "from": [
+    "POSTED"
+   ],
+   "to": "CORRECTED",
+   "note": "one compensating mirror journal (DR clearing / CR 2310); the original stays immutable; allocations released"
   }
  ],
  "x-starfetch-policy-register": [
@@ -12175,7 +15312,9 @@
   "products.deactivate.request",
   "transactions.settle.request",
   "maturities.settlement.request",
-  "money-flows.verify"
+  "money-flows.verify",
+  "finance.wht.prepare",
+  "finance.wht.approve"
  ],
  "x-starfetch-worked-examples": {
   "description": "SYNTHETIC worked examples (synthetic-test-only policy mode: SYNTHETIC_SIMPLE_ACT365_FLOOR + SYNTHETIC_WHT_10PCT_GROSS). interest = floor(P × bps × days / 3,650,000); penalty = floor(interest × 3000 / 10000); tax = floor(taxable × 1000 / 10000), taxable = gross interest (the production base is NOT confirmed — POL-16); net = P + interest − penalty − tax. Every value is re-derived from the runtime library by admin-a4a5-openapi-parity.spec.ts. Not a rate, product or tax determination.",
@@ -12443,6 +15582,8 @@
   "MATURITY_SETTLEMENT",
   "INTEREST_PAYMENT_SETTLEMENT",
   "TRANSACTION_REVERSE",
-  "LEDGER_ADJUSTMENT"
+  "LEDGER_ADJUSTMENT",
+  "WHT_REMITTANCE_AUTHORIZE",
+  "WHT_REMITTANCE_CORRECTION"
  ]
 }

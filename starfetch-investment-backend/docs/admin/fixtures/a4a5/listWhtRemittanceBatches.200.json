@@ -1,0 +1,51 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/wht/remittance-batches",
+ "operationId": "listWhtRemittanceBatches",
+ "status": 200,
+ "note": "",
+ "request": null,
+ "response": {
+  "data": {
+   "items": [
+    {
+     "id": "00000000-0000-4000-8000-000000001101",
+     "batchReference": "SFW-000000012D",
+     "status": "POSTED",
+     "version": 3,
+     "etag": "\"3\"",
+     "currency": "NGN",
+     "authorityCode": "SYNTH-AUTHORITY",
+     "periodStart": "2027-06-01",
+     "periodEnd": "2027-06-30",
+     "amountMinor": "155821",
+     "allocationCount": 1,
+     "scheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da",
+     "whtPolicyCode": "WHT_10PCT_V1",
+     "policyBasis": "SYNTHETIC_TEST_ONLY",
+     "releaseDecisionId": null,
+     "clearingAccountCode": "1010",
+     "preparedByStaffId": "00000000-0000-4000-8000-000000000901",
+     "createdAt": "2027-07-02T09:00:00.000Z",
+     "authorizedAt": "2027-07-02T11:00:00.000Z",
+     "settledAt": "2027-07-05T15:00:00.000Z",
+     "failureCode": null,
+     "referenceMasked": "****7781",
+     "valueDate": "2027-07-05",
+     "journalId": "00000000-0000-4000-8000-000000001111",
+     "cancelReasonCode": null,
+     "cancelledAt": null,
+     "correctionReasonCode": null,
+     "correctionJournalId": null,
+     "correctedAt": null
+    }
+   ],
+   "page": 1,
+   "pageSize": 25,
+   "total": 1
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

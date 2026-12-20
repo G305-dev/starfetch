@@ -14,6 +14,7 @@ import {
   A4A5_ERROR,
   A4A5_LIMITS,
   A4A5_POLICY_REGISTER,
+  A4A5_RELEASE_ACTIONS,
   A4A5ApprovalAction,
   Blocker,
   BLOCKERS,
@@ -22,6 +23,7 @@ import {
   WHT_POLICIES,
 } from './a4a5.constants';
 import { resolveWht } from './a4a5-interest';
+import { EMPTY_RELEASE_STATE, releaseBlocker, ReleaseState, releaseStatusOf } from './a4a5-release-policy';
 
 export type Tx = Prisma.TransactionClient;
 
@@ -36,8 +38,8 @@ export function sha256(s: string): string {
   return createHash('sha256').update(s, 'utf8').digest('hex');
 }
 
-/** SF{P|V|T|L|S}-XXXXXXXXXX (Crockford base32, 50 random bits). Matches the DB CHECKs. */
-export function newReference(prefix: 'SFP' | 'SFV' | 'SFT' | 'SFL' | 'SFS' | 'SFR'): string {
+/** SF{P|V|T|L|S|R|W}-XXXXXXXXXX (Crockford base32, 50 random bits). Matches the DB CHECKs. */
+export function newReference(prefix: 'SFP' | 'SFV' | 'SFT' | 'SFL' | 'SFS' | 'SFR' | 'SFW'): string {
   const b = randomBytes(10);
   let s = '';
   for (let i = 0; i < 10; i += 1) s += CROCKFORD[b[i] & 31];
@@ -188,29 +190,42 @@ export function isUniqueViolation(e: unknown, needle?: string): boolean {
 
 // ── Policy gating (register + dependencies) ─────────────────────────────────
 
-function policyBlocker(id: PolicyId, synthetic: boolean): Blocker | null {
+function policyBlocker(id: PolicyId, synthetic: boolean, release: ReleaseState): Blocker | null {
   const p = A4A5_POLICY_REGISTER[id];
   if (p.status === 'UNSUPPORTED') return BLOCKERS.POLICY_NOT_CONFIGURED;
   // PRINCIPLE_APPROVED (commercial principle approved, detail + production authorization pending) blocks production like PENDING.
   if ((p.status === 'PENDING' || p.status === 'PRINCIPLE_APPROVED') && !synthetic) return id === 'POL-09' ? BLOCKERS.PERMISSION_NOT_APPROVED : BLOCKERS.POLICY_NOT_CONFIGURED;
+  // Operational closeout: an APPROVED entry is usable in production only with its recorded, pinned owner release decision
+  // (a4a5-release-policy.ts). Register-baseline approvals keep their recorded source.
+  if (!synthetic) return releaseBlocker(id, release);
   return null;
+}
+
+/** Actions that move or bind money (feature A5 / A4_A5 with at least one register dependency). */
+export function isMoneyAction(action: string): boolean {
+  const spec = (A4A5_APPROVAL_ACTIONS as Record<string, { feature: string; policies: readonly string[] }>)[action];
+  return !!spec && spec.feature !== 'A4' && spec.policies.length > 0;
 }
 
 /**
  * Register blockers of an action + those of the downstream actions needed to consume or release what it reserves (CC-13),
- * so a production policy gap can never strand investor cash.
+ * so a production policy gap can never strand investor cash. `release` = the recorded owner release decisions (latest per
+ * key); omitted = none recorded, which blocks every non-baseline APPROVED entry in production (fail closed). Production
+ * money actions whose own policies are all released additionally need the POL-13 opening position recorded and released
+ * (OPENING_STATE_NOT_RECORDED). Synthetic mode is unchanged.
  */
-export function policyBlockers(action: A4A5ApprovalAction, synthetic: boolean): Blocker[] {
+export function policyBlockers(action: A4A5ApprovalAction, synthetic: boolean, release: ReleaseState = EMPTY_RELEASE_STATE): Blocker[] {
   const out = new Set<Blocker>();
   const add = (a: string) => {
     const spec = (A4A5_APPROVAL_ACTIONS as Record<string, { policies: readonly string[] }>)[a];
     for (const id of spec?.policies ?? []) {
-      const b = policyBlocker(id as PolicyId, synthetic);
+      const b = policyBlocker(id as PolicyId, synthetic, release);
       if (b) out.add(b);
     }
   };
   add(action);
   for (const d of A4A5_ACTION_DEPENDENCIES[action] ?? []) add(d);
+  if (!synthetic && out.size === 0 && isMoneyAction(action) && policyBlocker('POL-13', false, release) !== null) out.add(BLOCKERS.OPENING_STATE_NOT_RECORDED);
   return [...out];
 }
 
@@ -290,4 +305,23 @@ export function availableAction(
 
 export function stepUpBinding(action: string, targetType: string, targetId: string, targetVersion: number) {
   return { operation: `governance.request.${action}`, targetType, targetId, targetVersion };
+}
+
+/**
+ * GET /finance/release-policy body without `asOf` (pure: register + pins + the loaded decision state). Also used by
+ * docs/admin/tools/dump-a4a5-ops-runtime.ts to snapshot the contract fixture.
+ */
+export function releasePolicyView(state: ReleaseState, synthetic: boolean) {
+  return {
+    mode: synthetic ? ('SYNTHETIC_TEST_ONLY' as const) : ('PRODUCTION' as const),
+    decisionRecord: 'a4a5_release_decisions (owner-written, insert-only, versioned; integrity recomputed on every read)',
+    entries: Object.keys(A4A5_POLICY_REGISTER).map((id) => releaseStatusOf(id, state, synthetic)),
+    actions: (Object.keys(A4A5_APPROVAL_ACTIONS) as A4A5ApprovalAction[]).map((a) => ({
+      action: a,
+      policies: A4A5_APPROVAL_ACTIONS[a].policies,
+      dependsOn: A4A5_ACTION_DEPENDENCIES[a] ?? [],
+      releasedBy: A4A5_RELEASE_ACTIONS[a] ?? [],
+      blockers: policyBlockers(a, synthetic, state),
+    })),
+  };
 }

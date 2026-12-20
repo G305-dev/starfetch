@@ -60,13 +60,21 @@ BEGIN
     IF to_regclass('public.investment_interest_periods') IS NOT NULL THEN
       protected := protected || ARRAY['investment_interest_periods', 'money_flow_verifications'];
     END IF;
+    -- Operational closeout (m30): the guarded WHT batches; allocations and release decisions are custody read-only.
+    IF to_regclass('public.wht_remittance_batches') IS NOT NULL THEN
+      protected := protected || ARRAY['wht_remittance_batches'];
+      FOREACH t IN ARRAY ARRAY['wht_remittance_allocations', 'a4a5_release_decisions'] LOOP
+        read_only := read_only || t;
+        IF NOT has_table_privilege(z, format('public.%I', t), 'SELECT') THEN diffs := diffs || format('%s lacks SELECT on %s', z, t); END IF;
+      END LOOP;
+    END IF;
     FOR r IN SELECT c.relname, t.tgname, p.pronamespace::regnamespace::text nsp
                FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
               WHERE c.relnamespace = 'public'::regnamespace AND t.tgname = 'zz_authz_evidence_guard'
                 AND c.relname IN ('products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions',
                                   'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements',
                                   'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods',
-                                  'money_flow_verifications') LOOP
+                                  'money_flow_verifications', 'wht_remittance_batches') LOOP
       IF r.nsp <> 'admin_authz' THEN
         diffs := diffs || format('%s.%s still uses the fail-closed placeholder (run ADMIN_A4A5_AUTHZ_GUARDS.sql)', r.relname, r.tgname);
       END IF;

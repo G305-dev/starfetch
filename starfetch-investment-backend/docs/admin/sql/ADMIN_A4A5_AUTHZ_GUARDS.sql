@@ -25,6 +25,12 @@
 --   CC-14 rev. / CC-18). For LEDGER_ADJUSTMENT the journal guard also requires the sealed entries digest to equal the
 --   canonical digest of the approved request's journalLines: other balanced lines cannot be substituted.
 --   admin_authz.reconcile() additionally runs the independent financial reconciliation (CC-19, section 1m).
+--   Operational closeout (migration 20261219090000, optional here: every m30 step below is skipped while the m30 tables
+--   do not exist): wht_remittance_batches is guarded like the other A5 state machines (DRAFT staging by a live staff
+--   session; every transition by the live APPROVED request of its own action); WHT journals are posted only by the live
+--   WHT_REMITTANCE_SETTLE / WHT_REMITTANCE_CORRECTION request of their batch; reconcile() adds the WHT liability checks
+--   (section 1m2). wht_remittance_allocations carries no evidence (bound to the guarded batch insert transaction, like
+--   ledger_entries); a4a5_release_decisions is owner-written and runtime-read-only (no guard needed: no runtime write).
 --   ledger_positions are written only by the integrity triggers (pg_trigger_depth guard + CHECKs).
 --
 -- SCOPE (same as A2/A3): a leaked runtime DB credential alone cannot create or change any of these rows; a
@@ -403,11 +409,15 @@ BEGIN
     CASE NEW."sourceType" WHEN 'FINANCIAL_TRANSACTION' THEN ARRAY['TRANSACTION_SETTLE'] WHEN 'INVESTMENT_BOOKING' THEN ARRAY['INVESTMENT_BOOK']
                           WHEN 'MATURITY_SETTLEMENT' THEN ARRAY['MATURITY_SETTLEMENT'] WHEN 'REVERSAL' THEN ARRAY['TRANSACTION_REVERSE']
                           WHEN 'INVESTMENT_REDEMPTION' THEN ARRAY['INVESTMENT_REDEMPTION'] WHEN 'INVESTMENT_ROLLOVER' THEN ARRAY['INVESTMENT_ROLLOVER']
-                          WHEN 'INTEREST_PAYMENT' THEN ARRAY['INTEREST_PAYMENT_SETTLEMENT'] ELSE ARRAY['LEDGER_ADJUSTMENT'] END,
+                          WHEN 'INTEREST_PAYMENT' THEN ARRAY['INTEREST_PAYMENT_SETTLEMENT'] WHEN 'ADJUSTMENT' THEN ARRAY['LEDGER_ADJUSTMENT']
+                          WHEN 'WHT_REMITTANCE' THEN ARRAY['WHT_REMITTANCE_SETTLE'] WHEN 'WHT_CORRECTION' THEN ARRAY['WHT_REMITTANCE_CORRECTION']
+                          ELSE ARRAY[]::TEXT[] END,
     CASE NEW."sourceType" WHEN 'FINANCIAL_TRANSACTION' THEN 'financial_transaction' WHEN 'INVESTMENT_BOOKING' THEN 'investment'
                           WHEN 'MATURITY_SETTLEMENT' THEN 'investment_maturity' WHEN 'REVERSAL' THEN 'financial_transaction'
                           WHEN 'INVESTMENT_REDEMPTION' THEN 'investment' WHEN 'INVESTMENT_ROLLOVER' THEN 'investment'
-                          WHEN 'INTEREST_PAYMENT' THEN 'investment_interest_period' ELSE 'ledger_currency' END,
+                          WHEN 'INTEREST_PAYMENT' THEN 'investment_interest_period' WHEN 'ADJUSTMENT' THEN 'ledger_currency'
+                          WHEN 'WHT_REMITTANCE' THEN 'wht_remittance_batch' WHEN 'WHT_CORRECTION' THEN 'wht_remittance_batch'
+                          ELSE 'unknown' END,
     CASE NEW."sourceType" WHEN 'ADJUSTMENT' THEN NEW."currency"::text
                           WHEN 'INVESTMENT_REDEMPTION' THEN (SELECT r."investmentId"::text FROM public."investment_redemptions" r WHERE r."id" = NEW."sourceId")
                           WHEN 'INVESTMENT_ROLLOVER' THEN (SELECT r."sourceInvestmentId"::text FROM public."investment_rollovers" r WHERE r."id" = NEW."sourceId")
@@ -544,6 +554,117 @@ BEGIN
     PERFORM "admin_authz"."a4a5_refuse"('a money-flow verification is recorded only by a signed-in, active staff member other than the initiator, in their own session');
   END IF;
   RETURN NEW;
+END;
+$$;
+
+-- 1g6. wht_remittance_batches (m30): DRAFT staging by a live staff session (the preparer, in their own session); every
+--      transition only under the live APPROVED request of its own action for this batch at this version, recording that
+--      request's id in its own column (the migration's integrity trigger already limits each transition to its columns).
+CREATE OR REPLACE FUNCTION "admin_authz"."guard_wht_remittance_batches"() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  claim JSONB;
+  appr TEXT;
+  act TEXT;
+  want TEXT;
+  rec TEXT;
+  cols TEXT[] := ARRAY['batchReference', 'currency', 'authorityCode', 'periodStart', 'periodEnd', 'amountMinor', 'allocationCount', 'scheduleHash',
+                       'whtPolicyCode', 'policyBasis', 'releaseDecisionId', 'clearingAccountCode', 'status', 'version', 'preparedByStaffId',
+                       'preparedSessionId', 'authorizeApprovalId', 'settleApprovalId', 'failureCode', 'statementLineId', 'referenceKeyId',
+                       'referenceDigest', 'valueDate', 'journalId', 'cancelApprovalId', 'cancelReasonCode', 'correctionApprovalId',
+                       'correctionReasonCode', 'correctionJournalId'];
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW."authzEvidence" IS NOT DISTINCT FROM OLD."authzEvidence" THEN
+    RAISE EXCEPTION 'AUTHZ_EVIDENCE_REQUIRED: changing WHT remittance batch % needs fresh verifier evidence', OLD."id" USING ERRCODE = '42501';
+  END IF;
+  claim := "admin_authz"."accept_evidence"(TG_TABLE_NAME, CASE TG_OP WHEN 'INSERT' THEN 'I' ELSE 'U' END, NEW."id"::text, to_jsonb(NEW),
+                                           cols, ARRAY[]::TEXT[], ARRAY[]::TEXT[], NEW."authzEvidence");
+  IF TG_OP = 'INSERT' THEN
+    IF NEW."status" <> 'DRAFT' OR NOT "admin_authz"."a4a5_live_staff"(claim -> 'x' ->> 'session', NEW."preparedByStaffId"::text)
+       OR lower(claim -> 'x' ->> 'session') IS DISTINCT FROM NEW."preparedSessionId"::text THEN
+      PERFORM "admin_authz"."a4a5_refuse"('a WHT remittance batch is prepared only as a DRAFT by a signed-in, active staff member in their own session');
+    END IF;
+    RETURN NEW;
+  END IF;
+  appr := claim -> 'x' ->> 'approval';
+  want := CASE NEW."status" WHEN 'AUTHORIZED' THEN 'WHT_REMITTANCE_AUTHORIZE' WHEN 'CANCELLED' THEN 'WHT_REMITTANCE_CANCEL'
+                            WHEN 'CORRECTED' THEN 'WHT_REMITTANCE_CORRECTION' WHEN 'POSTED' THEN 'WHT_REMITTANCE_SETTLE' WHEN 'FAILED' THEN 'WHT_REMITTANCE_SETTLE' END;
+  rec := CASE NEW."status" WHEN 'AUTHORIZED' THEN NEW."authorizeApprovalId"::text WHEN 'CANCELLED' THEN NEW."cancelApprovalId"::text
+                           WHEN 'CORRECTED' THEN NEW."correctionApprovalId"::text ELSE NEW."settleApprovalId"::text END;
+  SELECT l."action" INTO act FROM "admin_authz"."a4a5_live_approval"(appr, ARRAY[coalesce(want, '-')], 'wht_remittance_batch', NEW."id"::text, OLD."version") l;
+  IF act IS NULL OR rec IS DISTINCT FROM lower(appr) THEN
+    PERFORM "admin_authz"."a4a5_refuse"(format('WHT remittance batch %s changes only by the approved request of its own action for this batch and version', OLD."id"));
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- 1m2. WHT payable (2310) reconciliation (m30; empty while the m30 tables do not exist). PL/pgSQL so that the
+--      function installs on a pre-m30 database (late binding); every query below runs only when m30 is present.
+CREATE OR REPLACE FUNCTION "admin_authz"."a4a5_wht_findings"()
+RETURNS TABLE ("tableName" TEXT, "rowId" TEXT, "finding" TEXT)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF to_regclass('public.wht_remittance_batches') IS NULL THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+  WITH liab AS (
+    SELECT e."currency" AS c,
+           sum(CASE e."direction" WHEN 'CREDIT' THEN e."amountMinor" ELSE -e."amountMinor" END) AS bal
+      FROM public."ledger_entries" e WHERE e."ledgerAccountCode" = '2310' GROUP BY 1),
+  alloc AS (
+    SELECT a."batchId" AS b, count(*) AS n, sum(a."amountMinor") AS s,
+           count(*) FILTER (WHERE a."active") AS act
+      FROM public."wht_remittance_allocations" a GROUP BY 1)
+  -- 2310 is a liability: a negative balance means more was remitted / debited than ever withheld.
+  SELECT 'ledger_accounts'::text, '2310:' || l.c::text, 'WHT_LIABILITY_NEGATIVE'::text FROM liab l WHERE l.bal < 0
+  UNION ALL
+  SELECT 'wht_remittance_batches', b."id"::text, 'WHT_SCHEDULE_MISMATCH'
+    FROM public."wht_remittance_batches" b LEFT JOIN alloc x ON x.b = b."id"
+   WHERE coalesce(x.n, 0) <> b."allocationCount" OR coalesce(x.s, 0) <> b."amountMinor"
+      OR public."wht_schedule_hash"(b."id") <> b."scheduleHash"
+  UNION ALL
+  -- Open batches hold every allocation; closed (CANCELLED / FAILED / CORRECTED) batches hold none.
+  SELECT 'wht_remittance_batches', b."id"::text, 'WHT_ALLOCATION_STATE'
+    FROM public."wht_remittance_batches" b JOIN alloc x ON x.b = b."id"
+   WHERE (b."status" IN ('DRAFT', 'AUTHORIZED', 'POSTED') AND x.act <> x.n)
+      OR (b."status" IN ('CANCELLED', 'FAILED', 'CORRECTED') AND x.act <> 0)
+  UNION ALL
+  SELECT 'wht_remittance_batches', b."id"::text, 'WHT_POSTING_MISSING'
+    FROM public."wht_remittance_batches" b
+   WHERE b."status" IN ('POSTED', 'CORRECTED')
+     AND NOT EXISTS (SELECT 1 FROM public."ledger_journals" j WHERE j."id" = b."journalId" AND j."sourceType" = 'WHT_REMITTANCE' AND j."sourceId" = b."id")
+  UNION ALL
+  SELECT 'wht_remittance_batches', b."id"::text, 'WHT_CORRECTION_POSTING_MISSING'
+    FROM public."wht_remittance_batches" b
+   WHERE b."status" = 'CORRECTED'
+     AND NOT EXISTS (SELECT 1 FROM public."ledger_journals" j WHERE j."id" = b."correctionJournalId" AND j."sourceType" = 'WHT_CORRECTION' AND j."sourceId" = b."id")
+  UNION ALL
+  -- A journal of a WHT source type always belongs to a batch.
+  SELECT 'ledger_journals', j."id"::text, 'WHT_JOURNAL_ORPHAN'
+    FROM public."ledger_journals" j
+   WHERE (j."sourceType" = 'WHT_REMITTANCE' AND NOT EXISTS (SELECT 1 FROM public."wht_remittance_batches" b WHERE b."journalId" = j."id"))
+      OR (j."sourceType" = 'WHT_CORRECTION' AND NOT EXISTS (SELECT 1 FROM public."wht_remittance_batches" b WHERE b."correctionJournalId" = j."id"))
+  UNION ALL
+  -- One bank movement evidences one thing: a remittance statement line / reference is never also a settlement or a match.
+  SELECT 'wht_remittance_batches', b."id"::text, 'BANK_REFERENCE_REUSED'
+    FROM public."wht_remittance_batches" b
+   WHERE b."journalId" IS NOT NULL
+     AND (EXISTS (SELECT 1 FROM public."financial_settlements" s WHERE s."outcome" = 'SETTLED'
+                   AND (s."statementLineId" = b."statementLineId" OR (s."referenceKeyId" = b."referenceKeyId" AND s."referenceDigest" = b."referenceDigest")))
+          OR EXISTS (SELECT 1 FROM public."reconciliation_items" r WHERE r."statementLineId" = b."statementLineId" AND r."status" = 'MATCHED'))
+  UNION ALL
+  -- An allocation always cites a posted 2310 CREDIT of exactly its amount.
+  SELECT 'wht_remittance_allocations', a."id"::text, 'WHT_SOURCE_MISMATCH'
+    FROM public."wht_remittance_allocations" a
+   WHERE NOT EXISTS (SELECT 1 FROM public."ledger_entries" e WHERE e."journalId" = a."sourceJournalId" AND e."lineNo" = a."sourceLineNo"
+                       AND e."ledgerAccountCode" = '2310' AND e."direction" = 'CREDIT' AND e."amountMinor" = a."amountMinor" AND e."currency" = a."currency")
+  UNION ALL
+  -- Release decisions are tamper-evident: the stored hashes must equal a recomputation.
+  SELECT 'a4a5_release_decisions', d."id"::text, 'RELEASE_DECISION_TAMPERED'
+    FROM public."a4a5_release_decisions" d
+   WHERE d."approvedValueSha256" <> public."a4a5_release_value_sha256"(d."approvedValue") OR d."contentHash" <> public."a4a5_release_content_hash"(d);
 END;
 $$;
 
@@ -705,7 +826,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       OR q."action" <> CASE j."sourceType" WHEN 'FINANCIAL_TRANSACTION' THEN 'TRANSACTION_SETTLE' WHEN 'INVESTMENT_BOOKING' THEN 'INVESTMENT_BOOK'
                         WHEN 'MATURITY_SETTLEMENT' THEN 'MATURITY_SETTLEMENT' WHEN 'REVERSAL' THEN 'TRANSACTION_REVERSE'
                         WHEN 'INVESTMENT_REDEMPTION' THEN 'INVESTMENT_REDEMPTION' WHEN 'INVESTMENT_ROLLOVER' THEN 'INVESTMENT_ROLLOVER'
-                        WHEN 'INTEREST_PAYMENT' THEN 'INTEREST_PAYMENT_SETTLEMENT' ELSE 'LEDGER_ADJUSTMENT' END
+                        WHEN 'INTEREST_PAYMENT' THEN 'INTEREST_PAYMENT_SETTLEMENT'
+                        WHEN 'WHT_REMITTANCE' THEN 'WHT_REMITTANCE_SETTLE' WHEN 'WHT_CORRECTION' THEN 'WHT_REMITTANCE_CORRECTION' ELSE 'LEDGER_ADJUSTMENT' END
       OR q."targetId" IS DISTINCT FROM CASE j."sourceType" WHEN 'ADJUSTMENT' THEN j."currency"::text
                         WHEN 'INVESTMENT_REDEMPTION' THEN (SELECT r."investmentId"::text FROM public."investment_redemptions" r WHERE r."id" = j."sourceId")
                         WHEN 'INVESTMENT_ROLLOVER' THEN (SELECT r."sourceInvestmentId"::text FROM public."investment_rollovers" r WHERE r."id" = j."sourceId")
@@ -730,6 +852,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       OR (j."sourceType" = 'MATURITY_SETTLEMENT' AND NOT EXISTS (
             SELECT 1 FROM public."investment_maturities" m WHERE m."id" = j."sourceId" AND m."settlementJournalId" = j."id"
                AND m."settlementApprovalId" = j."approvalRequestId" AND m."status" = 'SETTLED'))
+      -- Operational closeout (migration 30): the remittance / correction journal is the one its batch records, posted by that approval.
+      OR (j."sourceType" = 'WHT_REMITTANCE' AND NOT EXISTS (
+            SELECT 1 FROM public."wht_remittance_batches" b WHERE b."id" = j."sourceId" AND b."journalId" = j."id"
+               AND b."settleApprovalId" = j."approvalRequestId" AND b."status" IN ('POSTED', 'CORRECTED')))
+      OR (j."sourceType" = 'WHT_CORRECTION' AND NOT EXISTS (
+            SELECT 1 FROM public."wht_remittance_batches" b WHERE b."id" = j."sourceId" AND b."correctionJournalId" = j."id"
+               AND b."correctionApprovalId" = j."approvalRequestId" AND b."status" = 'CORRECTED'))
       OR (j."sourceType" = 'ADJUSTMENT' AND (j."sourceId" <> j."approvalRequestId" OR j."entriesDigest" IS DISTINCT FROM (
             SELECT encode(sha256(convert_to(coalesce(string_agg(concat_ws('|', l.n, l.v ->> 'ledgerAccountCode', l.v ->> 'direction', l.v ->> 'amountMinor', '', ''),
                           E'\n' ORDER BY l.n), ''), 'UTF8')), 'hex')
@@ -856,7 +985,8 @@ BEGIN
                            'products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions',
                            'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements',
                            'reconciliation_items', 'investment_redemptions', 'investment_rollovers', 'investment_interest_periods',
-                           'money_flow_verifications'] LOOP
+                           'money_flow_verifications']
+           || CASE WHEN to_regclass('public.wht_remittance_batches') IS NOT NULL THEN ARRAY['wht_remittance_batches'] ELSE ARRAY[]::TEXT[] END LOOP
     unsealed_ok := CASE t
       WHEN 'staff_mfa_factors' THEN 'r."confirmedAt" IS NULL'
       WHEN 'staff_auth_challenges' THEN 'r."purpose" = ''STEP_UP'''
@@ -877,6 +1007,8 @@ BEGIN
   END LOOP;
   -- CC-19: independent financial reconciliation (journal integrity, lineage, positions, reservations, statements).
   RETURN QUERY SELECT f."tableName", f."rowId", f."finding" FROM "admin_authz"."a4a5_financial_findings"() f;
+  -- m30: WHT payable liability, remittance schedules, bank reference reuse, release decision integrity.
+  RETURN QUERY SELECT w."tableName", w."rowId", w."finding" FROM "admin_authz"."a4a5_wht_findings"() w;
 END;
 $$;
 
@@ -889,7 +1021,7 @@ BEGIN
                             'guard_financial_transactions', 'guard_financial_settlements', 'guard_ledger_journals', 'guard_ledger_reservations',
                             'guard_ledger_currencies', 'guard_bank_statements', 'guard_reconciliation_items',
                             'guard_investment_redemptions', 'guard_investment_rollovers', 'guard_investment_interest_periods',
-                            'guard_money_flow_verifications'] LOOP
+                            'guard_money_flow_verifications', 'guard_wht_remittance_batches'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION "admin_authz".%I() FROM PUBLIC', fn);
     EXECUTE format('GRANT EXECUTE ON FUNCTION "admin_authz".%I() TO %I', fn, session_user);
   END LOOP;
@@ -897,6 +1029,7 @@ BEGIN
   EXECUTE 'REVOKE ALL ON FUNCTION "admin_authz"."a4a5_live_staff"(TEXT, TEXT) FROM PUBLIC';
   EXECUTE 'REVOKE ALL ON FUNCTION "admin_authz"."a4a5_refuse"(TEXT) FROM PUBLIC';
   EXECUTE 'REVOKE ALL ON FUNCTION "admin_authz"."a4a5_financial_findings"() FROM PUBLIC';
+  EXECUTE 'REVOKE ALL ON FUNCTION "admin_authz"."a4a5_wht_findings"() FROM PUBLIC';
 END
 $$;
 RESET ROLE;
@@ -916,6 +1049,13 @@ BEGIN
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', t, z);
     EXECUTE format('GRANT SELECT ON TABLE public.%I TO %I', t, z);
   END LOOP;
+  -- m30 (when present): the guarded batches, their allocations and the release decisions (reconciliation, read-only).
+  IF to_regclass('public.wht_remittance_batches') IS NOT NULL THEN
+    FOREACH t IN ARRAY ARRAY['wht_remittance_batches', 'wht_remittance_allocations', 'a4a5_release_decisions'] LOOP
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I', t, z);
+      EXECUTE format('GRANT SELECT ON TABLE public.%I TO %I', t, z);
+    END LOOP;
+  END IF;
 END
 $$;
 
@@ -951,6 +1091,14 @@ DROP TRIGGER IF EXISTS "zz_authz_evidence_guard" ON "investment_interest_periods
 CREATE TRIGGER "zz_authz_evidence_guard" BEFORE INSERT OR UPDATE ON "investment_interest_periods" FOR EACH ROW EXECUTE FUNCTION "admin_authz"."guard_investment_interest_periods"();
 DROP TRIGGER IF EXISTS "zz_authz_evidence_guard" ON "money_flow_verifications";
 CREATE TRIGGER "zz_authz_evidence_guard" BEFORE INSERT ON "money_flow_verifications" FOR EACH ROW EXECUTE FUNCTION "admin_authz"."guard_money_flow_verifications"();
+DO $$
+BEGIN
+  IF to_regclass('public.wht_remittance_batches') IS NOT NULL THEN
+    DROP TRIGGER IF EXISTS "zz_authz_evidence_guard" ON "wht_remittance_batches";
+    CREATE TRIGGER "zz_authz_evidence_guard" BEFORE INSERT OR UPDATE ON "wht_remittance_batches" FOR EACH ROW EXECUTE FUNCTION "admin_authz"."guard_wht_remittance_batches"();
+  END IF;
+END
+$$;
 
 -- 4. [custody] Withdraw the owner's temporary rights in admin_authz.
 :sf_set_custody;
@@ -962,7 +1110,7 @@ BEGIN
                             'guard_financial_transactions', 'guard_financial_settlements', 'guard_ledger_journals', 'guard_ledger_reservations',
                             'guard_ledger_currencies', 'guard_bank_statements', 'guard_reconciliation_items',
                             'guard_investment_redemptions', 'guard_investment_rollovers', 'guard_investment_interest_periods',
-                            'guard_money_flow_verifications'] LOOP
+                            'guard_money_flow_verifications', 'guard_wht_remittance_batches'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION "admin_authz".%I() FROM %I', fn, session_user);
   END LOOP;
   EXECUTE format('REVOKE ALL ON SCHEMA "admin_authz" FROM %I', session_user);
@@ -976,5 +1124,5 @@ SELECT c.relname AS "table", p.proname AS guard, p.pronamespace::regnamespace AS
   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
  WHERE t.tgname = 'zz_authz_evidence_guard' AND c.relname IN ('products', 'product_term_versions', 'investments', 'investment_maturities',
        'financial_transactions', 'financial_settlements', 'ledger_journals', 'ledger_reservations', 'ledger_currencies', 'bank_statements', 'reconciliation_items',
-       'investment_redemptions', 'investment_rollovers', 'investment_interest_periods', 'money_flow_verifications')
+       'investment_redemptions', 'investment_rollovers', 'investment_interest_periods', 'money_flow_verifications', 'wht_remittance_batches')
  ORDER BY 1;

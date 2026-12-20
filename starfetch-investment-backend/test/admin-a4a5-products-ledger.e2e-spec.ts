@@ -73,8 +73,8 @@ function seedAdminEnv() {
  * the collected results and the coverage.
  */
 const OPENAPI = new SchemaValidator(loadOpenApiJson('ADMIN_A4_A5_OPENAPI.json'));
-const PARAM_OF: Record<string, string> = { products: 'productId', investments: 'investmentId', maturities: 'maturityId', transactions: 'transactionId', ledger: 'journalId', statements: 'statementId', reconciliation: 'itemId', 'interest-periods': 'periodId', 'money-flow-verifications': 'approvalRequestId' };
-const A4A5_ROUTE = /^\/(products|investments|maturities|transactions|interest-periods|money-flow-verifications|governance\/capabilities|finance\/(summary|ledger|statements|reconciliation|adjustment-requests))(\/|$)/;
+const PARAM_OF: Record<string, string> = { products: 'productId', investments: 'investmentId', maturities: 'maturityId', transactions: 'transactionId', ledger: 'journalId', statements: 'statementId', reconciliation: 'itemId', 'interest-periods': 'periodId', 'money-flow-verifications': 'approvalRequestId', 'remittance-batches': 'batchId', 'balance-contract': 'accountId' };
+const A4A5_ROUTE = /^\/(products|investments|maturities|transactions|interest-periods|money-flow-verifications|governance\/capabilities|finance\/(summary|ledger|statements|reconciliation|adjustment-requests|release-policy|wht|opening-state|balance-contract))(\/|$)/;
 const validated: Array<{ op: string; status: number; errors: string[] }> = [];
 function docPathOf(path: string): string | null {
   const rel = path.replace(/\?.*$/, '').slice(API.length);
@@ -147,6 +147,7 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
   const email = (p = 'fl') => `${p}${(n += 1)}@synthetic.test`;
   const key = () => `idem_${randomBytes(12).toString('hex')}`;
   const THREE_PERSON = new Set<string>(A4A5_THREE_PERSON_ACTIONS);
+  const FL26_ACTIONS: readonly string[] = A4A5_THREE_PERSON_ACTIONS.filter((a) => !a.startsWith('WHT_REMITTANCE_'));
   /** FINANCE members + live sessions available as independent verifiers (kept current by team / later / reboot). */
   let pool: { f: SeededStaff[]; fl: Live[] } = { f: [], fl: [] };
 
@@ -1894,7 +1895,10 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
       TRANSACTION_REVERSE: await ask('TRANSACTION_REVERSE', 'financial_transaction', dep2, await txVersion(dep2), `transactions/${dep2}/change-requests`, { reason: 'Posted against the wrong investor.', reasonCode: 'SETTLEMENT_ERROR' }),
       LEDGER_ADJUSTMENT: await ask('LEDGER_ADJUSTMENT', 'ledger_currency', 'NGN', ngn.adjustmentVersion, 'finance/adjustment-requests', { currency: 'NGN', reason: 'Bank charge on the operating account.', reasonCode: 'BANK_CHARGE', evidenceReference: 'EVD-SYN-ADJ-26', lines: [{ ledgerAccountCode: '2990', direction: 'DEBIT', amountMinor: '1500' }, { ledgerAccountCode: '1010', direction: 'CREDIT', amountMinor: '1500' }] }),
     };
-    expect(Object.keys(requests).sort()).toEqual([...A4A5_THREE_PERSON_ACTIONS].sort());
+    // FL-26 covers the six 0.5.1 money actions. The two WHT three-person actions (migration 30) are covered by FL-29 at the
+    // service boundary and, for the shared three-person trigger, at the database boundary.
+    expect(A4A5_THREE_PERSON_ACTIONS.filter((a) => !FL26_ACTIONS.includes(a)).sort()).toEqual(['WHT_REMITTANCE_AUTHORIZE', 'WHT_REMITTANCE_CORRECTION']);
+    expect(Object.keys(requests).sort()).toEqual([...FL26_ACTIONS].sort());
     tm = await later(tm, 0); // fresh sessions after the long set-up (idle timeout)
 
     const sessionOf = async (s: SeededStaff) => (await t.prisma.staffSession.findFirstOrThrow({ where: { staffAccountId: s.staffId, revokedAt: null }, orderBy: { createdAt: 'desc' } })).id;
@@ -1927,12 +1931,12 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
       reversed: await t.prisma.financialTransaction.count({ where: { status: 'REVERSED' } }),
       adjustmentVersion: (await t.prisma.ledgerCurrency.findUniqueOrThrow({ where: { code: 'NGN' } })).adjustmentVersion,
       journals: await t.prisma.ledgerJournal.count(),
-      approvedMoney: await t.prisma.adminApprovalRequest.count({ where: { action: { in: [...A4A5_THREE_PERSON_ACTIONS] }, status: { not: 'PENDING' } } }),
+      approvedMoney: await t.prisma.adminApprovalRequest.count({ where: { action: { in: [...FL26_ACTIONS] }, status: { not: 'PENDING' } } }),
     });
     const before = await effects();
     const AUTHORITY = { checkerKind: 'RECOVERY_AUTHORITY', authorityKeyId: 'synthetic-authority-key-01', authoritySignatureHash: 'a'.repeat(64) };
     const results: Array<Record<string, unknown>> = [];
-    for (const action of A4A5_THREE_PERSON_ACTIONS) {
+    for (const action of FL26_ACTIONS) {
       const id = requests[action];
       const req = await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } });
       const row: Record<string, unknown> = { action };
@@ -1972,7 +1976,7 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
       row.journals = await t.prisma.ledgerJournal.count({ where: { approvalRequestId: id } });
       results.push(row);
     }
-    expect(results).toEqual(A4A5_THREE_PERSON_ACTIONS.map((action) => ({
+    expect(results).toEqual(FL26_ACTIONS.map((action) => ({
       action,
       approveUnverified: [403, 'INDEPENDENT_ACTOR_REQUIRED', ['INDEPENDENT_VERIFICATION_REQUIRED']],
       makerVerifies: [403, 'VERIFIER_NOT_INDEPENDENT'],
@@ -1995,7 +1999,7 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
 
     tm = await later(tm, 0);
     // Two independent approvers race on each request: exactly one decision executes, once; a closed request cannot be verified.
-    for (const action of A4A5_THREE_PERSON_ACTIONS) {
+    for (const action of FL26_ACTIONS) {
       const id = requests[action];
       const [a, b] = await Promise.all([decide(tm.fl[1], tm.f[1], id, 'approve', undefined, { verify: false }), decide(tm.fl[2], tm.f[2], id, 'approve', undefined, { verify: false })]);
       expect([action, [a.status, b.status].sort()]).toEqual([action, [200, 409]]);
@@ -2210,6 +2214,330 @@ describe('Admin A4/A5 products, investments and the financial ledger (FL-01 …)
     expect((await c.send('GET', `${API}/obligations`, await loginStaff(t, c, tm.mkt))).status).toBe(403);
   });
 
+  // ── Operational closeout (migration 30): WHT remittance, release policy, opening state, balance contract ─────────
+
+  /**
+   * SYNTHETIC time fixture (isolated starfetch_test only): moves the posting date of one journal to a fixed past date so a
+   * closed remittance period can contain it (journals are stamped with the database clock). postedAt is not an evidence
+   * claim; nothing else changes.
+   */
+  async function backdateJournal(journalId: string, at: string) {
+    assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+    const owner = sideClient();
+    try {
+      await owner.$transaction(async (tx) => {
+        const who = await tx.$queryRaw<Array<{ db: string }>>`SELECT current_database() AS db`;
+        if (who[0].db !== 'starfetch_test') throw new Error('refusing fixture outside starfetch_test');
+        await tx.$executeRawUnsafe(`ALTER TABLE "ledger_journals" DISABLE TRIGGER USER`);
+        await tx.$executeRawUnsafe(`UPDATE "ledger_journals" SET "postedAt" = $2::timestamptz WHERE "id" = $1::uuid`, journalId, at);
+        await tx.$executeRawUnsafe(`ALTER TABLE "ledger_journals" ENABLE TRIGGER USER`);
+      });
+    } finally {
+      await owner.$disconnect();
+    }
+  }
+
+  const WHT_PERIOD = { currency: 'NGN', periodStart: '2026-11-16', periodEnd: '2026-11-22' };
+  const WHT_QS = `currency=NGN&periodStart=${WHT_PERIOD.periodStart}&periodEnd=${WHT_PERIOD.periodEnd}`;
+
+  /** One early redemption (synthetic 10% WHT) whose journal is moved into WHT_PERIOD; returns the 2310 credit amount. */
+  async function whtCredit(tm0: Team) {
+    let tm = tm0;
+    const inv = await investorWithAccount(tm);
+    const { productId, termId } = await publishedProduct(tm, { ...TERMS, tenorDays: 365, annualRateBps: 1200 });
+    await postedDeposit(tm, inv.accountId, '40000000', `NIP-SYN-${randomBytes(6).toString('hex').toUpperCase()}`);
+    const invId = await bookedInvestment(tm, inv.accountId, productId, termId, '40000000');
+    tm = await later(tm, 100);
+    const q = await redeem(tm, 0, 1, invId, '10000000');
+    const r = await t.prisma.investmentRedemption.findFirstOrThrow({ where: { investmentId: invId }, orderBy: { createdAt: 'desc' } });
+    const { journal, by } = await journalOf('INVESTMENT_REDEMPTION', r.id);
+    expect(by['CR 2310']).toBe(String(q.taxWithheldMinor));
+    await backdateJournal(journal.id, '2026-11-20T12:00:00Z');
+    return { tm, inv, invId, tax: BigInt(String(q.taxWithheldMinor)), journalId: journal.id };
+  }
+
+  async function whtSchedule(live: Live, policy = 'WHT_10PCT_V1') {
+    const s = await c.send('GET', `${API}/finance/wht/schedule?${WHT_QS}&whtPolicyCode=${policy}`, live);
+    expect([s.status, s.body.error?.code]).toEqual([200, undefined]);
+    return s.body.data;
+  }
+
+  let lastPrepareBody: Record<string, unknown> = {};
+  async function prepareBatch(tm: Team, maker = 0, o: { hash?: string; amount?: string; idem?: string; replay?: boolean } = {}) {
+    if (o.replay) return c.send('POST', `${API}/finance/wht/remittance-batches`, { ...tm.fl[maker], body: lastPrepareBody, idempotencyKey: o.idem ?? key() });
+    const s = await whtSchedule(tm.fl[maker]);
+    const body = lastPrepareBody = { ...WHT_PERIOD, whtPolicyCode: 'WHT_10PCT_V1', authorityCode: 'SYNTH-TAX-AUTH', clearingAccountCode: '1010', expectedAmountMinor: o.amount ?? s.proposal.amountMinor, expectedScheduleHash: o.hash ?? s.proposal.scheduleHash ?? '0'.repeat(64) };
+    return c.send('POST', `${API}/finance/wht/remittance-batches`, { ...tm.fl[maker], body, idempotencyKey: o.idem ?? key() });
+  }
+
+  const batchVersion = async (id: string) => (await t.prisma.whtRemittanceBatch.findUniqueOrThrow({ where: { id } })).version;
+  const whtPath = (id: string) => `finance/wht/remittance-batches/${id}/change-requests`;
+  async function whtRequest(tm: Team, maker: number, action: string, id: string, body: Record<string, unknown>) {
+    return makerRequest(tm.fl[maker], tm.f[maker], action, 'wht_remittance_batch', id, await batchVersion(id), whtPath(id), { action, ...body });
+  }
+  async function whtApproved(tm: Team, maker: number, checker: number, action: string, id: string, body: Record<string, unknown>) {
+    const r = await whtRequest(tm, maker, action, id, body);
+    expect([action, r.status, r.body.error?.code, r.body.error?.context]).toEqual([action, 202, undefined, undefined]);
+    const d = await decide(tm.fl[checker], tm.f[checker], r.body.data.id);
+    expect([action, d.status, d.body.error?.code, d.body.error?.context]).toEqual([action, 200, undefined, undefined]);
+    return r.body.data.id as string;
+  }
+  async function reconcileFindings() {
+    const AUDITOR_URL = process.env.ADMIN_TEST_AUDITOR_DATABASE_URL?.trim() || 'postgresql://starfetch_admin_auditor:sf_aud_sandbox_pw@127.0.0.1:5432/starfetch_test?schema=public';
+    const aud = new PrismaClient({ datasources: { db: { url: AUDITOR_URL } } });
+    try {
+      return (await aud.$queryRawUnsafe<Array<{ tableName: string; finding: string }>>('SELECT * FROM "admin_authz"."reconcile"()')).map((f) => `${f.tableName}:${f.finding}`);
+    } finally {
+      await aud.$disconnect();
+    }
+  }
+
+  it('FL-29 WHT remittance (synthetic policy): traced schedule + liability roll-forward, DRAFT batch pinning the schedule hash (≡ SQL), three-person authorisation posts nothing, POSTED only against the verified bank debit (DR 2310 / CR 1010), independent actors, reference reuse refused, compensating correction, cancel and FAILED release the allocations; reconcile clean', async () => {
+    const w = await whtCredit(await team());
+    let tm = w.tm;
+    const mk = await loginStaff(t, c, tm.mkt);
+
+    // Release policy: synthetic mode, POL-26 usable for tests only; nothing is read from the request.
+    const rp = await c.send('GET', `${API}/finance/release-policy`, tm.fl[2]);
+    expect([rp.status, rp.body.data.mode]).toEqual([200, 'SYNTHETIC_TEST_ONLY']);
+    expect(rp.body.data.entries.find((e: { policyId: string }) => e.policyId === 'POL-26')).toMatchObject({ activation: 'SYNTHETIC_TEST_ONLY' });
+    expect((await c.send('GET', `${API}/finance/release-policy`, mk)).status).toBe(403);
+
+    // Schedule: one traced, redacted line; liability identity holds; the proposal hash is the server's.
+    const s = await whtSchedule(tm.fl[0]);
+    expect(s.lines).toHaveLength(1);
+    expect(s.lines[0]).toMatchObject({ sourceJournalId: w.journalId, sourceType: 'INVESTMENT_REDEMPTION', classification: 'INTEREST_ON_EARLY_REDEMPTION', amountMinor: w.tax.toString(), whtPolicyCode: 'WHT_10PCT_V1', whtRateBps: 1000, creditPostedOn: '2026-11-20', state: 'ELIGIBLE', accountId: w.inv.accountId });
+    expect(s.liability).toMatchObject({ openingMinor: '0', creditsMinor: w.tax.toString(), remittancesMinor: '0', closingMinor: w.tax.toString(), identityHolds: true, negative: false });
+    expect([s.complete, s.blockers, s.proposal.allocationCount, s.proposal.amountMinor]).toEqual([true, [], 1, w.tax.toString()]);
+    expect(JSON.stringify(s)).not.toMatch(SECRET_FIELDS);
+    expect((await c.send('GET', `${API}/finance/wht/schedule?currency=NGN&periodStart=2026-11-22&periodEnd=2026-11-16`, tm.fl[0])).status).toBe(400);
+    expect((await c.send('GET', `${API}/finance/wht/schedule?${WHT_QS}`, mk)).status).toBe(403);
+
+    // Preparation: a stale hash or amount is refused; an Idempotency-Key is required; replay returns the same batch.
+    const stale = await prepareBatch(tm, 0, { hash: 'f'.repeat(64) });
+    expect([stale.status, stale.body.error?.context?.blockers]).toEqual([422, ['WHT_SCHEDULE_STALE']]);
+    const staleAmt = await prepareBatch(tm, 0, { amount: (w.tax + 1n).toString() });
+    expect([staleAmt.status, staleAmt.body.error?.context?.blockers]).toEqual([422, ['WHT_SCHEDULE_STALE']]);
+    const idem = key();
+    const p1 = await prepareBatch(tm, 0, { idem });
+    expect([p1.status, p1.body.error?.code, p1.body.error?.context]).toEqual([201, undefined, undefined]);
+    const b1 = p1.body.data.id as string;
+    expect(p1.body.data).toMatchObject({ status: 'DRAFT', version: 1, amountMinor: w.tax.toString(), allocationCount: 1, scheduleHash: s.proposal.scheduleHash, policyBasis: 'SYNTHETIC_TEST_ONLY', clearingAccountCode: '1010', journalId: null });
+    expect((await prepareBatch(tm, 0, { idem, replay: true })).body.data.id).toBe(b1);
+    const reused = await c.send('POST', `${API}/finance/wht/remittance-batches`, { ...tm.fl[0], body: { ...lastPrepareBody, authorityCode: 'OTHER-AUTH' }, idempotencyKey: idem });
+    expect([reused.status, reused.body.error?.code]).toEqual([422, 'IDEMPOTENCY_KEY_REUSED']);
+    const [sqlHash] = await t.prisma.$queryRaw<Array<{ h: string }>>`SELECT "wht_schedule_hash"(${b1}::uuid) AS h`;
+    expect(sqlHash.h).toBe(s.proposal.scheduleHash);
+    // No double allocation: the credit is ALLOCATED, a second batch has nothing to pin.
+    expect((await whtSchedule(tm.fl[0])).lines[0]).toMatchObject({ state: 'ALLOCATED', batchId: b1 });
+    const dup = await prepareBatch(tm, 1, { amount: w.tax.toString(), hash: s.proposal.scheduleHash });
+    expect([dup.status, dup.body.error?.context?.blockers]).toEqual([422, expect.arrayContaining(['WHT_SCHEDULE_EMPTY'])]);
+    expect((await c.send('POST', `${API}/finance/wht/remittance-batches`, { ...mk, body: { ...WHT_PERIOD }, idempotencyKey: key() })).status).toBe(403);
+
+    // Authorisation: three people; posts nothing.
+    const journals0 = await t.prisma.ledgerJournal.count();
+    const noIfMatch = await makerRequest(tm.fl[1], tm.f[1], 'WHT_REMITTANCE_AUTHORIZE', 'wht_remittance_batch', b1, 1, whtPath(b1), { action: 'WHT_REMITTANCE_AUTHORIZE', reason: 'Schedule checked against the source journals.' }, { ifMatch: '"7"' });
+    expect(noIfMatch.status).toBe(409);
+    const selfVerify = await whtRequest(tm, 1, 'WHT_REMITTANCE_AUTHORIZE', b1, { reason: 'Schedule checked against the source journals.' });
+    expect([selfVerify.status, selfVerify.body.error?.code]).toEqual([202, undefined]);
+    expect((await verifyRequest(tm.fl[1], tm.f[1], selfVerify.body.data.id)).status).toBe(403);
+    const noVerification = await decide(tm.fl[2], tm.f[2], selfVerify.body.data.id, 'approve', undefined, { verify: false });
+    expect([noVerification.status, noVerification.body.error?.context?.blockers ?? noVerification.body.error?.code]).toEqual([403, ['INDEPENDENT_VERIFICATION_REQUIRED']]);
+    // Database boundary: the shared three-person trigger (migration 30 §7) refuses a direct, unverified staff decision.
+    const sess2 = (await t.prisma.staffSession.findFirstOrThrow({ where: { staffAccountId: tm.f[2].staffId, revokedAt: null }, orderBy: { createdAt: 'desc' } })).id;
+    const dbUnverified = await t.fx.adminApprovalRequest
+      .update({ where: { id: selfVerify.body.data.id }, data: { status: 'APPROVED', version: 2, decisionReason: 'Direct database decision (synthetic).', decidedAt: t.clock.now(), executedAt: t.clock.now(), checkerKind: 'STAFF', checkerStaffId: tm.f[2].staffId, checkerSessionId: sess2 } })
+      .then(() => 'COMMITTED', (e: Error) => e.message);
+    expect(dbUnverified).toMatch(/INDEPENDENT_VERIFICATION_REQUIRED/);
+    const auth1 = await decide(tm.fl[2], tm.f[2], selfVerify.body.data.id);
+    expect([auth1.status, auth1.body.error?.code]).toEqual([200, undefined]);
+    expect(await t.prisma.ledgerJournal.count()).toBe(journals0);
+    const afterAuth = await c.send('GET', `${API}/finance/wht/remittance-batches/${b1}`, tm.fl[0]);
+    expect([afterAuth.status, afterAuth.body.data.status, afterAuth.body.data.version, afterAuth.body.data.journalId]).toEqual([200, 'AUTHORIZED', 2, null]);
+
+    // The bank debit of exactly this remittance is imported first; a mismatched reference is refused at request time.
+    const ref = `RMT-SYN-${randomBytes(5).toString('hex').toUpperCase()}`;
+    const imp = await c.send('POST', `${API}/finance/statements`, { ...tm.fl[3], idempotencyKey: key(), body: {
+      sourceLabel: 'Synthetic Bank NGN (operating)', currency: 'NGN', periodFrom: '2026-11-24', periodTo: '2026-11-26',
+      lines: [{ lineNo: 1, valueDate: '2026-11-25', direction: 'DEBIT', amountMinor: w.tax.toString(), reference: ref }, { lineNo: 2, valueDate: '2026-11-25', direction: 'DEBIT', amountMinor: (w.tax + 5n).toString(), reference: `${ref}X` }],
+    } });
+    expect([imp.status, imp.body.error?.code]).toEqual([201, undefined]);
+    const [line1, line2] = await t.prisma.bankStatementLine.findMany({ where: { statementId: imp.body.data.statementId }, orderBy: { lineNo: 'asc' } });
+    const posted = (statementLineId: string, bankReference: string, valueDate = '2026-11-25') => ({ reason: 'Debit seen on the bank statement.', outcome: 'POSTED', evidence: { statementLineId, bankReference, valueDate, evidenceReference: 'EVD-SYN-RMT-0001' } });
+    for (const [bad, why] of [[posted(line1.id, `${ref}Z`), 'reference'], [posted(line2.id, `${ref}X`), 'amount'], [posted(line1.id, ref, '2026-11-24'), 'value date']] as const) {
+      const r = await whtRequest(tm, 0, 'WHT_REMITTANCE_SETTLE', b1, bad);
+      expect([why, r.status, r.body.error?.context?.blockers]).toEqual([why, 422, expect.arrayContaining(['WHT_BANK_DEBIT_MISMATCH'])]);
+    }
+    // The authorisation's people cannot verify the bank debit (approver f2 refused; f3, the verifier of the authorisation, may).
+    const st = await whtRequest(tm, 0, 'WHT_REMITTANCE_SETTLE', b1, posted(line1.id, ref));
+    expect([st.status, st.body.error?.code]).toEqual([202, undefined]);
+    expect(JSON.stringify(st.body)).not.toContain(ref);
+    // 202 receipt = A2 approval view: the checker sees the pinned batch summary and the masked reference, never a digest.
+    const rcpt = st.body.data.details as Record<string, unknown>;
+    expect([rcpt.batchReference, rcpt.scheduleHash, rcpt.allocationCount, rcpt.toStatus, typeof rcpt.referenceMasked]).toEqual([expect.stringMatching(/^SFW-/), expect.stringMatching(/^[0-9a-f]{64}$/), expect.any(Number), 'POSTED', 'string']);
+    expect(Object.keys(rcpt).filter((k) => /digest/i.test(k))).toEqual([]);
+    const notIndependent = await decide(tm.fl[2], tm.f[2], st.body.data.id);
+    expect([notIndependent.status, notIndependent.body.error?.context?.blockers ?? notIndependent.body.error?.code]).toEqual([403, ['INDEPENDENT_ACTOR_REQUIRED']]);
+    const ok = await decide(tm.fl[3], tm.f[3], st.body.data.id);
+    expect([ok.status, ok.body.error?.code]).toEqual([200, undefined]);
+    const b1Posted = await t.prisma.whtRemittanceBatch.findUniqueOrThrow({ where: { id: b1 } });
+    expect([b1Posted.status, b1Posted.version, b1Posted.statementLineId]).toEqual(['POSTED', 3, line1.id]);
+    const pj = await journalOf('WHT_REMITTANCE', b1);
+    expect([pj.by, pj.balanced, pj.journal.id]).toEqual([{ 'DR 2310': w.tax.toString(), 'CR 1010': w.tax.toString() }, true, b1Posted.journalId]);
+    expect((await whtSchedule(tm.fl[0])).lines[0]).toMatchObject({ state: 'REMITTED', batchId: b1 });
+    expect((await c.send('GET', `${API}/finance/wht/schedule?currency=NGN&periodStart=2026-11-01&periodEnd=2026-11-30`, tm.fl[0])).body.data.liability).toMatchObject({ remittancesMinor: '0' });
+    expect(await reconcileFindings()).toEqual([]);
+
+    // Compensating correction after posting: three people, independent of the settlement; mirror journal; original immutable.
+    tm = await later(tm, 1);
+    const corrReq = await whtRequest(tm, 0, 'WHT_REMITTANCE_CORRECTION', b1, { reason: 'Bank returned the remittance.', reasonCode: 'PAYMENT_RETURNED_BY_BANK' });
+    expect([corrReq.status, corrReq.body.error?.code]).toEqual([202, undefined]);
+    const corrSelf = await decide(tm.fl[3], tm.f[3], corrReq.body.data.id);
+    expect([corrSelf.status, corrSelf.body.error?.context?.blockers ?? corrSelf.body.error?.code]).toEqual([403, ['INDEPENDENT_ACTOR_REQUIRED']]);
+    const corr = await decide(tm.fl[1], tm.f[1], corrReq.body.data.id);
+    expect([corr.status, corr.body.error?.code, corr.body.error?.context]).toEqual([200, undefined, undefined]);
+    const b1c = await t.prisma.whtRemittanceBatch.findUniqueOrThrow({ where: { id: b1 } });
+    expect(b1c.status).toBe('CORRECTED');
+    const cj = await journalOf('WHT_CORRECTION', b1);
+    expect([cj.by, cj.balanced, cj.journal.reversalOfJournalId, cj.journal.id]).toEqual([{ 'DR 1010': w.tax.toString(), 'CR 2310': w.tax.toString() }, true, null, b1c.correctionJournalId]);
+    expect(await journalOf('WHT_REMITTANCE', b1)).toEqual(pj);
+    const allocs = await t.prisma.whtRemittanceAllocation.findMany({ where: { batchId: b1 } });
+    expect(allocs.map((a) => [a.active, a.releaseReason])).toEqual([[false, 'CORRECTED']]);
+    expect((await whtSchedule(tm.fl[0])).lines[0]).toMatchObject({ state: 'ELIGIBLE', batchId: null });
+
+    // Cancel (no policy dependency) releases the allocations; posts nothing.
+    const p2 = await prepareBatch(tm, 0);
+    expect(p2.status).toBe(201);
+    const b2 = p2.body.data.id as string;
+    expect(p2.body.data.scheduleHash).toBe(s.proposal.scheduleHash);
+    const j2 = await t.prisma.ledgerJournal.count();
+    await whtApproved(tm, 0, 1, 'WHT_REMITTANCE_CANCEL', b2, { reason: 'Duplicate of the corrected batch review.', reasonCode: 'SCHEDULE_ERROR' });
+    expect((await t.prisma.whtRemittanceBatch.findUniqueOrThrow({ where: { id: b2 } })).status).toBe('CANCELLED');
+    expect(await t.prisma.ledgerJournal.count()).toBe(j2);
+    const term = await whtRequest(tm, 0, 'WHT_REMITTANCE_CANCEL', b2, { reason: 'Cancel the batch a second time.', reasonCode: 'OTHER' });
+    expect([term.status, term.body.error?.context?.blockers]).toEqual([422, ['WHT_BATCH_TRANSITION']]);
+
+    // FAILED (no journal) releases the allocations as well.
+    const p3 = await prepareBatch(tm, 0);
+    const b3 = p3.body.data.id as string;
+    await whtApproved(tm, 1, 2, 'WHT_REMITTANCE_AUTHORIZE', b3, { reason: 'Schedule checked against the source journals.' });
+    await whtApproved(tm, 0, 3, 'WHT_REMITTANCE_SETTLE', b3, { reason: 'Bank rejected the payment.', outcome: 'FAILED', failureCode: 'PAYMENT_REJECTED', evidenceReference: 'EVD-SYN-RMT-0002' });
+    const b3f = await t.prisma.whtRemittanceBatch.findUniqueOrThrow({ where: { id: b3 } });
+    expect([b3f.status, b3f.journalId, b3f.failureCode]).toEqual(['FAILED', null, 'PAYMENT_REJECTED']);
+    expect((await whtSchedule(tm.fl[0])).lines[0]).toMatchObject({ state: 'ELIGIBLE' });
+
+    // A posted remittance's bank line cannot be used again by another batch.
+    const p4 = await prepareBatch(tm, 0);
+    const b4 = p4.body.data.id as string;
+    await whtApproved(tm, 1, 2, 'WHT_REMITTANCE_AUTHORIZE', b4, { reason: 'Schedule checked against the source journals.' });
+    const reuse = await whtRequest(tm, 0, 'WHT_REMITTANCE_SETTLE', b4, posted(line1.id, ref));
+    expect([reuse.status, reuse.body.error?.context?.blockers]).toEqual([422, expect.arrayContaining(['BANK_REFERENCE_ALREADY_USED'])]);
+
+    // Reads: list (filters), detail with allocations, journals, history and available actions; nothing secret.
+    const list = await c.send('GET', `${API}/finance/wht/remittance-batches?currency=NGN&pageSize=10`, tm.fl[2]);
+    expect([list.status, list.body.data.total]).toEqual([200, 4]);
+    expect((await c.send('GET', `${API}/finance/wht/remittance-batches?status=CORRECTED`, tm.fl[2])).body.data.items.map((x: { id: string }) => x.id)).toEqual([b1]);
+    expect((await c.send('GET', `${API}/finance/wht/remittance-batches?status=NOPE`, tm.fl[2])).status).toBe(400);
+    const det = await c.send('GET', `${API}/finance/wht/remittance-batches/${b1}`, tm.fl[2]);
+    expect(det.status).toBe(200);
+    expect(det.body.data.history.map((h: { event: string }) => h.event)).toEqual(expect.arrayContaining(['WHT_REMITTANCE_BATCH_PREPARED', 'WHT_REMITTANCE_AUTHORIZED', 'WHT_REMITTANCE_POSTED', 'WHT_REMITTANCE_CORRECTED']));
+    expect(det.body.data.journals).toHaveLength(2);
+    expect(JSON.stringify(det.body)).not.toMatch(SECRET_FIELDS);
+    expect(JSON.stringify(list.body)).not.toContain(ref);
+    expect((await c.send('GET', `${API}/finance/wht/remittance-batches/${randomUUID()}`, tm.fl[2])).status).toBe(404);
+    expect((await c.send('GET', `${API}/finance/wht/remittance-batches`, await loginStaff(t, c, tm.mkt))).status).toBe(403);
+    expect(await ledgerBalanced()).toBe(true);
+    expect(await reconcileFindings()).toEqual([]);
+
+    // Negative SQL (docs/admin/sql/ADMIN_A4A5_WHT_NEGATIVE.sql) for the runtime, CLI, auditor, provisioner and worker roles on
+    // the batches above (AUTHORIZED b4 with an active allocation, CORRECTED, CANCELLED, FAILED, released allocations): 0 skipped.
+    const roles: Array<[string, string | undefined, number]> = [
+      ['app', process.env.ADMIN_TEST_APP_DATABASE_URL, 29], ['cli', process.env.ADMIN_TEST_CLI_DATABASE_URL, 5],
+      ['aud', process.env.ADMIN_TEST_AUDITOR_DATABASE_URL, 5], ['prov', process.env.ADMIN_TEST_PROVISIONER_DATABASE_URL, 4],
+      ['wrk', process.env.ADMIN_TEST_WORKER_DATABASE_URL, 6],
+    ];
+    if (roles.some(([, u]) => !u?.trim()) || spawnSync('psql', ['--version'], { encoding: 'utf8' }).status !== 0) {
+      console.warn('FL-29 WHT negative SQL environment-skip: needs restricted mode (app / CLI / auditor / provisioner / worker URLs) and psql on PATH');
+    } else {
+      const got: Record<string, string> = {};
+      for (const [as, url] of roles) {
+        const conn = new URL(url!);
+        conn.searchParams.delete('schema');
+        const r = spawnSync('psql', [conn.toString(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', `as=${as}`, '-f', join(__dirname, '..', 'docs', 'admin', 'sql', 'ADMIN_A4A5_WHT_NEGATIVE.sql')], { encoding: 'utf8' });
+        const out = `${r.stdout}${r.stderr}`;
+        got[as] = `${r.status} ${out.match(/A4A5_WHT_NEGATIVE_(OK|FAILED)[^\n]*/)?.[0] ?? out.slice(-400)}`;
+      }
+      expect(got).toEqual(Object.fromEntries(roles.map(([as, , n]) => [as, expect.stringMatching(new RegExp(`^0 A4A5_WHT_NEGATIVE_OK: ${n} refusals verified, 0 skipped`))])));
+    }
+  });
+
+  it('FL-30 POL-13 opening state (read-only): no recorded decision → NOT_RECORDED with every figure null (unknown, never zero) and the checklist; balance contract: posted / available / reserved with completeness and amount state (LEDGER_ONLY until POL-13 is released), reservations with their consume / release actions', async () => {
+    const tm = await team();
+    const os = await c.send('GET', `${API}/finance/opening-state?currency=NGN`, tm.fl[0]);
+    expect([os.status, os.body.data.readiness]).toEqual([200, 'NOT_RECORDED']);
+    expect(JSON.stringify(os.body.data)).not.toMatch(/"(recordedMinor|differenceMinor)":"0"/);
+    expect(os.body.data.checklist.map((x: { id: string }) => x.id)).toEqual(['OS-1', 'OS-2', 'OS-3', 'OS-4', 'OS-5', 'OS-6']);
+    expect((await c.send('GET', `${API}/finance/opening-state?currency=XYZ`, tm.fl[0])).status).toBe(400);
+    expect((await c.send('GET', `${API}/finance/opening-state`, tm.lm)).status).toBe(403);
+
+    const inv = await investorWithAccount(tm);
+    const empty = await c.send('GET', `${API}/finance/balance-contract/${inv.accountId}`, tm.fl[0]);
+    expect([empty.status, empty.body.data.contractVersion, empty.body.data.openingState, empty.body.data.reservations]).toEqual([200, 'balance-contract/1', 'NOT_RELEASED', []]);
+    await postedDeposit(tm, inv.accountId, '40000000', 'NIP-SYN-000000000030');
+    const { productId, termId } = await publishedProduct(tm);
+    const cr = await c.send('POST', `${API}/investments`, { ...tm.fl[0], body: { accountId: inv.accountId, productId, productTermVersionId: termId, requestedAmountMinor: '10000000', currency: 'NGN' }, idempotencyKey: key() });
+    const invId = cr.body.data.investmentId as string;
+    await approved(tm, 0, 1, 'INVESTMENT_APPROVE', 'investment', invId, await invVersion(invId), `investments/${invId}/change-requests`, { reason: 'Suitability and terms checked.' });
+    await approved(tm, 0, 2, 'INVESTMENT_FUNDING_VERIFY', 'investment', invId, await invVersion(invId), `investments/${invId}/change-requests`, { reason: 'Available cash verified.' });
+    const bc = await c.send('GET', `${API}/finance/balance-contract/${inv.accountId}?currency=NGN`, tm.fl[0]);
+    expect(bc.status).toBe(200);
+    const ngn = bc.body.data.balances.find((x: { currency: string }) => x.currency === 'NGN');
+    expect(ngn).toMatchObject({
+      projectionStatus: 'CONSISTENT', completeness: 'INCOMPLETE', completenessReasons: ['OPENING_STATE_NOT_RELEASED'], minorUnitScale: 2,
+      posted: { minor: '40000000', state: 'LEDGER_ONLY' }, available: { minor: '30000000', state: 'LEDGER_ONLY' }, reserved: { minor: '10000000', state: 'LEDGER_ONLY' },
+    });
+    // The A6 projection the contract wraps is unchanged and agrees.
+    const a6 = await c.send('GET', `${API}/finance/account-balances/${inv.accountId}?currency=NGN`, tm.fl[0]);
+    expect(a6.body.data.balances[0]).toMatchObject({ postedCashMinor: '40000000', availableMinor: '30000000', reservedMinor: '10000000' });
+    expect(bc.body.data.reservations).toEqual([expect.objectContaining({ sourceType: 'INVESTMENT', sourceId: invId, amountMinor: '10000000', consumedBy: 'INVESTMENT_BOOK', releasedBy: 'INVESTMENT_FUNDING_RELEASE', releaseBlockers: [] })]);
+    expect((await c.send('GET', `${API}/finance/balance-contract/${randomUUID()}`, tm.fl[0])).status).toBe(404);
+    expect((await c.send('GET', `${API}/finance/balance-contract/${inv.accountId}`, tm.lm)).status).toBe(403);
+  });
+
+  it('FL-31 production policy mode: release policy PRODUCTION; WHT preparation blocked without a pinned, intact release decision (a recorded but unpinned owner decision changes nothing); opening state stays NOT_RECORDED; no figure is assumed', async () => {
+    let tm = await team();
+    const w = await whtCredit(tm);
+    tm = w.tm;
+    const fl = await reboot(tm, { ADMIN_A4A5_POLICY_MODE: undefined });
+    tm = { ...tm, fl };
+    const rp = await c.send('GET', `${API}/finance/release-policy`, tm.fl[0]);
+    expect([rp.status, rp.body.data.mode]).toEqual([200, 'PRODUCTION']);
+    expect(rp.body.data.entries.find((e: { policyId: string }) => e.policyId === 'POL-26')).toMatchObject({ activation: 'BLOCKED' });
+    expect(rp.body.data.actions.find((a: { action: string }) => a.action === 'WHT_REMITTANCE_CANCEL').blockers).toEqual([]);
+    const blocked = await prepareBatch(tm, 0);
+    expect([blocked.status, blocked.body.error?.code]).toEqual([422, 'ACTION_BLOCKED']);
+    expect(blocked.body.error.context.blockers).toEqual(expect.arrayContaining(['RELEASE_POLICY_NOT_ACTIVE']));
+    // The owner records a POL-26 decision (synthetic values, isolated test DB); the code does not pin it → still blocked.
+    assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
+    const owner = sideClient();
+    try {
+      await owner.$executeRawUnsafe(`INSERT INTO "a4a5_release_decisions" ("id", "decisionKey", "effectiveVersion", "approvedValue", "approvedValueSha256", "approverName", "approverRole", "decidedOn", "scope", "evidenceReference", "evidenceSha256", "contentHash")
+        VALUES (gen_random_uuid(), 'POL-26', 1, '{"authorityCodes":["SYNTH-TAX-AUTH"],"clearingAccountCode":"1010","whtPolicyCodes":["WHT_10PCT_V1"]}'::jsonb, repeat('0', 64), 'Synthetic Owner', 'Synthetic role', DATE '2026-11-01', 'SYNTHETIC TEST ONLY', 'TEST-ONLY', repeat('b', 64), repeat('0', 64))`);
+      const again = await prepareBatch(tm, 0);
+      expect([again.status, again.body.error?.context?.blockers]).toEqual([422, expect.arrayContaining(['RELEASE_POLICY_NOT_ACTIVE'])]);
+      const rp2 = await c.send('GET', `${API}/finance/release-policy`, tm.fl[0]);
+      expect(rp2.body.data.entries.find((e: { policyId: string }) => e.policyId === 'POL-26')).toMatchObject({ activation: 'BLOCKED' });
+      // The record itself is immutable.
+      await expect(owner.$executeRawUnsafe(`UPDATE "a4a5_release_decisions" SET "scope" = 'changed'`)).rejects.toThrow();
+    } finally {
+      await owner.$disconnect();
+    }
+    const os = await c.send('GET', `${API}/finance/opening-state`, tm.fl[0]);
+    expect([os.status, os.body.data.readiness]).toEqual([200, 'NOT_RECORDED']);
+    expect(await t.prisma.whtRemittanceBatch.count()).toBe(0);
+    tm = { ...tm, fl: await reboot(tm, {}) };
+  });
+
 });
 
 /**
@@ -2288,13 +2616,20 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
       const before = await Promise.all([t.prisma.investment.count(), t.prisma.ledgerJournal.count(), t.prisma.adminApprovalRequest.count()]);
       const writes = ['products', `products/${id}/change-requests`, 'investments', `investments/${id}/change-requests`, `maturities/${id}/change-requests`,
         `interest-periods/${id}/change-requests`, 'transactions', `transactions/${id}/change-requests`, 'finance/statements',
-        `finance/reconciliation/${id}/change-requests`, 'finance/adjustment-requests', 'money-flow-verifications'];
+        `finance/reconciliation/${id}/change-requests`, 'finance/adjustment-requests', 'money-flow-verifications',
+        // Operational closeout routes are NOT part of the 15-route inspection allowlist.
+        'finance/wht/remittance-batches', `finance/wht/remittance-batches/${id}/change-requests`];
       for (const path of writes) {
         const r = await c.send('POST', `${API}/${path}`, { ...live, body: {}, idempotencyKey: `idem_${randomBytes(12).toString('hex')}` });
         expect([path, r.status, r.body.error?.code]).toEqual([path, 503, 'FEATURE_UNAVAILABLE']);
       }
       const patch = await c.send('PATCH', `${API}/products/${id}/draft`, { ...live, body: {}, idempotencyKey: `idem_${randomBytes(12).toString('hex')}` });
       expect(patch.status).toBe(503);
+      for (const path of ['finance/release-policy', 'finance/wht/schedule?currency=NGN&periodStart=2026-11-01&periodEnd=2026-11-30', 'finance/wht/remittance-batches',
+        `finance/wht/remittance-batches/${id}`, 'finance/opening-state', `finance/balance-contract/${id}`]) {
+        const r = await c.send('GET', `${API}/${path}`, live);
+        expect([path, r.status, r.body.error?.code]).toEqual([path, 503, 'FEATURE_UNAVAILABLE']);
+      }
       for (const quote of ['redemption-quote', 'rollover-quote', 'interest-schedule']) {
         expect((await c.send('GET', `${API}/investments/${id}/${quote}`, live)).status).toBe(503);
       }
@@ -2355,7 +2690,7 @@ describe('Admin A4/A5 feature gates (FL-07)', () => {
 });
 
 describe('Admin A4/A5 runtime responses ≡ OpenAPI (FL-12)', () => {
-  it('FL-12 every exercised A4/A5 response validates strictly against ADMIN_A4_A5_OPENAPI.json; coverage of all 33 operations (0.5.0)', () => {
+  it('FL-12 every exercised A4/A5 response validates strictly against ADMIN_A4_A5_OPENAPI.json; coverage of all 41 operations (0.7.0-a4a5-ops)', () => {
     if (validated.length === 0) return; // run in isolation (-t): nothing exercised
     const bad = validated.filter((v) => v.errors.length > 0);
     expect(bad.map((b) => `${b.op} ${b.status}: ${b.errors.slice(0, 4).join(' | ')}`)).toEqual([]);

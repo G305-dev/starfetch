@@ -1,7 +1,7 @@
 {
  "synthetic": true,
  "spec": "ADMIN_A4_A5_OPENAPI.json",
- "specVersion": "0.5.1-a4a5",
+ "specVersion": "0.7.0-a4a5-ops",
  "fixtures": [
   {
    "file": "listProducts.200.json",
@@ -396,6 +396,111 @@
   {
    "file": "requestInvestmentChange.503.dependency.json",
    "operation": "POST /investments/{investmentId}/change-requests",
+   "status": 503
+  },
+  {
+   "file": "getReleasePolicy.200.production.json",
+   "operation": "GET /finance/release-policy",
+   "status": 200
+  },
+  {
+   "file": "getReleasePolicy.200.synthetic.json",
+   "operation": "GET /finance/release-policy",
+   "status": 200
+  },
+  {
+   "file": "getWhtSchedule.200.eligible.json",
+   "operation": "GET /finance/wht/schedule",
+   "status": 200
+  },
+  {
+   "file": "getWhtSchedule.200.production-blocked.json",
+   "operation": "GET /finance/wht/schedule",
+   "status": 200
+  },
+  {
+   "file": "getWhtSchedule.200.after-correction.json",
+   "operation": "GET /finance/wht/schedule",
+   "status": 200
+  },
+  {
+   "file": "prepareWhtRemittanceBatch.201.json",
+   "operation": "POST /finance/wht/remittance-batches",
+   "status": 201
+  },
+  {
+   "file": "prepareWhtRemittanceBatch.422.stale.json",
+   "operation": "POST /finance/wht/remittance-batches",
+   "status": 422
+  },
+  {
+   "file": "prepareWhtRemittanceBatch.422.production.json",
+   "operation": "POST /finance/wht/remittance-batches",
+   "status": 422
+  },
+  {
+   "file": "listWhtRemittanceBatches.200.json",
+   "operation": "GET /finance/wht/remittance-batches",
+   "status": 200
+  },
+  {
+   "file": "getWhtRemittanceBatch.200.draft.json",
+   "operation": "GET /finance/wht/remittance-batches/{batchId}",
+   "status": 200
+  },
+  {
+   "file": "getWhtRemittanceBatch.200.posted.json",
+   "operation": "GET /finance/wht/remittance-batches/{batchId}",
+   "status": 200
+  },
+  {
+   "file": "getWhtRemittanceBatch.200.corrected.json",
+   "operation": "GET /finance/wht/remittance-batches/{batchId}",
+   "status": 200
+  },
+  {
+   "file": "requestWhtRemittanceChange.202.authorize.json",
+   "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestWhtRemittanceChange.202.settle.json",
+   "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestWhtRemittanceChange.202.correction.json",
+   "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "status": 202
+  },
+  {
+   "file": "requestWhtRemittanceChange.422.production.json",
+   "operation": "POST /finance/wht/remittance-batches/{batchId}/change-requests",
+   "status": 422
+  },
+  {
+   "file": "getOpeningState.200.not-recorded.json",
+   "operation": "GET /finance/opening-state",
+   "status": 200
+  },
+  {
+   "file": "getOpeningState.200.recorded-not-released.json",
+   "operation": "GET /finance/opening-state",
+   "status": 200
+  },
+  {
+   "file": "getAccountBalanceContract.200.json",
+   "operation": "GET /finance/balance-contract/{accountId}",
+   "status": 200
+  },
+  {
+   "file": "getAccountBalanceContract.200.unknown.json",
+   "operation": "GET /finance/balance-contract/{accountId}",
+   "status": 200
+  },
+  {
+   "file": "getWhtSchedule.503.json",
+   "operation": "GET /finance/wht/schedule",
    "status": 503
   }
  ]

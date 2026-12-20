@@ -155,6 +155,13 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('bank_statements',                               'SELECT, INSERT', NULL, NULL),
   ('bank_statement_lines',                          'SELECT, INSERT', NULL, NULL),
   ('reconciliation_items',                          'SELECT, INSERT, UPDATE ("status", "matchedTransactionId", "resolutionCode", "resolutionApprovalId", "resolvedAt", "version", "updatedAt", "authzEvidence")', NULL, NULL),
+  -- Operational closeout (migration 20261219090000). Release decisions are read-only for the runtime (the database owner
+  -- records them with ADMIN_A4A5_RELEASE_DECISION_RECORD.sql). WHT remittance batches move through a column-limited state
+  -- machine; allocations are released only by their batch's trigger. No CLI or auditor access (the auditor reads the
+  -- derived reconcile functions in admin_authz instead).
+  ('a4a5_release_decisions',                        'SELECT', NULL, NULL),
+  ('wht_remittance_batches',                        'SELECT, INSERT, UPDATE ("status", "version", "updatedAt", "authorizeApprovalId", "authorizedAt", "settleApprovalId", "settledAt", "failureCode", "statementLineId", "referenceKeyId", "referenceDigest", "referenceMasked", "valueDate", "evidenceReference", "journalId", "cancelApprovalId", "cancelReasonCode", "cancelledAt", "correctionApprovalId", "correctionReasonCode", "correctionJournalId", "correctedAt", "authzEvidence")', NULL, NULL),
+  ('wht_remittance_allocations',                    'SELECT, INSERT, UPDATE ("active", "releasedAt", "releaseReason")', NULL, NULL),
   -- Phase A7 (migration 20261218090000): notification templates, manual notifications / campaigns, settings and the
   -- outbox. Column-limited UPDATE only where a state machine moves; every write is additionally refused by the integrity
   -- triggers and by zz_authz_evidence_guard (ADMIN_A7_AUTHZ_GUARDS.sql). Dispatch fields and delivery attempts belong to
@@ -215,6 +222,9 @@ DELETE FROM sf_priv_matrix WHERE tbl IN ('ledger_currencies', 'ledger_accounts',
 DELETE FROM sf_priv_matrix WHERE tbl IN ('notification_templates', 'notification_template_versions', 'notification_requests', 'notification_request_versions',
   'notification_settings_versions', 'notification_events', 'notification_messages', 'notification_deliveries', 'notification_delivery_attempts',
   'marketing_consent_events') AND to_regclass(format('public.%I', tbl)) IS NULL;
+-- Operational closeout rows (migration 20261219090000) likewise apply only once that migration exists.
+DELETE FROM sf_priv_matrix WHERE tbl IN ('a4a5_release_decisions', 'wht_remittance_batches', 'wht_remittance_allocations')
+  AND to_regclass(format('public.%I', tbl)) IS NULL;
 -- 0.5.0 columns (migration 20261216090000) likewise only once they exist.
 UPDATE sf_priv_matrix SET app = replace(app, ', "periodicInterestPaidMinor", "periodicTaxPaidMinor"', '') WHERE tbl = 'investment_maturities' AND to_regclass('public.investment_interest_periods') IS NULL;
 -- 0.4.0 columns (migration 20261215090000) are granted only once they exist: an A4/A5-only (migration 25) database keeps

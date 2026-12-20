@@ -143,7 +143,8 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
   it('C-07 seeded catalogue and role definitions are immutable (UPDATE/DELETE/TRUNCATE) → 55000', async () => {
     // 102 + the four proposed A4/A5 keys (POL-09 / POL-27): products.deactivate.request, transactions.settle.request,
     // maturities.settlement.request and (0.5.0, migration 27) money-flows.verify.
-    expect(await t.prisma.staffPermission.count()).toBe(106);
+    // Operational closeout (migration 30): + finance.wht.prepare and finance.wht.approve (proposed, POL-09) = 108.
+    expect(await t.prisma.staffPermission.count()).toBe(108);
     expect(await t.prisma.staffRoleDefinition.count()).toBe(7);
     for (const sql of [
       `UPDATE "staff_permissions" SET "nonGrantable" = false WHERE "key" = 'approvals.approve'`,

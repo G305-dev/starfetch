@@ -1,5 +1,10 @@
 # Admin A6 / A7: local verification with PowerShell 7 (Windows) and the equivalent Linux path
 
+> **Combined tree (PR #93 + A4/A5 operational closeout, 19 December 2026).** This page describes the original A6/A7 profile
+> (`A6A7_PINS.json`, HEAD df5dd82, 29 migrations). Its behaviour is unchanged. To verify the cumulative change set on main
+> 5f8b0b11, pass `-Pins starfetch-investment-backend\scripts\ops\A4A5_OPS_PINS.json`. That profile checks content identity
+> (tree hash) instead of HEAD and expects 30 migrations; see `ADMIN_A4_A5_OPS_RUNBOOKS.md` §4.
+
 > **Windows has NOT been run.** No step below has been executed on Windows by the authors of this change set. The scripts were
 > executed **only on Linux** (Debian 13 sandbox, PowerShell 7.4.6 `pwsh`, PostgreSQL 17.x binaries, Node 24). That run is the
 > "equivalent Linux path" (§5). Windows-only branches (`icacls`, `.exe` / `.cmd` resolution, `%LOCALAPPDATA%`, no Unix socket

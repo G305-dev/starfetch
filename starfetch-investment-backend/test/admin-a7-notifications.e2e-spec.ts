@@ -1343,6 +1343,25 @@ describe('Admin A7 notifications, campaigns and the notification worker (NT-01 �
     const ds = await deliveriesOf(id);
     expect(ds.map((x) => `${x.channel}:${x.status}`).sort()).toEqual(['EMAIL:ACCEPTED', 'EMAIL:ACCEPTED', 'IN_APP:DELIVERED', 'IN_APP:READ']);
     expect(await t.prisma.user.count()).toBeGreaterThan(before.users); // added on top: nothing was cleaned
+    // Worker-negative preconditions (ADMIN_A7_NEGATIVE.sql G02 / G10 / G11 must not SKIP on the integration data set): the same
+    // states NT-11 builds — a RETRYING e-mail delivery, a CANCELLED request and a HELD request — through the real API and worker.
+    const i3 = await investor();
+    sink.plan.set(i3.email, { kind: 'TRANSIENT_FAILURE', code: 'SMTP_451' });
+    const rr = await sendApproved(tm, tx.versionId, [i3.userId]);
+    expect(await runWorker()).toMatchObject({ requestsCompleted: 1, retrying: 1 });
+    const due = new Date(Math.max(Date.now(), t.clock.now().getTime()) + 2 * 86_400_000);
+    due.setUTCSeconds(0, 0);
+    const sc = await sendApproved(tm, tx.versionId, [i1.userId], { scheduledFor: due.toISOString() });
+    const rs = await t.prisma.notificationRequest.findUniqueOrThrow({ where: { id: sc.id } });
+    const cbody = { reason: 'Maintenance was postponed.' };
+    const ctok = await stepUp(tm.ml[2], tm.m[2], 'notifications.request.cancel', 'notification_request', sc.id, rs.version, cbody);
+    const cx = await c.send('POST', `${API}/notifications/requests/${sc.id}/cancel`, { ...tm.ml[2], body: cbody, stepUp: ctok, idempotencyKey: key(), ifMatch: `"${rs.version}"` });
+    expect([cx.status, cx.body.data?.status]).toEqual([200, 'CANCELLED']);
+    const hd = await sendApproved(tm, tx.versionId, [i1.userId, i2.userId]);
+    await settingsWithHost(tm, { recipientCap: 1 });
+    expect((await runWorker()).requestsHeld).toEqual([{ requestId: hd.id, reason: 'AUDIENCE_EXCEEDS_CAP' }]);
+    await settingsWithHost(tm); // approved settings back to the default cap; the held request stays held (frozen limit)
+    expect((await deliveriesOf(rr.id)).filter((x) => x.channel === 'EMAIL').map((x) => x.status)).toEqual(['RETRYING']);
     const counts = {
       templates: await t.prisma.notificationTemplate.count(), templateVersions: await t.prisma.notificationTemplateVersion.count(),
       requests: await t.prisma.notificationRequest.count(), messages: await t.prisma.notificationMessage.count(),

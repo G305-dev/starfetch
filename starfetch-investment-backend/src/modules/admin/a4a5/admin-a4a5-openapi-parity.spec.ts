@@ -18,12 +18,13 @@ import {
   SETTLEMENT_FAILURE_CODES,
   ALL_SETTLEMENT_FAILURE_CODES,
 } from './a4a5.constants';
-import { AdminFinanceController, AdminProductsInvestmentsController, FinancialLedgerFeatureGuard, ProductsInvestmentsFeatureGuard } from './admin-a4a5.controllers';
+import { AdminA4A5OperationalController, AdminFinanceController, AdminProductsInvestmentsController, FinancialLedgerFeatureGuard, ProductsInvestmentsFeatureGuard } from './admin-a4a5.controllers';
 import { AdminGovernanceController } from '../governance/admin-governance.controller';
 import { maturityFigures, redemptionFigures, rolloverFigures, simpleInterest } from './a4a5-interest';
 import { AUDIT_ACTIONS } from './a4a5.handler';
 import { INVESTMENT_HISTORY, MATURITY_HISTORY, PRODUCT_HISTORY } from './products-investments.service';
 import { RECON_HISTORY, STATEMENT_DIRECT, TX_HISTORY } from './finance.service';
+import { WHT_HISTORY } from './a4a5-operational.service';
 
 /**
  * docs/admin/ADMIN_A4_A5_OPENAPI.{yaml,json} must describe exactly the implemented A4/A5 routes (same 26 operations, methods,
@@ -47,6 +48,8 @@ const yaml = readFileSync(join(dir, 'ADMIN_A4_A5_OPENAPI.yaml'), 'utf8');
 const CONTROLLERS = [
   { cls: AdminProductsInvestmentsController, guard: ProductsInvestmentsFeatureGuard, feature: 'PRODUCTS_INVESTMENTS' },
   { cls: AdminFinanceController, guard: FinancialLedgerFeatureGuard, feature: 'FINANCIAL_LEDGER' },
+  // 0.7.0-a4a5-ops operational closeout (WHT remittance, release policy, opening state, balance contract)
+  { cls: AdminA4A5OperationalController, guard: FinancialLedgerFeatureGuard, feature: 'FINANCIAL_LEDGER' },
 ];
 
 function handlersOf(cls: object) {
@@ -89,9 +92,9 @@ const deref = (s: Schema): Schema => (s.$ref ? deref(json.components.schemas[s.$
 const variants = (name: string) => (deref(json.components.schemas[name]).oneOf ?? [deref(json.components.schemas[name])]).map(deref);
 
 describe('Admin A4/A5 OpenAPI ↔ controller parity', () => {
-  it('documents exactly the 32 implemented A4/A5 operations (0.5.0: + interest schedule, interest-period settlement, money-flow verification POST/GET) with permission, success status and feature gate', () => {
+  it('documents exactly the 40 implemented A4/A5 operations (0.5.0: + interest schedule, interest-period settlement, money-flow verification POST/GET; 0.7.0-a4a5-ops: + 8 operational closeout routes) with permission, success status and feature gate', () => {
     const impl = implemented();
-    expect(impl).toHaveLength(32);
+    expect(impl).toHaveLength(40);
     expect(documented()).toEqual(impl);
   });
 
@@ -233,7 +236,7 @@ describe('A4/A5 fixtures are semantically consistent (not only schema-valid)', (
   });
 
   it('history events are runtime audit action names', () => {
-    const known = new Set<string>([...AUDIT_ACTIONS, ...PRODUCT_HISTORY, ...INVESTMENT_HISTORY, ...MATURITY_HISTORY, ...TX_HISTORY, ...RECON_HISTORY, ...STATEMENT_DIRECT]);
+    const known = new Set<string>([...AUDIT_ACTIONS, ...PRODUCT_HISTORY, ...INVESTMENT_HISTORY, ...MATURITY_HISTORY, ...TX_HISTORY, ...RECON_HISTORY, ...STATEMENT_DIRECT, ...WHT_HISTORY]);
     for (const [name, f] of fixtures) {
       for (const e of ((f.response.data?.history as Array<{ event: string }>) ?? [])) expect([name, known.has(e.event)]).toEqual([name, true]);
     }

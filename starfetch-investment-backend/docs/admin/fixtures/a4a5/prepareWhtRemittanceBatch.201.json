@@ -1,0 +1,139 @@
+{
+ "synthetic": true,
+ "operation": "POST /finance/wht/remittance-batches",
+ "operationId": "prepareWhtRemittanceBatch",
+ "status": 201,
+ "note": "Synthetic: SYNTH-AUTHORITY and clearing account 1010 are placeholders — in production both must come from the released POL-26 owner decision (1010 only if Finance confirms it is the actual funding source).",
+ "request": {
+  "headers": {
+   "X-CSRF-Token": "<cookie echo>",
+   "Idempotency-Key": "synthetic-idem-key-000001"
+  },
+  "body": {
+   "currency": "NGN",
+   "periodStart": "2027-06-01",
+   "periodEnd": "2027-06-30",
+   "whtPolicyCode": "WHT_10PCT_V1",
+   "authorityCode": "SYNTH-AUTHORITY",
+   "clearingAccountCode": "1010",
+   "expectedAmountMinor": "155821",
+   "expectedScheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da"
+  }
+ },
+ "response": {
+  "data": {
+   "id": "00000000-0000-4000-8000-000000001101",
+   "batchReference": "SFW-000000012D",
+   "status": "DRAFT",
+   "version": 1,
+   "etag": "\"1\"",
+   "currency": "NGN",
+   "authorityCode": "SYNTH-AUTHORITY",
+   "periodStart": "2027-06-01",
+   "periodEnd": "2027-06-30",
+   "amountMinor": "155821",
+   "allocationCount": 1,
+   "scheduleHash": "bc945c915ee97661a76081454310e31111a8940ddafdb730e4220a261ed595da",
+   "whtPolicyCode": "WHT_10PCT_V1",
+   "policyBasis": "SYNTHETIC_TEST_ONLY",
+   "releaseDecisionId": null,
+   "clearingAccountCode": "1010",
+   "preparedByStaffId": "00000000-0000-4000-8000-000000000901",
+   "createdAt": "2027-07-02T09:00:00.000Z",
+   "authorizedAt": null,
+   "settledAt": null,
+   "failureCode": null,
+   "referenceMasked": null,
+   "valueDate": null,
+   "journalId": null,
+   "cancelReasonCode": null,
+   "cancelledAt": null,
+   "correctionReasonCode": null,
+   "correctionJournalId": null,
+   "correctedAt": null,
+   "allocations": [
+    {
+     "lineNo": 1,
+     "sourceJournalId": "00000000-0000-4000-8000-000000000603",
+     "sourceLineNo": 4,
+     "sourceType": "MATURITY_SETTLEMENT",
+     "classification": "INTEREST_AT_MATURITY",
+     "investmentId": "00000000-0000-4000-8000-000000000301",
+     "accountId": "00000000-0000-4000-8000-000000000101",
+     "currency": "NGN",
+     "amountMinor": "155821",
+     "whtPolicyCode": "WHT_10PCT_V1",
+     "whtRateBps": 1000,
+     "taxableBaseMinor": "1558219",
+     "creditPostedOn": "2027-06-02",
+     "active": true,
+     "releasedAt": null,
+     "releaseReason": null
+    }
+   ],
+   "journals": [],
+   "history": [
+    {
+     "occurredAt": "2027-07-02T09:00:00.000Z",
+     "event": "WHT_REMITTANCE_BATCH_PREPARED",
+     "approvalRequestId": null,
+     "fromStatus": null,
+     "toStatus": "DRAFT"
+    }
+   ],
+   "availableActions": {
+    "WHT_REMITTANCE_AUTHORIZE": {
+     "state": "AVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": [],
+     "checkerPermission": "finance.wht.approve"
+    },
+    "WHT_REMITTANCE_SETTLE": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    },
+    "WHT_REMITTANCE_CANCEL": {
+     "state": "AVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": [],
+     "checkerPermission": "finance.wht.approve"
+    },
+    "WHT_REMITTANCE_CORRECTION": {
+     "state": "UNAVAILABLE",
+     "requiredPermission": "finance.wht.prepare",
+     "blockers": []
+    }
+   },
+   "stepUp": {
+    "WHT_REMITTANCE_AUTHORIZE": {
+     "operation": "governance.request.WHT_REMITTANCE_AUTHORIZE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 1
+    },
+    "WHT_REMITTANCE_SETTLE": {
+     "operation": "governance.request.WHT_REMITTANCE_SETTLE",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 1
+    },
+    "WHT_REMITTANCE_CANCEL": {
+     "operation": "governance.request.WHT_REMITTANCE_CANCEL",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 1
+    },
+    "WHT_REMITTANCE_CORRECTION": {
+     "operation": "governance.request.WHT_REMITTANCE_CORRECTION",
+     "targetType": "wht_remittance_batch",
+     "targetId": "00000000-0000-4000-8000-000000001101",
+     "targetVersion": 1
+    }
+   }
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}

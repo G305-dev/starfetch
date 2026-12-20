@@ -10,6 +10,7 @@ import { ApprovalService, ApprovalTargetHandler } from '../governance/approval.s
 import {
   addDays,
   blocked,
+  isoDate,
   calculationPolicyBlockers,
   newReference,
   newTermCalculationBlockers,
@@ -67,7 +68,12 @@ import {
   SETTLEMENT_FAILURE_ACCOUNT_NOT_TRANSACTABLE,
   SETTLEMENT_FAILURE_CODES,
   SUPPORTED_CURRENCIES,
+  WHT_CANCEL_REASONS,
+  WHT_CORRECTION_REASONS,
+  WHT_FAILURE_CODES,
 } from './a4a5.constants';
+import { EMPTY_RELEASE_STATE, loadReleaseState, ReleaseState } from './a4a5-release-policy';
+import { whtBatchClaims, WhtBatchValues, whtBatchValuesOf, whtReleaseValue } from './wht';
 
 type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
 type Actor = { staffId: string; sessionId: string; requestId?: string };
@@ -327,6 +333,8 @@ const TARGET_TABLE: Record<string, string> = {
   financial_transaction: 'financial_transactions',
   reconciliation_item: 'reconciliation_items',
   investment_interest_period: 'investment_interest_periods',
+  // Operational closeout (migration 30)
+  wht_remittance_batch: 'wht_remittance_batches',
 };
 
 /**
@@ -402,7 +410,7 @@ export class A4A5Approvals implements OnModuleInit {
 
   label(req: RequestRow): string | null {
     const p = (req.payload ?? {}) as Payload;
-    for (const k of ['productReference', 'investmentReference', 'transactionReference', 'statementReference']) if (typeof p[k] === 'string') return p[k] as string;
+    for (const k of ['productReference', 'investmentReference', 'transactionReference', 'statementReference', 'batchReference']) if (typeof p[k] === 'string') return p[k] as string;
     if (req.targetType === 'ledger_currency') return `${req.targetId} adjustment`;
     return null;
   }
@@ -451,6 +459,12 @@ export class A4A5Approvals implements OnModuleInit {
       const t = await tx.financialTransaction.findUnique({ where: { id: req.targetId }, select: { approvalRequestId: true } });
       return (await earlier(t?.approvalRequestId ?? null)) ? BLOCKERS.INDEPENDENT_ACTOR_REQUIRED : null;
     }
+    // Operational closeout: the bank-debit verifier is independent of the authorisation; the correction approver of the settlement.
+    if (req.action === 'WHT_REMITTANCE_SETTLE' || req.action === 'WHT_REMITTANCE_CORRECTION') {
+      const b = await tx.whtRemittanceBatch.findUnique({ where: { id: req.targetId }, select: { authorizeApprovalId: true, settleApprovalId: true } });
+      const prior = req.action === 'WHT_REMITTANCE_SETTLE' ? b?.authorizeApprovalId : b?.settleApprovalId;
+      return (await earlier(prior ?? null)) ? BLOCKERS.INDEPENDENT_ACTOR_REQUIRED : null;
+    }
     if (req.action === 'RECONCILIATION_MATCH' || req.action === 'RECONCILIATION_RESOLVE') {
       const rows = await tx.$queryRaw<Array<{ importer: string }>>`
         SELECT s."importedByStaffId"::text AS importer FROM "reconciliation_items" r
@@ -474,7 +488,10 @@ export class A4A5Approvals implements OnModuleInit {
    * SHARE, the investor position FOR UPDATE), so what is checked is what commits.
    */
   async blockersFor(db: Tx, action: A4A5ApprovalAction, targetId: string, payload: Payload | null, now: Date, lock = false): Promise<Blocker[]> {
-    const out: Blocker[] = [...policyBlockers(action, this.synthetic)];
+    // Operational closeout: recorded owner release decisions (latest per key, integrity recomputed by the database). Synthetic
+    // mode never reads them (it is never production; see a4a5-config.ts).
+    const release = this.synthetic ? EMPTY_RELEASE_STATE : await loadReleaseState(db);
+    const out: Blocker[] = [...policyBlockers(action, this.synthetic, release)];
     const p = payload ?? {};
     switch (action) {
       case 'PRODUCT_APPROVE':
@@ -522,6 +539,12 @@ export class A4A5Approvals implements OnModuleInit {
         break;
       case 'LEDGER_ADJUSTMENT':
         out.push(...this.adjustmentBlockers(targetId, payload));
+        break;
+      case 'WHT_REMITTANCE_AUTHORIZE':
+      case 'WHT_REMITTANCE_SETTLE':
+      case 'WHT_REMITTANCE_CANCEL':
+      case 'WHT_REMITTANCE_CORRECTION':
+        out.push(...(await this.whtBlockers(db, action, targetId, payload, lock, release)));
         break;
     }
     return [...new Set(out)];
@@ -1275,6 +1298,11 @@ export class A4A5Approvals implements OnModuleInit {
         return this.reconciliationEffect(tx, req, p, actor, now);
       case 'LEDGER_ADJUSTMENT':
         return this.adjustmentEffect(tx, req, p, actor);
+      case 'WHT_REMITTANCE_AUTHORIZE':
+      case 'WHT_REMITTANCE_SETTLE':
+      case 'WHT_REMITTANCE_CANCEL':
+      case 'WHT_REMITTANCE_CORRECTION':
+        return this.whtEffect(tx, req, p, actor, now);
       default:
         throw new Error(`Unsupported A4/A5 action ${req.action}`);
     }
@@ -2016,6 +2044,198 @@ export class A4A5Approvals implements OnModuleInit {
     return { itemId: before.id, fromStatus: before.status, status: next.status, matchedTransactionId: next.matchedTransactionId, resolution: next.resolutionCode, version: next.version };
   }
 
+  // ── WHT remittance (operational closeout, migration 30) ────────────────────
+
+  /** Pinned-schedule integrity: the database re-derives the hash over the batch's allocations, all still active. */
+  private async whtScheduleIntact(db: Tx, batchId: string, scheduleHash: string): Promise<boolean> {
+    const [r] = await db.$queryRaw<Array<{ h: string; inactive: number }>>`
+      SELECT "wht_schedule_hash"(${batchId}::uuid) AS h,
+             (SELECT count(*)::int FROM "wht_remittance_allocations" a WHERE a."batchId" = ${batchId}::uuid AND NOT a."active") AS inactive`;
+    return !!r && r.h === scheduleHash && r.inactive === 0;
+  }
+
+  /** The policy basis of a batch must still be the one in force: synthetic batches never act in production; a released batch needs the same POL-26 decision. */
+  private whtPolicyBasisBlockers(b: { policyBasis: string; releaseDecisionId: string | null; clearingAccountCode: string; authorityCode: string; whtPolicyCode: string }, release: ReleaseState): Blocker[] {
+    if (this.synthetic) return [];
+    if (b.policyBasis !== 'RELEASE_DECISION') return [BLOCKERS.RELEASE_POLICY_NOT_ACTIVE];
+    const d = release.get('POL-26');
+    if (!d || d.id !== b.releaseDecisionId) return [BLOCKERS.RELEASE_POLICY_STALE];
+    const v = whtReleaseValue(d.approvedValue);
+    if (!v) return [BLOCKERS.RELEASE_POLICY_MISMATCH];
+    const out: Blocker[] = [];
+    if (v.clearingAccountCode !== b.clearingAccountCode) out.push(BLOCKERS.WHT_CLEARING_ACCOUNT_NOT_APPROVED);
+    if (!v.authorityCodes.includes(b.authorityCode)) out.push(BLOCKERS.WHT_AUTHORITY_NOT_CONFIGURED);
+    if (!v.whtPolicyCodes.includes(b.whtPolicyCode)) out.push(BLOCKERS.WHT_SOURCE_UNCLASSIFIED);
+    return out;
+  }
+
+  private async whtBlockers(db: Tx, action: A4A5ApprovalAction, id: string, payload: Payload | null, lock: boolean, release: ReleaseState): Promise<Blocker[]> {
+    const b = await db.whtRemittanceBatch.findUnique({ where: { id } });
+    if (!b) return [BLOCKERS.WHT_BATCH_NOT_DRAFT];
+    const pinnedMismatch = !!payload && (payload.batchReference !== b.batchReference || payload.amountMinor !== b.amountMinor.toString() || payload.scheduleHash !== b.scheduleHash || payload.currency !== b.currency);
+    if (action === 'WHT_REMITTANCE_CANCEL') {
+      if (b.status !== 'DRAFT' && b.status !== 'AUTHORIZED') return [BLOCKERS.WHT_BATCH_TRANSITION];
+      if (pinnedMismatch) return [BLOCKERS.WHT_SCHEDULE_MISMATCH];
+      if (payload && !(WHT_CANCEL_REASONS as readonly string[]).includes(String(payload.reasonCode))) return [BLOCKERS.NO_CHANGE];
+      return [];
+    }
+    if (action === 'WHT_REMITTANCE_CORRECTION') {
+      if (b.status !== 'POSTED') return [BLOCKERS.WHT_BATCH_NOT_POSTED];
+      if (pinnedMismatch) return [BLOCKERS.WHT_SCHEDULE_MISMATCH];
+      if (payload && !(WHT_CORRECTION_REASONS as readonly string[]).includes(String(payload.reasonCode))) return [BLOCKERS.NO_CHANGE];
+      return this.whtPolicyBasisBlockers(b, release).filter((x) => x !== BLOCKERS.WHT_SOURCE_UNCLASSIFIED && x !== BLOCKERS.WHT_AUTHORITY_NOT_CONFIGURED);
+    }
+    if (action === 'WHT_REMITTANCE_AUTHORIZE') {
+      if (b.status !== 'DRAFT') return [BLOCKERS.WHT_BATCH_NOT_DRAFT];
+      const out: Blocker[] = [...this.whtPolicyBasisBlockers(b, release)];
+      if (pinnedMismatch) out.push(BLOCKERS.WHT_SCHEDULE_MISMATCH);
+      if (!(await this.whtScheduleIntact(db, b.id, b.scheduleHash))) out.push(BLOCKERS.WHT_SCHEDULE_STALE);
+      return out;
+    }
+    // WHT_REMITTANCE_SETTLE
+    if (b.status !== 'AUTHORIZED') return [BLOCKERS.WHT_BATCH_NOT_AUTHORIZED];
+    if (!payload) return [];
+    if (pinnedMismatch) return [BLOCKERS.WHT_SCHEDULE_MISMATCH];
+    if (payload.outcome === 'FAILED') return (WHT_FAILURE_CODES as readonly string[]).includes(String(payload.failureCode)) ? [] : [BLOCKERS.WHT_BANK_DEBIT_REQUIRED];
+    if (payload.outcome !== 'POSTED' || typeof payload.statementLineId !== 'string' || typeof payload.referenceDigest !== 'string' || typeof payload.evidenceReference !== 'string') {
+      return [BLOCKERS.WHT_BANK_DEBIT_REQUIRED];
+    }
+    const out: Blocker[] = [...this.whtPolicyBasisBlockers(b, release)];
+    const keyring = this.config.a4a5.referenceKeyring;
+    if (keyring.length === 0 || !keyring.some((k) => k.keyId === payload.referenceKeyId)) out.push(BLOCKERS.REFERENCE_KEY_ROTATED);
+    else out.push(...(await referenceKeyBlockers(db, keyring)));
+    const digests = [{ keyId: String(payload.referenceKeyId), digest: String(payload.referenceDigest) }, ...priorDigests(payload)];
+    if (lock) {
+      // Same reference locks as TRANSACTION_SETTLE: a remittance and a settlement of one bank reference serialise.
+      for (const d of [...digests].sort((x, y) => `${x.keyId}:${x.digest}`.localeCompare(`${y.keyId}:${y.digest}`))) {
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`a4a5-ref:${d.keyId}:${d.digest}`}, 0))`;
+      }
+      // (The runtime role has SELECT only on statement lines, so no row lock: one statement line = one advisory lock.)
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`a4a5-stmt-line:${String(payload.statementLineId)}`}, 0))`;
+    }
+    const l = await db.bankStatementLine.findUnique({ where: { id: payload.statementLineId } });
+    if (
+      !l ||
+      l.direction !== 'DEBIT' ||
+      l.duplicateOfLineId !== null ||
+      BigInt(l.amountMinor) !== b.amountMinor ||
+      l.currency !== b.currency ||
+      l.referenceDigest !== payload.referenceDigest ||
+      l.referenceKeyId !== payload.referenceKeyId ||
+      isoDate(l.valueDate) !== payload.valueDate
+    ) {
+      out.push(BLOCKERS.WHT_BANK_DEBIT_MISMATCH);
+    }
+    const settled = await db.financialSettlement.findFirst({
+      where: { outcome: 'SETTLED', OR: [{ statementLineId: payload.statementLineId }, ...digests.map((d) => ({ referenceKeyId: d.keyId, referenceDigest: d.digest }))] },
+      select: { id: true },
+    });
+    const matched = await db.reconciliationItem.findFirst({ where: { statementLineId: payload.statementLineId, status: 'MATCHED' }, select: { id: true } });
+    const remitted = await db.whtRemittanceBatch.findFirst({
+      where: { id: { not: b.id }, journalId: { not: null }, OR: [{ statementLineId: payload.statementLineId }, ...digests.map((d) => ({ referenceKeyId: d.keyId, referenceDigest: d.digest }))] },
+      select: { id: true },
+    });
+    if (settled || matched || remitted) out.push(BLOCKERS.BANK_REFERENCE_ALREADY_USED);
+    if (!(await this.whtScheduleIntact(db, b.id, b.scheduleHash))) out.push(BLOCKERS.WHT_SCHEDULE_STALE);
+    const [liab] = await db.$queryRaw<Array<{ bal: string }>>`
+      SELECT COALESCE(sum(CASE e."direction" WHEN 'CREDIT' THEN e."amountMinor" ELSE -e."amountMinor" END), 0)::text AS bal
+        FROM "ledger_entries" e WHERE e."ledgerAccountCode" = '2310' AND e."currency" = ${b.currency}`;
+    if (BigInt(liab.bal) < b.amountMinor) out.push(BLOCKERS.WHT_LIABILITY_NEGATIVE);
+    return out;
+  }
+
+  private async whtEffect(tx: Tx, req: RequestRow, p: Payload, actor: Actor, now: Date) {
+    const before = await tx.whtRemittanceBatch.findUniqueOrThrow({ where: { id: req.targetId } });
+    const cur: WhtBatchValues = whtBatchValuesOf(before as unknown as WhtBatchValues & Record<string, unknown>);
+    const next: WhtBatchValues = { ...cur, version: before.version + 1 };
+    const data: Prisma.WhtRemittanceBatchUpdateInput = { version: next.version };
+    let auditAction: string;
+    let journal: { id: string; journalReference: string } | null = null;
+    let reasonCode: string | null = null;
+    if (req.action === 'WHT_REMITTANCE_AUTHORIZE') {
+      next.status = 'AUTHORIZED';
+      next.authorizeApprovalId = req.id;
+      Object.assign(data, { status: 'AUTHORIZED', authorizeApprovalId: req.id, authorizedAt: now });
+      auditAction = 'WHT_REMITTANCE_AUTHORIZED';
+    } else if (req.action === 'WHT_REMITTANCE_CANCEL') {
+      reasonCode = String(p.reasonCode);
+      next.status = 'CANCELLED';
+      next.cancelApprovalId = req.id;
+      next.cancelReasonCode = reasonCode;
+      Object.assign(data, { status: 'CANCELLED', cancelApprovalId: req.id, cancelledAt: now, cancelReasonCode: reasonCode });
+      auditAction = 'WHT_REMITTANCE_CANCELLED';
+    } else if (req.action === 'WHT_REMITTANCE_SETTLE' && p.outcome === 'FAILED') {
+      reasonCode = String(p.failureCode);
+      next.status = 'FAILED';
+      next.settleApprovalId = req.id;
+      next.failureCode = reasonCode;
+      Object.assign(data, { status: 'FAILED', settleApprovalId: req.id, settledAt: now, failureCode: reasonCode });
+      auditAction = 'WHT_REMITTANCE_FAILED';
+    } else if (req.action === 'WHT_REMITTANCE_SETTLE') {
+      // Posted only now, against the verified bank DEBIT: DR 2310 WHT payable / CR the batch's approved clearing account.
+      // Investor cash (2010) is never touched.
+      journal = await this.postJournal(
+        tx,
+        { currency: before.currency, sourceType: 'WHT_REMITTANCE', sourceId: before.id, postingTemplate: 'WHT_REMITTANCE_POSTED', approvalRequestId: req.id, reversalOfJournalId: null },
+        [
+          { account: '2310', direction: 'DEBIT', amount: before.amountMinor, investmentAccountId: null, investmentId: null },
+          { account: before.clearingAccountCode, direction: 'CREDIT', amount: before.amountMinor, investmentAccountId: null, investmentId: null },
+        ],
+        req.id,
+      );
+      const valueDate = new Date(`${String(p.valueDate)}T00:00:00.000Z`);
+      next.status = 'POSTED';
+      next.settleApprovalId = req.id;
+      next.statementLineId = String(p.statementLineId);
+      next.referenceKeyId = String(p.referenceKeyId);
+      next.referenceDigest = String(p.referenceDigest);
+      next.valueDate = valueDate;
+      next.journalId = journal.id;
+      Object.assign(data, {
+        status: 'POSTED',
+        settleApprovalId: req.id,
+        settledAt: now,
+        statementLineId: next.statementLineId,
+        referenceKeyId: next.referenceKeyId,
+        referenceDigest: next.referenceDigest,
+        referenceMasked: String(p.referenceMasked),
+        valueDate,
+        evidenceReference: String(p.evidenceReference),
+        journalId: journal.id,
+      });
+      auditAction = 'WHT_REMITTANCE_POSTED';
+    } else {
+      // WHT_REMITTANCE_CORRECTION: one compensating mirror journal (DR clearing / CR 2310); the original stays immutable.
+      reasonCode = String(p.reasonCode);
+      journal = await this.postJournal(
+        tx,
+        { currency: before.currency, sourceType: 'WHT_CORRECTION', sourceId: before.id, postingTemplate: 'WHT_REMITTANCE_CORRECTED', approvalRequestId: req.id, reversalOfJournalId: null },
+        [
+          { account: before.clearingAccountCode, direction: 'DEBIT', amount: before.amountMinor, investmentAccountId: null, investmentId: null },
+          { account: '2310', direction: 'CREDIT', amount: before.amountMinor, investmentAccountId: null, investmentId: null },
+        ],
+        req.id,
+      );
+      next.status = 'CORRECTED';
+      next.correctionApprovalId = req.id;
+      next.correctionReasonCode = reasonCode;
+      next.correctionJournalId = journal.id;
+      Object.assign(data, { status: 'CORRECTED', correctionApprovalId: req.id, correctionJournalId: journal.id, correctedAt: now, correctionReasonCode: reasonCode });
+      auditAction = 'WHT_REMITTANCE_CORRECTED';
+    }
+    data.authzEvidence = this.evidence.seal('wht_remittance_batches', 'U', before.id, whtBatchClaims(next), { approval: req.id });
+    await tx.whtRemittanceBatch.update({ where: { id: before.id }, data });
+    await this.record(tx, actor, auditAction, 'wht_remittance_batch', before.id, req, {
+      batchReference: before.batchReference,
+      fromStatus: before.status,
+      toStatus: next.status,
+      amountMinor: before.amountMinor.toString(),
+      currency: before.currency,
+      journalId: journal?.id ?? null,
+    }, reasonCode);
+    return { batchId: before.id, batchReference: before.batchReference, status: next.status, version: next.version, journalId: journal?.id ?? null, journalReference: journal?.journalReference ?? null };
+  }
+
   private async adjustmentEffect(tx: Tx, req: RequestRow, p: Payload, actor: Actor) {
     const currency = req.targetId;
     const lines: EntryLine[] = (p.journalLines as Array<Record<string, unknown>>).map((l) => ({
@@ -2059,4 +2279,10 @@ export const AUDIT_ACTIONS = [
   'LEDGER_ADJUSTMENT_POSTED',
   'INTEREST_PAYMENT_SETTLED',
   'MONEY_FLOW_VERIFIED',
+  // Operational closeout (migration 30)
+  'WHT_REMITTANCE_AUTHORIZED',
+  'WHT_REMITTANCE_POSTED',
+  'WHT_REMITTANCE_FAILED',
+  'WHT_REMITTANCE_CANCELLED',
+  'WHT_REMITTANCE_CORRECTED',
 ] as const;

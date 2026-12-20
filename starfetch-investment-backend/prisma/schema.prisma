@@ -2858,3 +2858,100 @@ model MarketingConsentEvent {
   @@index([userId, createdAt], map: "marketing_consent_events_user_idx")
   @@map("marketing_consent_events")
 }
+
+// ── A4/A5 operational closeout (migration 20261219090000): release decisions + WHT remittance ───────────────────
+// Scalar-only models (no Prisma relations): integrity triggers + key-custody guards (ADMIN_A4A5_AUTHZ_GUARDS.sql) own the rules.
+// a4a5_release_decisions is written ONLY by the database owner (ADMIN_A4A5_RELEASE_DECISION_RECORD.sql); the runtime reads it.
+
+model A4A5ReleaseDecision {
+  id                   String   @id @db.Uuid
+  decisionKey          String   @db.VarChar(16)
+  effectiveVersion     Int
+  supersedesDecisionId String?  @unique(map: "a4a5_release_decisions_supersedes_key") @db.Uuid
+  approvedValue        Json
+  approvedValueSha256  String   @db.Char(64)
+  approverName         String   @db.VarChar(200)
+  approverRole         String   @db.VarChar(200)
+  decidedOn            DateTime @db.Date
+  scope                String   @db.VarChar(2000)
+  evidenceReference    String   @db.VarChar(500)
+  evidenceSha256       String   @db.Char(64)
+  contentHash          String   @db.Char(64)
+  recordedBy           String   @default(dbgenerated("SESSION_USER")) @db.VarChar(128)
+  recordedAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([decisionKey, effectiveVersion], map: "a4a5_release_decisions_key_version_key")
+  @@map("a4a5_release_decisions")
+}
+
+model WhtRemittanceBatch {
+  id                   String    @id @db.Uuid
+  batchReference       String    @unique @db.VarChar(16)
+  currency             String    @db.Char(3)
+  authorityCode        String    @db.VarChar(40)
+  periodStart          DateTime  @db.Date
+  periodEnd            DateTime  @db.Date
+  amountMinor          BigInt
+  allocationCount      Int
+  scheduleHash         String    @db.Char(64)
+  whtPolicyCode        String    @db.VarChar(40)
+  policyBasis          String    @db.VarChar(24)
+  releaseDecisionId    String?   @db.Uuid
+  clearingAccountCode  String    @db.VarChar(8)
+  status               String    @db.VarChar(12)
+  version              Int       @default(1)
+  preparedByStaffId    String    @db.Uuid
+  preparedSessionId    String    @db.Uuid
+  createdTxid          BigInt    @default(dbgenerated("((pg_current_xact_id())::text)::bigint"))
+  authorizeApprovalId  String?   @db.Uuid
+  authorizedAt         DateTime? @db.Timestamptz(3)
+  settleApprovalId     String?   @db.Uuid
+  settledAt            DateTime? @db.Timestamptz(3)
+  failureCode          String?   @db.VarChar(32)
+  statementLineId      String?   @db.Uuid
+  referenceKeyId       String?   @db.VarChar(64)
+  referenceDigest      String?   @db.Char(64)
+  referenceMasked      String?   @db.VarChar(24)
+  valueDate            DateTime? @db.Date
+  evidenceReference    String?   @db.VarChar(200)
+  journalId            String?   @unique @db.Uuid
+  cancelApprovalId     String?   @db.Uuid
+  cancelReasonCode     String?   @db.VarChar(32)
+  cancelledAt          DateTime? @db.Timestamptz(3)
+  correctionApprovalId String?   @db.Uuid
+  correctionReasonCode String?   @db.VarChar(32)
+  correctionJournalId  String?   @unique @db.Uuid
+  correctedAt          DateTime? @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+  authzEvidence        String?
+
+  @@index([currency, periodStart, periodEnd], map: "wht_remittance_batches_currency_period_idx")
+  @@map("wht_remittance_batches")
+}
+
+model WhtRemittanceAllocation {
+  id                  String    @id @db.Uuid
+  batchId             String    @db.Uuid
+  lineNo              Int
+  sourceJournalId     String    @db.Uuid
+  sourceLineNo        Int
+  sourceType          String    @db.VarChar(24)
+  investmentId        String    @db.Uuid
+  investmentAccountId String    @db.Uuid
+  currency            String    @db.Char(3)
+  amountMinor         BigInt
+  whtPolicyCode       String    @db.VarChar(40)
+  whtRateBps          Int
+  taxableBaseMinor    BigInt
+  classification      String    @db.VarChar(32)
+  creditPostedOn      DateTime  @db.Date
+  active              Boolean   @default(true)
+  releasedAt          DateTime? @db.Timestamptz(3)
+  releaseReason       String?   @db.VarChar(12)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([batchId, lineNo], map: "wht_remittance_allocations_batch_line_key")
+  @@index([investmentId], map: "wht_remittance_allocations_investment_idx")
+  @@map("wht_remittance_allocations")
+}

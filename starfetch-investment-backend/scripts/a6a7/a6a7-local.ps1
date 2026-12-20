@@ -24,6 +24,14 @@
     artifact     sanitized copy of every log (generated passwords / keys and URL passwords replaced) → zip + .sha256
     stop         pg_ctl stop of the test cluster only (logs and data directory are kept)
 
+  Baseline profile (-Pins): the default A6A7_PINS.json is the original A6/A7 delivery profile (HEAD must be df5dd82 with the
+  A6/A7 patch applied, unchanged behaviour). A pins file that carries `expectedTree` (e.g. scripts/ops/A4A5_OPS_PINS.json for
+  main + PR #93 + the A4/A5 operational closeout) is checked by CONTENT instead of by HEAD: the working tree (tracked +
+  untracked, gitignored excluded, line endings normalised by git) must hash to exactly that tree, whether the change set is
+  applied as an uncommitted patch on the reviewed base, committed on a branch or already merged. Every pinned file SHA-256 is
+  still checked, and `expectedMigrations` / `migrationSha256` replace the fixed 29 / m29 checks.
+    pwsh -File starfetch-investment-backend\scripts\a6a7\a6a7-local.ps1 -Stage all -Pins starfetch-investment-backend\scripts\ops\A4A5_OPS_PINS.json
+
   Example (Windows, PowerShell 7):
     pwsh -File starfetch-investment-backend\scripts\a6a7\a6a7-local.ps1 -Stage all -Port 55417 `
          -PgBin 'C:\Program Files\PostgreSQL\17\bin' -WorkDir "$env:LOCALAPPDATA\starfetch-a6a7-local"
@@ -37,9 +45,16 @@ param(
   [switch]$SkipNpmCi,
   [switch]$Reset,
   [switch]$RequireContractTools,
-  [switch]$KeepRunning
+  [switch]$KeepRunning,
+  [string]$Pins = ''
 )
 . (Join-Path $PSScriptRoot 'A6A7.Common.ps1')
+$script:PinsPath = if ($Pins) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Pins) } else { Join-Path $PSScriptRoot 'A6A7_PINS.json' }
+if (-not (Test-Path -LiteralPath $script:PinsPath)) { throw "pins file not found: $($script:PinsPath)" }
+$script:PinsDoc = Get-Content -LiteralPath $script:PinsPath -Raw | ConvertFrom-Json
+$script:TreeMode = [bool]($script:PinsDoc.PSObject.Properties.Name -contains 'expectedTree')
+if ($script:TreeMode) { $script:BaseCommit = $script:PinsDoc.baseCommit }
+$script:ExpectedMigrations = if ($script:PinsDoc.PSObject.Properties.Name -contains 'expectedMigrations') { [string]$script:PinsDoc.expectedMigrations } else { '29' }
 Assert-Ps7
 if (-not $PgBin) { $PgBin = Get-DefaultPgBin }
 if (-not $WorkDir) { $WorkDir = Get-DefaultWorkDir }
@@ -52,6 +67,42 @@ $LogDir = Join-Path $WorkDir 'logs'
 $script:Summary = Join-Path $LogDir 'summary.txt'
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Content identity for a pins file with `expectedTree`: a throw-away index (never the user's index) receives HEAD + every
+# working-tree change (git add -A honours .gitignore; core.autocrlf=input normalises CRLF checkouts to LF like a commit), the pins file itself is taken
+# out (it cannot contain its own hash) and `git write-tree` must equal expectedTree. Nothing is committed or staged.
+function Get-WorkingTreeHash([string]$PinsRel) {
+  $idx = Join-Path $LogDir 'prepare-tree.index'; Remove-Item -LiteralPath $idx -ErrorAction SilentlyContinue
+  $tl = Join-Path $LogDir 'prepare-tree.out'; Remove-Item -LiteralPath $tl -ErrorAction SilentlyContinue
+  $envIdx = @{ GIT_INDEX_FILE = $idx }
+  try {
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, 'read-tree', 'HEAD') -Log $tl -Environment $envIdx
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, '-c', 'core.autocrlf=input', '-c', 'core.safecrlf=false', 'add', '-A', '--', '.') -Log $tl -Environment $envIdx
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, 'update-index', '--force-remove', '--', $PinsRel) -Log $tl -Environment $envIdx
+    $wl = Join-Path $LogDir 'prepare-write-tree.out'; Remove-Item -LiteralPath $wl -ErrorAction SilentlyContinue
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, 'write-tree') -Log $wl -Environment $envIdx
+    return (Get-Content -LiteralPath $wl -Raw).Trim()
+  } finally { Remove-Item -LiteralPath $idx, "$idx.lock" -ErrorAction SilentlyContinue }
+}
+function Invoke-PrepareTree($pins) {
+  $pinsRel = [IO.Path]::GetRelativePath($Repo, $script:PinsPath).Replace('\', '/')
+  $bad = @()
+  foreach ($p in $pins.files.PSObject.Properties) {
+    $f = Join-Path $Repo $p.Name
+    if (-not (Test-Path -LiteralPath $f) -or (Get-NormalizedSha256 $f) -ne $p.Value) { $bad += $p.Name }
+  }
+  if ($bad.Count) { Fail ("pinned SHA-256 mismatch: " + ($bad -join ', ')) }
+  foreach ($m in @($pins.migrationSha256.PSObject.Properties)) {
+    $f = Join-Path $Be "prisma/migrations/$($m.Name)/migration.sql"
+    if (-not (Test-Path -LiteralPath $f) -or (Get-NormalizedSha256 $f) -ne $m.Value) { Fail "migration $($m.Name) SHA-256 mismatch" }
+  }
+  $tree = Get-WorkingTreeHash $pinsRel
+  if ($tree -ne $pins.expectedTree) {
+    Fail ("working tree is $tree, expected $($pins.expectedTree): a file outside the pinned change set differs (git status; the change set " +
+          "must be applied to $($pins.baseCommit.Substring(0, 12)) or a descendant with the same content)")
+  }
+  Write-Step "   tree = $($tree.Substring(0, 12)) (content identity, base $($pins.baseCommit.Substring(0, 12))); $(@($pins.files.PSObject.Properties).Count) SHA-256 pins OK; $(@($pins.migrationSha256.PSObject.Properties).Count) migration pins OK"
+}
+
 function Invoke-Prepare {
   Write-Step "== prepare  (PowerShell $($PSVersionTable.PSVersion), $([Runtime.InteropServices.RuntimeInformation]::OSDescription))"
   $log = Join-Path $LogDir 'prepare.log'
@@ -62,31 +113,33 @@ function Invoke-Prepare {
   if ($pgv -ne '17') { Fail "PostgreSQL 17 binaries required in $PgBin (found $pgv)" }
   Write-Step "   node $nodeV, PostgreSQL $pgv binaries in $PgBin"
 
-  $pins = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'A6A7_PINS.json') -Raw | ConvertFrom-Json
-  if ($pins.baseCommit -ne $script:BaseCommit) { Fail 'A6A7_PINS.json names another base commit' }
-  $gl = Join-Path $LogDir 'prepare-git.out'; Remove-Item -LiteralPath $gl -ErrorAction SilentlyContinue
-  $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, 'rev-parse', 'HEAD') -Log $gl
-  $head = (Get-Content -LiteralPath $gl -Raw).Trim()
-  if ($head -ne $script:BaseCommit) { Fail "HEAD is $head; apply the A6/A7 patch to a checkout of $($script:BaseCommit) (do not commit it)" }
-  $dl = Join-Path $LogDir 'prepare-git-diff.out'; $ul = Join-Path $LogDir 'prepare-git-untracked.out'
-  Remove-Item -LiteralPath $dl, $ul -ErrorAction SilentlyContinue
-  $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, '-c', 'core.quotepath=off', 'diff', '--name-only', $script:BaseCommit) -Log $dl
-  $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard') -Log $ul
-  $actual = @((Get-Content -LiteralPath $dl) + (Get-Content -LiteralPath $ul) | Where-Object { $_ } | Sort-Object -Unique)
-  $expected = @($pins.changedFiles | Sort-Object -Unique)
-  $extra = @($actual | Where-Object { $expected -notcontains $_ }); $missing = @($expected | Where-Object { $actual -notcontains $_ })
-  if ($extra.Count -or $missing.Count) {
-    Fail ("working tree differs from the pinned A6/A7 change set: unexpected [{0}] missing [{1}]" -f ($extra -join ', '), ($missing -join ', '))
+  $pins = $script:PinsDoc
+  if ($script:TreeMode) { Invoke-PrepareTree $pins } else {
+    if ($pins.baseCommit -ne $script:BaseCommit) { Fail 'A6A7_PINS.json names another base commit' }
+    $gl = Join-Path $LogDir 'prepare-git.out'; Remove-Item -LiteralPath $gl -ErrorAction SilentlyContinue
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, 'rev-parse', 'HEAD') -Log $gl
+    $head = (Get-Content -LiteralPath $gl -Raw).Trim()
+    if ($head -ne $script:BaseCommit) { Fail "HEAD is $head; apply the A6/A7 patch to a checkout of $($script:BaseCommit) (do not commit it)" }
+    $dl = Join-Path $LogDir 'prepare-git-diff.out'; $ul = Join-Path $LogDir 'prepare-git-untracked.out'
+    Remove-Item -LiteralPath $dl, $ul -ErrorAction SilentlyContinue
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, '-c', 'core.quotepath=off', 'diff', '--name-only', $script:BaseCommit) -Log $dl
+    $null = Invoke-Native -File 'git' -ArgumentList @('-C', $Repo, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard') -Log $ul
+    $actual = @((Get-Content -LiteralPath $dl) + (Get-Content -LiteralPath $ul) | Where-Object { $_ } | Sort-Object -Unique)
+    $expected = @($pins.changedFiles | Sort-Object -Unique)
+    $extra = @($actual | Where-Object { $expected -notcontains $_ }); $missing = @($expected | Where-Object { $actual -notcontains $_ })
+    if ($extra.Count -or $missing.Count) {
+      Fail ("working tree differs from the pinned A6/A7 change set: unexpected [{0}] missing [{1}]" -f ($extra -join ', '), ($missing -join ', '))
+    }
+    $bad = @()
+    foreach ($p in $pins.files.PSObject.Properties) {
+      $f = Join-Path $Repo $p.Name
+      if (-not (Test-Path -LiteralPath $f) -or (Get-NormalizedSha256 $f) -ne $p.Value) { $bad += $p.Name }
+    }
+    if ($bad.Count) { Fail ("pinned SHA-256 mismatch: " + ($bad -join ', ')) }
+    $m29 = Join-Path $Be "prisma/migrations/$($script:M29)/migration.sql"
+    if ((Get-NormalizedSha256 $m29) -ne $pins.m29Sha256) { Fail 'migration 29 SHA-256 mismatch' }
+    Write-Step "   HEAD = base $($script:BaseCommit.Substring(0, 12)); change set = $($expected.Count) pinned paths, $(@($pins.files.PSObject.Properties).Count) SHA-256 pins OK; m29 $($pins.m29Sha256.Substring(0, 12))"
   }
-  $bad = @()
-  foreach ($p in $pins.files.PSObject.Properties) {
-    $f = Join-Path $Repo $p.Name
-    if (-not (Test-Path -LiteralPath $f) -or (Get-NormalizedSha256 $f) -ne $p.Value) { $bad += $p.Name }
-  }
-  if ($bad.Count) { Fail ("pinned SHA-256 mismatch: " + ($bad -join ', ')) }
-  $m29 = Join-Path $Be "prisma/migrations/$($script:M29)/migration.sql"
-  if ((Get-NormalizedSha256 $m29) -ne $pins.m29Sha256) { Fail 'migration 29 SHA-256 mismatch' }
-  Write-Step "   HEAD = base $($script:BaseCommit.Substring(0, 12)); change set = $($expected.Count) pinned paths, $(@($pins.files.PSObject.Properties).Count) SHA-256 pins OK; m29 $($pins.m29Sha256.Substring(0, 12))"
   if (-not $SkipNpmCi) {
     $null = Invoke-Native -File $script:Npm -ArgumentList @('ci', '--no-audit', '--no-fund') -Log (Join-Path $LogDir 'npm-ci.log') -WorkingDirectory $Be
     Write-Step '   npm ci rc=0'
@@ -120,7 +173,7 @@ CREATE DATABASE starfetch_test_shadow OWNER starfetch_test_role;
   $null = Invoke-Native -File $script:Npx -ArgumentList @('prisma', 'migrate', 'deploy') -Log (Join-Path $LogDir 'setup-migrate.log') -WorkingDirectory $Be `
     -Environment @{ DATABASE_URL = "$owner`?schema=public"; SHADOW_DATABASE_URL = "$(Get-Url $State 'owner' 'starfetch_test_shadow')?schema=public" }
   $n = Get-PsqlScalar -State $State -Url $owner -Sql 'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL'
-  if ($n -ne '29') { Fail "expected 29 applied migrations, found $n" }
+  if ($n -ne $script:ExpectedMigrations) { Fail "expected $($script:ExpectedMigrations) applied migrations, found $n" }
   $v = @('authz_role=starfetch_authz', 'app_role=starfetch_app', 'cli_role=starfetch_admin_cli', 'auditor_role=starfetch_admin_auditor')
   $sqlDir = Join-Path $Be 'docs/admin/sql'
   $plog = Join-Path $LogDir 'setup-privileges.log'
@@ -178,7 +231,7 @@ function Invoke-Setup {
   Start-TestCluster $state
   Write-Step "   pg_ctl start rc=0 (Start-Process -PassThru), pg_isready OK; server log $(Join-Path $LogDir 'postgres-server.log')"
   Install-Database $state
-  Write-Step '   setup complete: 29 migrations, privileges, custody, guards, worker and provisioner verified'
+  Write-Step "   setup complete: $($script:ExpectedMigrations) migrations, privileges, custody, guards, worker and provisioner verified"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -207,7 +260,7 @@ function Invoke-Verify {
   $State = Read-State $WorkDir; Start-TestCluster $State
   New-Item -ItemType Directory -Force -Path (Join-Path $WorkDir 'scratch') | Out-Null; Protect-Path (Join-Path $WorkDir 'scratch')
   $failed = 0
-  $pins = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'A6A7_PINS.json') -Raw | ConvertFrom-Json
+  $pins = $script:PinsDoc
   $changedCode = @($pins.changedFiles | Where-Object { $_ -match '^starfetch-investment-backend/(src|test|scripts)/.*\.(ts|mjs)$' } | ForEach-Object { $_.Substring('starfetch-investment-backend/'.Length) })
   $steps = @(
     @{ n = 'static-01-prisma-validate'; f = $script:Npx; a = @('prisma', 'validate') },
@@ -260,6 +313,29 @@ function Invoke-Verify {
     $fx = (Select-String -LiteralPath $clog -Pattern 'A6A7_FIXTURES_(OK|FAIL)[^\r\n]*' | Select-Object -Last 1)
     Write-Step "   contract: OpenAPI regeneration rc=$rc1 byte-identical=$same; fixtures rc=$rc2 $($fx ? $fx.Matches[0].Value : 'no result line')"
     if ($rc1 -ne 0 -or -not $same -or $rc2 -ne 0) { $failed++ }
+    if ($script:TreeMode -and ($pins.PSObject.Properties.Name -contains 'a4a5Contract')) {
+      # A4/A5 operational contract: OpenAPI, the 100 fixtures and the action matrix must regenerate byte-identically from the
+      # code (constants / controllers) and the fixture semantics must hold — the same checks the Linux acceptance runs.
+      $ac = $pins.a4a5Contract; $adir = Join-Path $cdir 'a4a5'; $afx = Join-Path $adir 'fixtures'
+      Remove-Item -LiteralPath $adir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path $afx | Out-Null
+      $alog = Join-Path $LogDir 'contract-a4a5.log'; Remove-Item -LiteralPath $alog -ErrorAction SilentlyContinue
+      $oas = Join-Path $adir 'ADMIN_A4_A5_OPENAPI.yaml'; $oasJ = Join-Path $adir 'ADMIN_A4_A5_OPENAPI.json'; $mx = Join-Path $adir 'ADMIN_A4_A5_ACTION_MATRIX.md'
+      $r1 = Invoke-Native -File $py[0] -ArgumentList ($pre + @('docs/admin/tools/gen-a4a5-openapi.py', $oas, '--version', $ac.version, '--stage', $ac.stage)) -Log $alog -WorkingDirectory $Be -OkCodes @()
+      $r2 = Invoke-Native -File $py[0] -ArgumentList ($pre + @('docs/admin/tools/gen-a4a5-fixtures.py', $oasJ, $afx)) -Log $alog -WorkingDirectory $Be -OkCodes @()
+      $r3 = Invoke-Native -File $py[0] -ArgumentList ($pre + @('docs/admin/tools/gen-a4a5-matrix.py', $oasJ, $mx)) -Log $alog -WorkingDirectory $Be -OkCodes @()
+      $r4 = Invoke-Native -File $py[0] -ArgumentList ($pre + @('docs/admin/tools/check-a4a5-fixture-semantics.py', 'docs/admin/fixtures/a4a5')) -Log $alog -WorkingDirectory $Be -OkCodes @()
+      $diff = @()
+      foreach ($pair in @(@($oas, 'docs/admin/ADMIN_A4_A5_OPENAPI.yaml'), @($oasJ, 'docs/admin/ADMIN_A4_A5_OPENAPI.json'), @($mx, 'docs/admin/ADMIN_A4_A5_ACTION_MATRIX.md'))) {
+        if (-not (Test-Path -LiteralPath $pair[0]) -or (Get-NormalizedSha256 $pair[0]) -ne (Get-NormalizedSha256 (Join-Path $Be $pair[1]))) { $diff += $pair[1] }
+      }
+      $repoFx = Join-Path $Be 'docs/admin/fixtures/a4a5'
+      $gen = @(Get-ChildItem -LiteralPath $afx -File | ForEach-Object Name | Sort-Object); $have = @(Get-ChildItem -LiteralPath $repoFx -File | ForEach-Object Name | Sort-Object)
+      if (($gen -join '|') -ne ($have -join '|')) { $diff += 'fixtures/a4a5 (file set)' }
+      foreach ($fn in $gen) { if ((Test-Path -LiteralPath (Join-Path $repoFx $fn)) -and (Get-NormalizedSha256 (Join-Path $afx $fn)) -ne (Get-NormalizedSha256 (Join-Path $repoFx $fn))) { $diff += "fixtures/a4a5/$fn" } }
+      $sem = (Select-String -LiteralPath $alog -Pattern '\d+ fixtures, \d+ semantic problem\(s\)' | Select-Object -Last 1)
+      Write-Step "   contract-a4a5 $($ac.version): openapi rc=$r1 fixtures rc=$r2 ($($gen.Count) files) matrix rc=$r3 semantics rc=$r4 $($sem ? $sem.Matches[0].Value : ''); differing: $($diff.Count)$(if ($diff.Count) { ' [' + (($diff | Select-Object -First 5) -join ', ') + ']' })"
+      if ($r1 -ne 0 -or $r2 -ne 0 -or $r3 -ne 0 -or $r4 -ne 0 -or $diff.Count) { $failed++ }
+    }
   }
   if ($failed) { Fail "verify: $failed step(s) failed" }
   Write-Step '   verify complete: every step rc=0'
@@ -297,17 +373,36 @@ function Invoke-Integration {
     $null = Invoke-PsqlFile -State $State -Url (Get-Url $State $r) -File (Join-Path $sqlDir 'ADMIN_A7_NEGATIVE.sql') -Log $log -Vars @("as=$r")
     $m = Select-String -LiteralPath $log -Pattern 'A7_NEGATIVE_OK[^\r\n]*' | Select-Object -First 1
     if (-not $m) { Fail "A7 negative ($r): no OK marker" }; Write-Step "   $($m.Matches[0].Value)"
+    # A guard check on zero rows proves nothing: the NT-SEED data set builds every precondition (incl. G02 / G10 / G11), so a SKIP fails.
+    if ($m.Matches[0].Value -notmatch ', 0 skipped for ') { Fail "A7 negative ($r): guard checks skipped on the integration data set ($($m.Matches[0].Value))" }
+  }
+  if ($script:TreeMode -and (Test-Path -LiteralPath (Join-Path $sqlDir 'ADMIN_A4A5_WHT_NEGATIVE.sql'))) {
+    # WHT remittance boundary (migration 30). Privilege denials always run; the row-dependent guard checks need WHT batches,
+    # which the FL-SEED data set does not create — they run with 0 skipped inside FL-29 of the verify stage's e2e suite.
+    foreach ($r in 'app', 'cli', 'aud', 'prov', 'wrk') {
+      $log = Join-Path $LogDir "integration-wht-negative-$r.log"; Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+      $null = Invoke-PsqlFile -State $State -Url (Get-Url $State $r) -File (Join-Path $sqlDir 'ADMIN_A4A5_WHT_NEGATIVE.sql') -Log $log -Vars @("as=$r")
+      $m = Select-String -LiteralPath $log -Pattern 'A4A5_WHT_NEGATIVE_OK[^\r\n]*' | Select-Object -First 1
+      if (-not $m) { Fail "A4A5 WHT negative ($r): no OK marker" }; Write-Step "   $($m.Matches[0].Value)$(if ($r -eq 'app') { ' (row-dependent guards: FL-29, 0 skipped)' })"
+    }
   }
   $aud = Get-Url $State 'aud'
   $rec = Get-PsqlScalar -State $State -Url $aud -Sql 'SELECT count(*) FROM admin_authz.reconcile()'
   $chain = Get-PsqlScalar -State $State -Url $aud -Sql "SELECT coalesce(public.admin_audit_chain_first_break()::text, 'intact')"
   Write-Step "   evidence reconcile(): $rec finding(s); audit hash chain: $chain"
   if ($rec -ne '0' -or $chain -ne 'intact') { Fail 'reconcile / audit chain' }
-  $mdir = Join-Path $WorkDir 'monitor'; New-Item -ItemType Directory -Force -Path $mdir | Out-Null
+  # The export directory belongs to THIS run's freshly installed database: a directory left by an earlier integration run
+  # holds batches of a database that no longer exists, which the monitor (correctly) reports as EXPORTED_ENTRY_ALTERED.
+  $mdir = Join-Path $WorkDir 'monitor'; Remove-Item -LiteralPath $mdir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path $mdir | Out-Null
   $mlog = Join-Path $LogDir 'integration-monitor.log'; Remove-Item -LiteralPath $mlog -ErrorAction SilentlyContinue
-  $null = Invoke-Native -File 'node' -ArgumentList @('scripts/admin-authz-monitor.mjs', '--dir', $mdir, '--retain-days', '400', '--full') -Log $mlog -WorkingDirectory $Be -Environment @{ ADMIN_AUDITOR_DATABASE_URL = "$aud`?schema=public" }
-  $st = Select-String -LiteralPath $mlog -Pattern '"status":"[A-Z_]+"' | Select-Object -First 1
-  Write-Step "   authz monitor rc=0 $($st ? $st.Matches[0].Value : '')"
+  $mrc = Invoke-Native -File 'node' -ArgumentList @('scripts/admin-authz-monitor.mjs', '--dir', $mdir, '--retain-days', '400', '--full') -Log $mlog -WorkingDirectory $Be -Environment @{ ADMIN_AUDITOR_DATABASE_URL = "$aud`?schema=public" } -OkCodes @(0, 2)
+  $mj = Get-Content -LiteralPath $mlog | Where-Object { $_ -match '^\{"check":"admin-authz-monitor"' } | Select-Object -Last 1 | ConvertFrom-Json
+  # NT-SEED deliberately leaves one HELD request (the ADMIN_A7_NEGATIVE.sql G10 precondition): the monitor must report exactly that
+  # operational finding (rc 2) and nothing else — no export, reconcile or ledger problem and no other A7 finding.
+  $a7f = @($mj.a7.findings | ForEach-Object { "$($_.finding)=$($_.value)" })
+  $clean = (@($mj.exportFindings).Count + @($mj.reconcileFindings).Count + @($mj.ledgerProblems).Count) -eq 0
+  Write-Step "   authz monitor rc=$mrc status=$($mj.status) exported=$($mj.exportedEntries) a7 findings=[$($a7f -join ', ')] (expected: the seeded A7_REQUESTS_HELD=1 only)"
+  if (-not $clean -or ($a7f -join ',') -ne 'A7_REQUESTS_HELD=1' -or $mrc -ne 2) { Fail 'authz monitor: unexpected findings' }
   $cli = Join-Path $Be 'dist/admin-cli/main.js'
   $key = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('starfetch-synthetic-authz-evidence-key-0001')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
   if (Test-Path -LiteralPath $cli) {
@@ -347,7 +442,7 @@ function Invoke-Artifact {
 # ---------------------------------------------------------------------------------------------------------------------
 $ok = $false
 try {
-  Write-Step "a6a7-local.ps1 -Stage $Stage  (base $($script:BaseCommit.Substring(0, 12)), port $Port)"
+  Write-Step "a6a7-local.ps1 -Stage $Stage  (base $($script:BaseCommit.Substring(0, 12)), pins $(Split-Path -Leaf $script:PinsPath)$(if ($script:TreeMode) { ' [tree]' }), port $Port)"
   switch ($Stage) {
     'prepare' { Invoke-Prepare }
     'setup' { Invoke-Setup }

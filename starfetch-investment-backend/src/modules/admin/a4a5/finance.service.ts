@@ -26,6 +26,7 @@ import {
   pageOf,
   parseDate,
   parseMinor,
+  policyBlockers,
   requireIdempotencyKey,
   safeRef,
   Tx,
@@ -41,6 +42,7 @@ import {
   A4A5_LIMITS,
   A4A5_POLICY_REGISTER,
   A4A5_ROUTE_ACTIONS,
+  A4A5ApprovalAction,
   ADJUSTMENT_ALLOWED_ACCOUNTS,
   ADJUSTMENT_REASONS,
   Blocker,
@@ -61,6 +63,7 @@ import {
   TRANSACTION_TYPES,
 } from './a4a5.constants';
 import { A4A5Approvals, referenceKeyBlockers } from './a4a5.handler';
+import { EMPTY_RELEASE_STATE, loadReleaseState } from './a4a5-release-policy';
 
 type TxRow = Prisma.FinancialTransactionGetPayload<object>;
 type JournalRow = Prisma.LedgerJournalGetPayload<object>;
@@ -1096,6 +1099,9 @@ export class FinanceService {
         const req = await tx.adminApprovalRequest.findUniqueOrThrow({ where: { id: approvalRequestId } });
         if (!(A4A5_ROUTE_ACTIONS_ALL as readonly string[]).includes(req.action) || !this.handler.actionEnabled(req.action as never)) throw notFound('The approval request');
         if (!(A4A5_THREE_PERSON_ACTIONS as readonly string[]).includes(req.action)) throw blockedError([BLOCKERS.VERIFICATION_NOT_APPLICABLE], 'This request does not use a separate money-flow verification.');
+        // Operational closeout: release activation is checked at verification too (pending, absent, stale or mismatched → blocked).
+        const pb = policyBlockers(req.action as A4A5ApprovalAction, this.handler.synthetic, this.handler.synthetic ? EMPTY_RELEASE_STATE : await loadReleaseState(tx));
+        if (pb.length) throw blockedError(pb, 'This request cannot be verified: its policies are not released.');
         if (req.status !== 'PENDING' || req.expiresAt <= this.clock.now()) {
           throw adminError(HttpStatus.CONFLICT, ADMIN_ERROR.APPROVAL_NOT_PENDING, 'This request is no longer pending.', { status: req.status });
         }

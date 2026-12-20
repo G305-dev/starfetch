@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { SECURITY_EVENT_CATEGORIES } from './governance.constants';
 
 /**
- * A2-FAS — frontend contract regression (OpenAPI 1.1.1-a2-ir + Emmanuel's handoff ↔ implementation).
+ * A2-FAS — frontend contract regression (OpenAPI 1.2.0-a2-ops + Emmanuel's handoff ↔ implementation).
  *
  * The published contract and the backend must agree on the details the frontend branches on: statuses of
  * ROLE_CONFLICT / APPROVAL_EXPIRED / RESOURCE_VERSION_STALE / missing If-Match / invalid step-up, the eight security
@@ -66,7 +66,7 @@ function enumAfter(text: string, anchor: string): string[] {
 
 const CATEGORIES = ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'STATUS_CHANGES', 'MAKER_CHECKER'];
 
-describe('A2-FAS frontend contract 1.1.1-a2-ir ↔ implementation', () => {
+describe('A2-FAS frontend contract 1.2.0-a2-ops ↔ implementation', () => {
   const ops = operations();
   const op = (key: string) => {
     const o = ops.find((x) => x.key === key);
@@ -74,10 +74,10 @@ describe('A2-FAS frontend contract 1.1.1-a2-ir ↔ implementation', () => {
     return o!;
   };
 
-  it('C-01 is version 1.1.1-a2-ir with 30 operations, in both the OpenAPI document and the handoff', () => {
-    expect(/^info:\n(?: {2}.*\n)*? {2}version: 1\.1\.1-a2-ir\n/m.test(YAML)).toBe(true);
+  it('C-01 is version 1.2.0-a2-ops with 30 operations, in both the OpenAPI document and the handoff', () => {
+    expect(/^info:\n(?: {2}.*\n)*? {2}version: 1\.2\.0-a2-ops\n/m.test(YAML)).toBe(true);
     expect(ops).toHaveLength(30);
-    expect(HANDOFF).toContain('1.1.1-a2-ir');
+    expect(HANDOFF).toContain('1.2.0-a2-ops');
   });
 
   it('C-02 the eight security-event categories match the implementation everywhere they are published', () => {

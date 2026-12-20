@@ -1,6 +1,6 @@
 # Admin A4 + A5 — action, permission, approval, step-up and state matrix
 
-GENERATED from `ADMIN_A4_A5_OPENAPI.json` (0.5.1-a4a5) by `docs/admin/tools/gen-a4a5-matrix.py`. Do not edit by hand.
+GENERATED from `ADMIN_A4_A5_OPENAPI.json` (0.7.0-a4a5-ops) by `docs/admin/tools/gen-a4a5-matrix.py`. Do not edit by hand.
 
 Every action is a maker REQUEST (202, PENDING) decided only in the A2 Approval Center. The engine enforces maker ≠ checker and
 re-checks maker authority, target version and every blocker at approval; `Independent of` lists the earlier actors the checker must
@@ -29,6 +29,10 @@ production use (PERMISSION_NOT_APPROVED) until POL-09 is approved.
 | `RECONCILIATION_MATCH` | `POST /finance/reconciliation/{itemId}/change-requests` | `reconciliation_item` | `finance.reconcile` | `finance.reconcile.approve` | STATEMENT_IMPORT (the importer) | FINANCIAL_LEDGER | POL-11 | UNMATCHED/CANDIDATE → MATCHED to one POSTED transaction (exact amount, currency, direction, reference). Creates no money. |
 | `RECONCILIATION_RESOLVE` | `POST /finance/reconciliation/{itemId}/change-requests` | `reconciliation_item` | `finance.reconcile` | `finance.reconcile.approve` | STATEMENT_IMPORT (the importer) | FINANCIAL_LEDGER | POL-11 | UNMATCHED/CANDIDATE/EXCEPTION → RESOLVED with a resolution code. Creates no money. |
 | `LEDGER_ADJUSTMENT` | `POST /finance/adjustment-requests` | `ledger_currency` | `finance.adjustment.request` | `finance.approve` | — | FINANCIAL_LEDGER | POL-01, POL-12, POL-27 | One balanced ADJUSTMENT journal between allowed accounts (1010, 2990). No balance overwrite; investor accounts cannot be adjusted. |
+| `WHT_REMITTANCE_AUTHORIZE` | `POST /finance/wht/remittance-batches/{batchId}/change-requests` | `wht_remittance_batch` | `finance.wht.prepare` (PROPOSED) | `finance.wht.approve` (PROPOSED) | — | FINANCIAL_LEDGER | POL-01, POL-02, POL-09, POL-16, POL-17, POL-26, POL-27 | DRAFT → AUTHORIZED: the pinned schedule (allocations, amount, authority, period, policy) is authorised for payment. Posts NOTHING and moves no money; three distinct people. |
+| `WHT_REMITTANCE_SETTLE` | `POST /finance/wht/remittance-batches/{batchId}/change-requests` | `wht_remittance_batch` | `finance.wht.prepare` (PROPOSED) | `transactions.settle.verify` | WHT_REMITTANCE_AUTHORIZE | FINANCIAL_LEDGER | POL-01, POL-02, POL-06, POL-09, POL-11, POL-26 | AUTHORIZED → POSTED only against the verified bank DEBIT of exactly this remittance (journal WHT_REMITTANCE_POSTED: DR 2310 / CR the approved clearing account), or → FAILED (no journal; allocations released). |
+| `WHT_REMITTANCE_CANCEL` | `POST /finance/wht/remittance-batches/{batchId}/change-requests` | `wht_remittance_batch` | `finance.wht.prepare` (PROPOSED) | `finance.wht.approve` (PROPOSED) | — | FINANCIAL_LEDGER | — | DRAFT / AUTHORIZED → CANCELLED (terminal): allocations released; posts nothing. No policy dependency (release path). |
+| `WHT_REMITTANCE_CORRECTION` | `POST /finance/wht/remittance-batches/{batchId}/change-requests` | `wht_remittance_batch` | `finance.wht.prepare` (PROPOSED) | `finance.approve` | WHT_REMITTANCE_SETTLE | FINANCIAL_LEDGER | POL-01, POL-02, POL-09, POL-26, POL-27 | POSTED → CORRECTED: one compensating mirror journal (DR clearing / CR 2310); the original journal stays immutable; allocations released; three distinct people. |
 
 ## 1a. Distinct people per money flow (0.5.0, DEC-2 #6 design direction — POL-27 PRINCIPLE_APPROVED, not a staffing confirmation)
 
@@ -52,6 +56,10 @@ production use (PERMISSION_NOT_APPROVED) until POL-09 is approved.
 | `RECONCILIATION_MATCH` | TWO + importer independence (creates no money) | — | — | maker ≠ checker (A2 engine) |
 | `RECONCILIATION_RESOLVE` | TWO + importer independence (creates no money) | — | — | maker ≠ checker (A2 engine) |
 | `LEDGER_ADJUSTMENT` | THREE (initiator, independent verifier, approver — 0.5.0) | REQUIRED: `POST /money-flow-verifications` | `money-flows.verify` (PROPOSED) | verifier ≠ maker; approver ≠ maker and ≠ verifier (service + database) |
+| `WHT_REMITTANCE_AUTHORIZE` | THREE (initiator, independent verifier, approver — 0.5.0) | REQUIRED: `POST /money-flow-verifications` | `money-flows.verify` (PROPOSED) | verifier ≠ maker; approver ≠ maker and ≠ verifier (service + database) |
+| `WHT_REMITTANCE_SETTLE` | TWO + independence (preparer ≠ settlement verifier; verifier ≠ authoriser) | — | — | maker ≠ checker (A2 engine) |
+| `WHT_REMITTANCE_CANCEL` | TWO (maker, checker finance.wht.approve) | — | — | maker ≠ checker (A2 engine) |
+| `WHT_REMITTANCE_CORRECTION` | THREE (initiator, independent verifier, approver — 0.5.0) | REQUIRED: `POST /money-flow-verifications` | `money-flows.verify` (PROPOSED) | verifier ≠ maker; approver ≠ maker and ≠ verifier (service + database) |
 
 Three-person flows: the A2 approval stays PENDING and APPROVE returns 403 `INDEPENDENT_ACTOR_REQUIRED` with `context.blockers: ["INDEPENDENT_VERIFICATION_REQUIRED"]` until an insert-only verification
 record exists for the current request version and payload hash. Verification step-up: `finance.money-flow.verify` / `admin_approval_request` /
@@ -77,6 +85,7 @@ Grants are single-use, expire, and are bound to the session; a different operati
 | `POST /money-flow-verifications` | `money-flows.verify` | none | Record the independent verification of a pending three-person money-flow request (201) |
 | `POST /transactions` | `transactions.prepare` | none | Prepare a DRAFT DEPOSIT or WITHDRAWAL (no step-up; never posts) |
 | `POST /finance/statements` | `finance.statement-import` | none | Import (stage) a bank statement — never posts to the ledger |
+| `POST /finance/wht/remittance-batches` | `finance.wht.prepare` | none | Prepare a DRAFT WHT remittance batch pinning the eligible schedule (201; no money, no journal) |
 
 Reads: every GET requires its read permission (`products.read`, `investments.read`, `maturities.read`, `transactions.read`, `finance.read`).
 
@@ -120,6 +129,12 @@ Reads: every GET requires its read permission (`products.read`, `investments.rea
 | reconciliation_item | `RECONCILIATION_MATCH` | UNMATCHED, CANDIDATE | MATCHED | records agreement with a POSTED transaction; posts nothing |
 | reconciliation_item | `RECONCILIATION_RESOLVE` | UNMATCHED, CANDIDATE, EXCEPTION | RESOLVED | resolution code; posts nothing |
 | statement | `SYSTEM` | IMPORTED | RECONCILED | when its last open item is MATCHED or RESOLVED |
+| wht_remittance_batch | `DIRECT` | (new) | DRAFT | POST /finance/wht/remittance-batches (finance.wht.prepare): pins the schedule (allocations of posted 2310 credits, amount, authority, period, policy, hash) |
+| wht_remittance_batch | `WHT_REMITTANCE_AUTHORIZE` | DRAFT | AUTHORIZED | three distinct people; posts nothing; moves no money |
+| wht_remittance_batch | `WHT_REMITTANCE_SETTLE` | AUTHORIZED | POSTED | verified bank DEBIT of exactly this remittance: journal WHT_REMITTANCE_POSTED (DR 2310 / CR approved clearing) |
+| wht_remittance_batch | `WHT_REMITTANCE_SETTLE` | AUTHORIZED | FAILED | no journal; allocations released (terminal) |
+| wht_remittance_batch | `WHT_REMITTANCE_CANCEL` | DRAFT, AUTHORIZED | CANCELLED | no journal; allocations released (terminal); no policy dependency |
+| wht_remittance_batch | `WHT_REMITTANCE_CORRECTION` | POSTED | CORRECTED | one compensating mirror journal (DR clearing / CR 2310); the original stays immutable; allocations released |
 
 Rejection, cancellation, expiry and STALE closure of a request change NOTHING on the subject (no REJECTED / CANCELLED subject status; the request carries it).
 

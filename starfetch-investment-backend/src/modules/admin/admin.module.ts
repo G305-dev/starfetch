@@ -28,9 +28,10 @@ import { AdminInvestorAccountsController, InvestorAccountsFeatureGuard } from '.
 import { A3_BANK_SOURCE, KmsBankSourceReader } from './investor-accounts/bank-source.reader';
 import { InvestorAccountApprovals } from './investor-accounts/investor-accounts.handler';
 import { InvestorAccountsService } from './investor-accounts/investor-accounts.service';
-import { AdminFinanceController, AdminProductsInvestmentsController, FinancialLedgerFeatureGuard, ProductsInvestmentsFeatureGuard } from './a4a5/admin-a4a5.controllers';
+import { AdminA4A5OperationalController, AdminFinanceController, AdminProductsInvestmentsController, FinancialLedgerFeatureGuard, ProductsInvestmentsFeatureGuard } from './a4a5/admin-a4a5.controllers';
 import { A4A5Approvals } from './a4a5/a4a5.handler';
 import { FinanceService } from './a4a5/finance.service';
+import { A4A5OperationalService } from './a4a5/a4a5-operational.service';
 import { ProductsInvestmentsService } from './a4a5/products-investments.service';
 import { A6FinanceReadsService } from './a6/a6-finance-reads.service';
 import { A6_CONTROLLERS } from './a6/admin-a6.controllers';
@@ -50,7 +51,7 @@ import { NotificationOutboxService } from './a7/notification-outbox.service';
  * byte-identical unknown-route 404 and no database or Redis call is made.
  */
 @Module({
-  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController, AdminProductsInvestmentsController, AdminFinanceController, ...A6_CONTROLLERS, AdminNotificationsController, AdminCampaignsController],
+  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController, AdminProductsInvestmentsController, AdminFinanceController, AdminA4A5OperationalController, ...A6_CONTROLLERS, AdminNotificationsController, AdminCampaignsController],
   providers: [
     AdminConfigService,
     AuthzEvidenceService,
@@ -107,6 +108,7 @@ import { NotificationOutboxService } from './a7/notification-outbox.service';
     A4A5Approvals,
     ProductsInvestmentsService,
     FinanceService,
+    A4A5OperationalService,
     // Phase A6: finance read models over the A4/A5 ledger (behind the A4/A5 flags; no second ledger).
     A6FinanceReadsService,
     // Phase A7: notifications / campaigns / outbox (feature-flagged, all default OFF; marketing delivery blocked by D-37).

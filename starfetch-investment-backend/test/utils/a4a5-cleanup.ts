@@ -10,6 +10,10 @@ import { Prisma } from '@prisma/client';
  * Production code paths never disable these triggers.
  */
 const A4A5_TABLES_IN_DELETE_ORDER = [
+  // Operational closeout (migration 30): batches reference statement lines, journals and release decisions.
+  'wht_remittance_allocations',
+  'wht_remittance_batches',
+  'a4a5_release_decisions',
   'reconciliation_items',
   'financial_settlements',
   'bank_statement_lines',
@@ -35,7 +39,9 @@ export async function cleanA4A5Tables(tx: Prisma.TransactionClient): Promise<voi
   if (!present[0]?.ok) return;
   // 0.5.0 tables (migration 27) only when present (pre-27 databases in upgrade rehearsals).
   const m27 = await tx.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.money_flow_verifications') IS NOT NULL AS ok`;
-  const tables = A4A5_TABLES_IN_DELETE_ORDER.filter((t) => m27[0]?.ok || (t !== 'money_flow_verifications' && t !== 'investment_interest_periods'));
+  const m30 = await tx.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.wht_remittance_batches') IS NOT NULL AS ok`;
+  const M30_TABLES: readonly string[] = ['wht_remittance_allocations', 'wht_remittance_batches', 'a4a5_release_decisions'];
+  const tables = A4A5_TABLES_IN_DELETE_ORDER.filter((t) => (m27[0]?.ok || (t !== 'money_flow_verifications' && t !== 'investment_interest_periods')) && (m30[0]?.ok || !M30_TABLES.includes(t)));
   const all = [...tables, 'ledger_currencies'];
   for (const t of all) await tx.$executeRawUnsafe(`ALTER TABLE "${t}" DISABLE TRIGGER USER`);
   // products ↔ product_term_versions reference each other (publishedTermVersionId): break the cycle first.
@@ -47,6 +53,15 @@ export async function cleanA4A5Tables(tx: Prisma.TransactionClient): Promise<voi
   await tx.$executeRawUnsafe(`DELETE FROM "bank_statement_lines" WHERE "duplicateOfLineId" IS NOT NULL`);
   for (const t of tables) {
     if (t === 'ledger_journals') await tx.$executeRawUnsafe(`DELETE FROM "ledger_journals" WHERE "reversalOfJournalId" IS NOT NULL`);
+    // Release decisions supersede each other (RESTRICT): newest first along each chain.
+    if (t === 'a4a5_release_decisions') {
+      for (let n = 0; n < 1000; n += 1) {
+        const left = await tx.$executeRawUnsafe(
+          `DELETE FROM "a4a5_release_decisions" d WHERE NOT EXISTS (SELECT 1 FROM "a4a5_release_decisions" c WHERE c."supersedesDecisionId" = d."id") AND d."supersedesDecisionId" IS NOT NULL`,
+        );
+        if (left === 0) break;
+      }
+    }
     // 0.4.0: a rolled-over investment's successor references it (newest first along the chain).
     if (t === 'investments') {
       for (let n = 0; n < 1000; n += 1) {

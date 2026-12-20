@@ -126,7 +126,15 @@ paths = {
     '/roles': {'get': get('Roles and permissions', 'Role catalogue with the current APPROVED definition and any pending change', 'staff.read', 'RoleList')},
     '/roles/{roleKey}': {'get': get('Roles and permissions', 'Role definition history', 'staff.read', 'RoleDetail', params=[H['roleKey']])},
     '/roles/{roleKey}/definition-changes': {'post': maker('Roles and permissions', 'Request a role-definition change (full permission list)', 'staff.role.assign.request', 'ROLE_DEFINITION_CHANGE', 'RoleDefinitionBody', [H['roleKey']],
-        extra='If-Match = latest definition version (`etag` of GET /roles/{roleKey}). SUPER_ADMIN can never receive the forbidden finance/compliance decision permissions; AUDITOR stays read-only.')},
+        extra='If-Match = latest definition version (`etag` of GET /roles/{roleKey}). SUPER_ADMIN can never receive the forbidden finance/compliance decision permissions; AUDITOR stays read-only. '
+              '**Effective-version binding (1.2.0, additive):** send `expectedEffectiveVersion` = the `effectiveVersion` of the GET /roles/{roleKey} read the list was edited from '
+              '(null when the role has no effective definition) and build `permissions` from that read\'s `effectivePermissions`. It is REQUIRED when the list removes any currently '
+              'effective permission (428 PRECONDITION_REQUIRED, context `{field: expectedEffectiveVersion, reasonCode: REMOVES_EFFECTIVE_PERMISSIONS, currentEffectiveVersion, latestVersion}`) '
+              'and for a role\'s initial definition (428, reasonCode INITIAL_DEFINITION); a value that differs from the current effective version → 409 ROLE_EFFECTIVE_VERSION_STALE '
+              '`{currentEffectiveVersion, expectedEffectiveVersion, latestVersion}` (reload and re-apply the edit; never auto-retry). An empty initial definition → 422 INVALID_STATE '
+              '(reasonCode EMPTY_INITIAL_DEFINITION). These refusals are audited (STAFF_APPROVAL_REQUEST_DENIED). Pure additions without the field remain accepted '
+              '(`details.effectiveVersionBinding` = NOT_REQUIRED; BOUND when supplied). `details.added` / `removed` / `baseVersion` are recomputed under lock from the effective '
+              'definition; if it changes before approval, approval closes the request as STALE (staleReason EFFECTIVE_VERSION_CHANGED, 409).')},
     '/permissions': {'get': get('Roles and permissions', 'Permission catalogue', 'staff.read', 'PermissionList')},
     '/approvals': {'get': get('Approval Center', 'List approval requests', 'approvals.read', 'ApprovalPage', params=[
         {'name': 'status', 'in': 'query', 'schema': {'$ref': '#/components/schemas/ApprovalStatus'}},
@@ -175,7 +183,7 @@ schemas = {
         'FEATURE_UNAVAILABLE', 'VALIDATION_FAILED', 'CONFLICT', 'RECOVERY_SECURITY_REVIEW_REQUIRED', 'RESOURCE_VERSION_STALE', 'SELF_APPROVAL_FORBIDDEN',
         'AFFECTED_PARTY_FORBIDDEN', 'APPROVAL_NOT_PENDING', 'APPROVAL_EXPIRED', 'APPROVAL_ALREADY_PENDING', 'IDEMPOTENCY_KEY_REUSED',
         'IDEMPOTENCY_KEY_REQUIRED', 'PRECONDITION_REQUIRED', 'INVALID_STATE', 'LAST_SUPER_ADMIN_PROTECTED', 'ROLE_CONFLICT', 'NOT_FOUND', 'NO_ELIGIBLE_CHECKER',
-        'RECOVERY_AUTHORIZER_INELIGIBLE', 'RECOVERY_ALREADY_AUTHORIZED']},
+        'RECOVERY_AUTHORIZER_INELIGIBLE', 'RECOVERY_ALREADY_AUTHORIZED', 'ROLE_EFFECTIVE_VERSION_STALE']},
     'DecisionMode': {'type': 'string', 'enum': ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION'], 'description': 'A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else.'},
     'RoleKey': {'type': 'string', 'enum': roles},
     'ApprovalAction': {'type': 'string', 'enum': actions},
@@ -212,7 +220,9 @@ schemas = {
         'recoveryAuthorizationId': {**uuid, 'description': 'StaffRecord.recovery.recoveryAuthorizationId'}, 'identityVerification': ident, 'reason': reason,
         'identityVerified': {'type': 'boolean', 'enum': [True], 'description': 'The caller confirms they independently verified the person\'s identity out of band.'}}},
     'RoleDefinitionBody': {'type': 'object', 'required': ['permissions', 'reason'], 'properties': {
-        'permissions': {'type': 'array', 'maxItems': 102, 'items': str_, 'description': 'The complete new permission list.'}, 'reason': reason}},
+        'permissions': {'type': 'array', 'maxItems': 102, 'items': str_, 'description': 'The complete new permission list.'}, 'reason': reason,
+        'expectedEffectiveVersion': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 999999999,
+            'description': '1.2.0: the `effectiveVersion` the list was derived from (null = the role has no effective definition). Required when the list removes an effective permission or is the initial definition; see the operation description.'}}},
     'AvailableAction': {'type': 'object', 'description': 'Keys: the staff ApprovalAction names, plus (A2-IR) STAFF_RECOVERY_INDEPENDENT_AUTHORIZATION (decisionMode INDEPENDENT_AUTHORIZATION; reasons OWN_ACCOUNT, NOT_SUPER_ADMIN, MISSING_PERMISSION, NOT_UNDER_RECOVERY_REVIEW, RECOVERY_ALREADY_AUTHORIZED, TARGET_NOT_ACTIVE).',
         'properties': {'state': {'type': 'string', 'enum': ['AVAILABLE', 'DENIED', 'PENDING_APPROVAL', 'UNAVAILABLE', 'RECOVERY_RESTRICTED']},
         'reason': str_, 'approvalRequestId': uuid, 'requiredPermission': str_, 'requiredPermissions': {'type': 'array', 'items': str_},
@@ -238,7 +248,11 @@ schemas = {
         'pendingEmergencyRecoveries': {'type': 'integer'}, 'openCredentialTickets': {'type': 'integer'}, 'auditChain': {'type': 'string', 'enum': ['INTACT', 'BROKEN']}}},
     'EffectivePermissions': {'type': 'object', 'additionalProperties': True, 'properties': {'roles': {'type': 'array', 'items': str_}, 'permissions': {'type': 'array', 'items': str_}}},
     'RoleList': {'type': 'object', 'additionalProperties': True},
-    'RoleDetail': {'type': 'object', 'additionalProperties': True, 'properties': {'etag': str_}},
+    'RoleDetail': {'type': 'object', 'additionalProperties': True, 'properties': {'etag': {'type': 'string', 'description': 'Quoted LATEST definition version (any status) — send as If-Match.'},
+        'latestVersion': {'type': 'integer'},
+        'effectiveVersion': {'type': ['integer', 'null'], 'description': '1.2.0: version of the APPROVED definition effective at `readAt` (null = the role confers nothing). Send as expectedEffectiveVersion.'},
+        'effectivePermissions': {'type': 'array', 'items': str_, 'description': '1.2.0: sorted permissions of that effective definition ([] if none). The role editor starts from this list.'},
+        'readAt': {**ts, 'description': '1.2.0: server time of the read.'}}},
     'PermissionList': {'type': 'object', 'additionalProperties': True},
     'ApprovalRequest': {'type': 'object', 'required': ['id', 'action', 'status', 'version', 'etag', 'viewer'], 'properties': {
         'id': uuid, 'action': {'$ref': '#/components/schemas/ApprovalAction'}, 'status': {'$ref': '#/components/schemas/ApprovalStatus'},
@@ -263,8 +277,8 @@ schemas = {
 err_desc = {400: 'VALIDATION_FAILED / IDEMPOTENCY_KEY_REQUIRED', 401: 'UNAUTHENTICATED (no/expired session)',
             403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE',
             404: 'NOT_FOUND (also the generic unknown-route 404 for unsigned/invalid BFF calls or disabled admin API)',
-            409: 'CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed) / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED',
-            422: 'IDEMPOTENCY_KEY_REUSED / INVALID_STATE / ROLE_CONFLICT (incompatible role combinations)', 428: 'PRECONDITION_REQUIRED (required If-Match missing or unparsable)', 429: 'RATE_LIMITED',
+            409: 'CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed) / ROLE_EFFECTIVE_VERSION_STALE (role definition change bound to an outdated effective version) / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED',
+            422: 'IDEMPOTENCY_KEY_REUSED / INVALID_STATE / ROLE_CONFLICT (incompatible role combinations)', 428: 'PRECONDITION_REQUIRED (required If-Match missing or unparsable; or, on role definition changes, a required expectedEffectiveVersion missing — context.field)', 429: 'RATE_LIMITED',
             503: 'FEATURE_UNAVAILABLE (governance disabled: ADMIN_STAFF_GOVERNANCE_ENABLED ≠ approved-v1; or emergency recovery disabled)'}
 responses = {f'E{c}': {'description': d, 'content': {'application/json': {'schema': {'$ref': '#/components/schemas/Error'}}}} for c, d in err_desc.items()}
 params = {
@@ -281,7 +295,7 @@ params = {
 }
 doc = {
     'openapi': '3.1.0',
-    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.1.1-a2-ir',
+    'info': {'title': 'Starfetch Admin API — Phase A2 staff governance (IMPLEMENTED, NOT DEPLOYED)', 'version': '1.2.0-a2-ops',
         'summary': 'Staff directory, maker-checker governance, Approval Center, recovery and security monitoring.',
         'description': ('Companion to docs/admin/ADMIN_A1_OPENAPI.yaml (all A1 transport rules apply unchanged: BFF HMAC signing, '
             'X-Request-ID, CSRF cookie echo, envelopes `{data,meta}` / `{error}`, Cache-Control: no-store, UTC timestamps).\n\n'
@@ -291,6 +305,7 @@ doc = {
             'account (200, executed, decisionMode INDEPENDENT_AUTHORIZATION, no checker).\n'
             '* Maker requests, approve/reject and independent recovery require X-CSRF-Token, Idempotency-Key, If-Match (except new invitations) and X-SF-Step-Up bound to the exact body. Cancel requires CSRF and If-Match only; step-up initiation requires CSRF and binding body.\n'
             '* All A2 version mismatches use 409 RESOURCE_VERSION_STALE, not 412. Missing or unparsable required If-Match returns 428. A matching version but invalid or mismatched step-up grant returns 403 STEP_UP_INVALID. Approval target changes can close the request as STALE (409); do not retry that request.\n'
+            '* 1.2.0-a2-ops (additive): GET /roles/{roleKey} adds effectiveVersion / effectivePermissions / readAt; role definition changes accept expectedEffectiveVersion, which is required for removals and initial definitions (428 / 409 ROLE_EFFECTIVE_VERSION_STALE / 422 EMPTY_INITIAL_DEFINITION).\n'
             '* ROLE_CONFLICT is 422; APPROVAL_EXPIRED is 409 (not 410). Security-event categories are the eight values in the security/events category enum.\n'
             '* Self-requests (target = caller) → 403 FORBIDDEN with error.context.reason = "OWN_ACCOUNT" (and availableActions[*].reason = "OWN_ACCOUNT" on the staff record); makers cannot decide their own request; the affected staff member cannot decide.\n'
             '* Credentials (invitation link + enrolment PIN) are NEVER returned by this API; they are issued by the operator CLI.\n'

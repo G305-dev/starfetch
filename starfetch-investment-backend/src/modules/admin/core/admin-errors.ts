@@ -46,6 +46,11 @@ export const ADMIN_ERROR = {
   IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
   IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
   PRECONDITION_REQUIRED: 'PRECONDITION_REQUIRED',
+  /**
+   * A4/A5 operational closeout (role-editor concurrency): the role-definition change was prepared from an effective
+   * definition that is no longer the effective one (context.currentEffectiveVersion). Reload the role and re-apply the edit.
+   */
+  ROLE_EFFECTIVE_VERSION_STALE: 'ROLE_EFFECTIVE_VERSION_STALE',
   /** The action is not valid for the target's current state (wrong stage, 422). */
   INVALID_STATE: 'INVALID_STATE',
   LAST_SUPER_ADMIN_PROTECTED: 'LAST_SUPER_ADMIN_PROTECTED',

@@ -1,0 +1,496 @@
+{
+ "synthetic": true,
+ "operation": "GET /finance/release-policy",
+ "operationId": "getReleasePolicy",
+ "status": 200,
+ "note": "ADMIN_A4A5_POLICY_MODE=synthetic-test-only in a synthetic environment (ignored in production).",
+ "request": null,
+ "response": {
+  "data": {
+   "mode": "SYNTHETIC_TEST_ONLY",
+   "decisionRecord": "a4a5_release_decisions (owner-written, insert-only, versioned; integrity recomputed on every read)",
+   "asOf": "2027-07-02T09:00:00.000Z",
+   "entries": [
+    {
+     "policyId": "POL-01",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-02",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-03",
+     "registerStatus": "PRINCIPLE_APPROVED",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-04",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-05",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-06",
+     "registerStatus": "PRINCIPLE_APPROVED",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-07",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-08",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-09",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-10",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-11",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-12",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-13",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-14",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-15",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-16",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-17",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-18",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-19",
+     "registerStatus": "PRINCIPLE_APPROVED",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-20",
+     "registerStatus": "UNSUPPORTED",
+     "activation": "BLOCKED",
+     "blocker": "POLICY_NOT_CONFIGURED",
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-21",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-22",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-23",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-24",
+     "registerStatus": "APPROVED",
+     "activation": "BASELINE_APPROVED",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-25",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-26",
+     "registerStatus": "PENDING",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    },
+    {
+     "policyId": "POL-27",
+     "registerStatus": "PRINCIPLE_APPROVED",
+     "activation": "SYNTHETIC_TEST_ONLY",
+     "blocker": null,
+     "expected": null,
+     "recordedDecision": null
+    }
+   ],
+   "actions": [
+    {
+     "action": "PRODUCT_APPROVE",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "PRODUCT_PUBLISH",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "PRODUCT_DEACTIVATE",
+     "policies": [
+      "POL-09"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "PRODUCT_TERMS_CHANGE",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_APPROVE",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_FUNDING_VERIFY",
+     "policies": [
+      "POL-01"
+     ],
+     "dependsOn": [
+      "INVESTMENT_BOOK"
+     ],
+     "releasedBy": [
+      "INVESTMENT_FUNDING_RELEASE"
+     ],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_FUNDING_RELEASE",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_BOOK",
+     "policies": [
+      "POL-01",
+      "POL-02"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_REDEMPTION",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-03",
+      "POL-04",
+      "POL-08",
+      "POL-16",
+      "POL-17",
+      "POL-21",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INVESTMENT_ROLLOVER",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-03",
+      "POL-05",
+      "POL-08",
+      "POL-16",
+      "POL-17",
+      "POL-18",
+      "POL-21",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "MATURITY_SETTLEMENT",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-03",
+      "POL-08",
+      "POL-09",
+      "POL-10",
+      "POL-16",
+      "POL-17",
+      "POL-21",
+      "POL-22",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "INTEREST_PAYMENT_SETTLEMENT",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-03",
+      "POL-08",
+      "POL-09",
+      "POL-10",
+      "POL-16",
+      "POL-17",
+      "POL-19",
+      "POL-21",
+      "POL-22",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "TRANSACTION_APPROVE",
+     "policies": [
+      "POL-01"
+     ],
+     "dependsOn": [
+      "TRANSACTION_SETTLE"
+     ],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "TRANSACTION_SETTLE",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-06",
+      "POL-07",
+      "POL-09"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "TRANSACTION_REVERSE",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "RECONCILIATION_MATCH",
+     "policies": [
+      "POL-11"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "RECONCILIATION_RESOLVE",
+     "policies": [
+      "POL-11"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "LEDGER_ADJUSTMENT",
+     "policies": [
+      "POL-01",
+      "POL-12",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "WHT_REMITTANCE_AUTHORIZE",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-09",
+      "POL-16",
+      "POL-17",
+      "POL-26",
+      "POL-27"
+     ],
+     "dependsOn": [
+      "WHT_REMITTANCE_SETTLE"
+     ],
+     "releasedBy": [
+      "WHT_REMITTANCE_CANCEL"
+     ],
+     "blockers": []
+    },
+    {
+     "action": "WHT_REMITTANCE_SETTLE",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-06",
+      "POL-09",
+      "POL-11",
+      "POL-26"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "WHT_REMITTANCE_CANCEL",
+     "policies": [],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    },
+    {
+     "action": "WHT_REMITTANCE_CORRECTION",
+     "policies": [
+      "POL-01",
+      "POL-02",
+      "POL-09",
+      "POL-26",
+      "POL-27"
+     ],
+     "dependsOn": [],
+     "releasedBy": [],
+     "blockers": []
+    }
+   ]
+  },
+  "meta": {
+   "requestId": "a4a5-fixture-request-0001"
+  }
+ }
+}
