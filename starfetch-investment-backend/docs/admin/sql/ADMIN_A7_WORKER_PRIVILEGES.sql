@@ -51,8 +51,14 @@ BEGIN
     UNION SELECT am.roleid FROM pg_auth_members am JOIN m ON am.member = m.roleid)
   SELECT string_agg(pg_get_userbyid(roleid), ', ') INTO bad FROM m;
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'A7_WORKER_REFUSED: role % is a member of % (recreate it with SQL)', r, bad; END IF;
-  SELECT string_agg(pg_get_userbyid(am.member), ', ') INTO bad FROM pg_auth_members am WHERE am.roleid = (SELECT oid FROM pg_roles WHERE rolname = r);
-  IF bad IS NOT NULL THEN RAISE EXCEPTION 'A7_WORKER_REFUSED: % are members of role % (nobody may assume the worker identity)', bad, r; END IF;
+  -- PostgreSQL 16+ gives a non-superuser CREATEROLE creator an automatic admin-only grant from
+  -- the bootstrap superuser (OID 10). Permit only the current database owner's exact grant:
+  -- no SET, no INHERIT, no other members/grantors. The database owner remains a trusted operator.
+  SELECT string_agg(pg_get_userbyid(am.member), ', ') INTO bad FROM pg_auth_members am
+   WHERE am.roleid = (SELECT oid FROM pg_roles WHERE rolname = r)
+     AND NOT (am.member = (SELECT datdba FROM pg_database WHERE datname = current_database())
+       AND am.grantor = 10::oid AND am.admin_option AND NOT am.inherit_option AND NOT am.set_option);
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'A7_WORKER_REFUSED: unexpected incoming memberships for %: %', r, bad; END IF;
   SELECT string_agg(c.relname, ', ') INTO bad FROM pg_class c WHERE c.relowner = (SELECT oid FROM pg_roles WHERE rolname = r);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'A7_WORKER_REFUSED: role % owns relations (%)', r, bad; END IF;
   IF has_schema_privilege(r, 'admin_authz', 'USAGE') OR has_schema_privilege(r, 'admin_authz', 'CREATE') THEN

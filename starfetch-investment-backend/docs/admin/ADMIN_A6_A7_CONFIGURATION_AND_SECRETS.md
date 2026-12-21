@@ -35,12 +35,12 @@ Enabling one flag never enables another, and none of them enables money movement
 
 Bounds: batch 1–50, time budget 5–280 s, max batches 1–200. Exit code 2 = refused (flag off, wrong role, missing URL).
 
-Scheduler: the GitHub Actions workflow `.github/workflows/admin-a7-notification-dispatch.yml` is **disabled**. Running it needs all
+Scheduler: the GitHub Actions workflow `.github/workflows/admin-a7-notification-dispatch.yml` may be active while dispatch is gated off. Running dispatch needs all
 of the following:
 
 - the repository variable `A7_NOTIFICATION_DISPATCH_SCHEDULE_ENABLED=true` (or a manual run approved by the protected environment `admin-a7-notification-worker-production`);
 - `NOTIFICATION_DISPATCH_ENABLED=approved-v1` as an environment variable;
-- the checkout ref changed from the pre-A7 base to the reviewed merge commit.
+- the checkout ref pinned to the reviewed merge commit and the compiled CLI verified before credentials are used.
 
 There is no HTTP sweeper endpoint, so no worker secret is exposed through the browser gateways. GitHub's scheduler is best-effort;
 timing is never promised.
@@ -65,6 +65,8 @@ Operator checks: `ADMIN_A4A5_NEGATIVE.sql` (`-v as=app|cli|aud|prov`) and `ADMIN
 connected as that role. Deploy-window abort only: `ADMIN_A7_M29_ABORT.sql` (see the staged-migration document §3).
 
 Worker role: `LOGIN NOSUPERUSER NOINHERIT NOCREATEDB NOCREATEROLE`.
+
+PostgreSQL 16+ (including Neon) automatically grants a role creator with `CREATEROLE` an administrative-only membership from the bootstrap superuser (OID 10). The provisioning and K04 checks permit only that exact incoming grant to the current database owner (`ADMIN TRUE`, `SET FALSE`, `INHERIT FALSE`), or no incoming grant at all. All outbound memberships and any other incoming grant are refused. This is not an isolation boundary against the database owner: the owner can administer or regrant the role and is a trusted production operator. No runtime privilege or table grant is widened.
 
 - **Can read:** templates, template versions, request versions, settings versions, consent events; plus column-limited reads of
   users (`id, email, emailVerifiedAt, role`), investment_accounts, joint_account_members, investor_deactivations (`userId`) and

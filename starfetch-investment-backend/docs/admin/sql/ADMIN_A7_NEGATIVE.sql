@@ -17,7 +17,7 @@
 -- A guard check that needs particular rows declares a `needs` predicate; when it is false the check is reported SKIP (an
 -- UPDATE of zero rows proves nothing). The A7 e2e suite runs this file against populated tables and requires 0 skipped.
 -- For `as=wrk` a catalog section additionally proves the worker identity is exactly the dedicated least-privileged role:
--- exact table / column grant set, no role attributes, no memberships in either direction, no owned objects, no custody
+-- exact table / column grant set, no role attributes, no outbound or unexpected incoming memberships, no owned objects, no custody
 -- schema access, no executable SECURITY DEFINER function outside trigger use, no sequence privileges, no CREATE on public.
 -- Each attempt runs in its own subtransaction and the script ends with ROLLBACK: nothing persists. Prints PASS / FAIL /
 -- SKIP per check and raises an exception if anything failed. Synthetic / staging use; it never commits.
@@ -200,9 +200,14 @@ BEGIN
           (CASE WHEN r.rolcreaterole THEN 'CREATEROLE' END), (CASE WHEN r.rolcreatedb THEN 'CREATEDB' END), (CASE WHEN r.rolreplication THEN 'REPLICATION' END),
           (CASE WHEN r.rolinherit THEN 'INHERIT' END)) v(a) WHERE r.rolname = current_user AND a IS NOT NULL;
       IF x IS NOT NULL THEN bad := bad || format('K03 attributes: %s', x); RAISE NOTICE 'FAIL K03: role attributes %', x; ELSE ok := ok + 1; RAISE NOTICE 'PASS K03: no role attributes (NOINHERIT)'; END IF;
-      IF EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user) OR m.roleid = (SELECT oid FROM pg_roles WHERE rolname = current_user)) THEN
-        bad := array_append(bad, 'K04 memberships'); RAISE NOTICE 'FAIL K04: role memberships exist';
-      ELSE ok := ok + 1; RAISE NOTICE 'PASS K04: member of nothing, nobody is a member of it'; END IF;
+      -- Match the provisioning check: only the bootstrap-granted admin-only database owner is expected.
+      IF EXISTS (SELECT 1 FROM pg_auth_members m
+                  WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                     OR (m.roleid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                         AND NOT (m.member = (SELECT datdba FROM pg_database WHERE datname = current_database())
+                                  AND m.grantor = 10::oid AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option))) THEN
+        bad := array_append(bad, 'K04 memberships'); RAISE NOTICE 'FAIL K04: unexpected role memberships exist';
+      ELSE ok := ok + 1; RAISE NOTICE 'PASS K04: no outbound or unexpected incoming memberships'; END IF;
       IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
                   WHERE c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) AND s.nspname !~ '^pg_(toast_)?temp_')  -- this script's own temp table
          OR EXISTS (SELECT 1 FROM pg_proc WHERE proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)) THEN
