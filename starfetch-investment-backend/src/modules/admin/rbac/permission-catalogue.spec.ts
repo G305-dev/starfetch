@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   A0_ADDITIONAL_PERMISSION_KEYS,
   A4A5_PROPOSED_PERMISSION_KEYS,
+  A8A9_PROPOSED_PERMISSION_KEYS,
   A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS,
   ALL_PERMISSION_KEYS,
   FRONTEND_PERMISSION_KEYS,
@@ -29,6 +30,8 @@ const finalPolicySql = readFileSync(join(migrationDir, m27, 'migration.sql'), 'u
 // Operational closeout: migration 30 seeds the two WHT remittance keys and replaces the deny-list function again (30 → 32).
 const m30 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a4a5_wht_remittance'))!;
 const whtSql = readFileSync(join(migrationDir, m30, 'migration.sql'), 'utf8');
+const m31 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a8a9_documents_support_exports_settings'))!;
+const a8a9Sql = readFileSync(join(migrationDir, m31, 'migration.sql'), 'utf8');
 const forbiddenKeysIn = (sql: string, marker: string): string[] => {
   const fn = sql.slice(sql.indexOf(marker));
   const body = fn.slice(fn.indexOf('ARRAY['), fn.indexOf(']::text[]'));
@@ -40,7 +43,8 @@ describe('permission catalogue lock-step', () => {
     expect(FRONTEND_PERMISSION_KEYS).toHaveLength(83);
     expect(A4A5_PROPOSED_PERMISSION_KEYS).toHaveLength(6);
     expect(new Set(ALL_PERMISSION_KEYS).size).toBe(ALL_PERMISSION_KEYS.length);
-    expect(ALL_PERMISSION_KEYS).toHaveLength(83 + A0_ADDITIONAL_PERMISSION_KEYS.length + A4A5_PROPOSED_PERMISSION_KEYS.length);
+    expect(A8A9_PROPOSED_PERMISSION_KEYS).toEqual(['support.internal-notes.write']);
+    expect(ALL_PERMISSION_KEYS).toHaveLength(83 + A0_ADDITIONAL_PERMISSION_KEYS.length + A4A5_PROPOSED_PERMISSION_KEYS.length + A8A9_PROPOSED_PERMISSION_KEYS.length);
   });
 
   it('matches the PERMISSIONS map in the merged frontend contracts (when the monorepo is present)', () => {
@@ -58,8 +62,10 @@ describe('permission catalogue lock-step', () => {
       ...a4a5Sql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a4a5-proposed)'\)/g),
       ...finalPolicySql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a4a5-proposed)'\)/g),
       ...whtSql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a4a5-proposed)'\)/g),
+      ...a8a9Sql.matchAll(/\('([a-z0-9.-]+)', (true|false), '(a8a9-proposed)'\)/g),
     ];
     expect(seed.filter((m) => m[3] === 'a4a5-proposed').map((m) => m[1])).toEqual([...A4A5_PROPOSED_PERMISSION_KEYS]);
+    expect(seed.filter((m) => m[3] === 'a8a9-proposed').map((m) => m[1])).toEqual([...A8A9_PROPOSED_PERMISSION_KEYS]);
     expect(seed).toHaveLength(ALL_PERMISSION_KEYS.length);
     expect(new Set(seed.map((m) => m[1]))).toEqual(new Set(ALL_PERMISSION_KEYS));
     const nonGrantable = seed.filter((m) => m[2] === 'true').map((m) => m[1]);
@@ -76,7 +82,7 @@ describe('permission catalogue lock-step', () => {
 
   it('A4/A5: the proposed keys are in no role baseline (POL-09 PENDING)', () => {
     for (const [role, perms] of Object.entries(ROLE_BASELINE_V1)) {
-      for (const k of A4A5_PROPOSED_PERMISSION_KEYS) expect({ role, k, held: perms.includes(k) }).toEqual({ role, k, held: false });
+      for (const k of [...A4A5_PROPOSED_PERMISSION_KEYS, ...A8A9_PROPOSED_PERMISSION_KEYS]) expect({ role, k, held: perms.includes(k) }).toEqual({ role, k, held: false });
     }
   });
 

@@ -85,7 +85,7 @@ forward-fix migration. Once a row exists, it is evidence: the only path is forwa
 ## 3. Guard runbook
 
 `docs/admin/sql/ADMIN_A4A5_AUTHZ_GUARDS.sql` installs the custody evidence guard on both WHT tables, giving 41 guards in total.
-`ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql` reports `AUTHZ_PRIVILEGES_VERIFIED: … 41 guards enabled`. Every journal source type,
+`ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql` reports `AUTHZ_PRIVILEGES_VERIFIED: … 50 guards enabled` (41 before the A8/A9 migration). Every journal source type,
 including `WHT_REMITTANCE` and `WHT_CORRECTION`, is known to `a4a5_financial_findings` and `a4a5_live_approval`.
 
 Negative proof is **additive**: `docs/admin/sql/ADMIN_A4A5_WHT_NEGATIVE.sql`. Run it as each restricted role; it ends with ROLLBACK.

@@ -15,8 +15,9 @@
  */
 
 import { A4A5_PROPOSED_PERMISSION_KEYS, A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS } from '../a4a5/a4a5.constants';
+import { A8A9_PROPOSED_PERMISSION_KEYS } from '../a8a9/a8a9.constants';
 
-export { A4A5_PROPOSED_PERMISSION_KEYS, A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS };
+export { A4A5_PROPOSED_PERMISSION_KEYS, A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS, A8A9_PROPOSED_PERMISSION_KEYS };
 
 /** The 83 keys of the frontend PERMISSIONS map, in source order. */
 export const FRONTEND_PERMISSION_KEYS = [
@@ -179,8 +180,11 @@ export const SUPER_ADMIN_FORBIDDEN_PERMISSIONS = [
 /**
  * Every catalogue key: the 83 frontend keys, the 19 A0 additions and the 3 Phase A4/A5 proposed keys (POL-09 PENDING;
  * seeded in staff_permissions, in no role baseline, and blocked as PERMISSION_NOT_APPROVED until approved).
+ *
+ * Phase A8 (migration 20261221090000): + support.internal-notes.write (source a8a9-proposed; in NO role baseline; it is
+ * granted only through an approved ROLE_DEFINITION_CHANGE).
  */
-export const ALL_PERMISSION_KEYS: readonly string[] = [...FRONTEND_PERMISSION_KEYS, ...A0_ADDITIONAL_PERMISSION_KEYS, ...A4A5_PROPOSED_PERMISSION_KEYS];
+export const ALL_PERMISSION_KEYS: readonly string[] = [...FRONTEND_PERMISSION_KEYS, ...A0_ADDITIONAL_PERMISSION_KEYS, ...A4A5_PROPOSED_PERMISSION_KEYS, ...A8A9_PROPOSED_PERMISSION_KEYS];
 
 export const STAFF_ROLE_KEYS = [
   'SUPER_ADMIN',

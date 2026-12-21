@@ -2955,3 +2955,174 @@ model WhtRemittanceAllocation {
   @@index([investmentId], map: "wht_remittance_allocations_investment_idx")
   @@map("wht_remittance_allocations")
 }
+
+// ── Phase A8 / A9 (migration 20261221090000). Scalar-only models: foreign keys live in the migration, so no existing
+// model gains relation fields. Writes are guarded by ADMIN_A8A9_AUTHZ_GUARDS.sql (evidence) and integrity triggers.
+
+/// A8: issued document URLs (VIEW ≤ 60 s) and approved DOWNLOAD grants (≤ 15 min, redeemed once). URLs are never stored.
+model DocumentAccessGrant {
+  id                String    @id @db.Uuid
+  documentFamily    String    @db.VarChar(16)
+  documentId        String    @db.Uuid
+  kind              String    @db.VarChar(8)
+  staffId           String    @db.Uuid
+  sessionId         String    @db.Uuid
+  downloadRequestId String?   @unique @db.Uuid
+  approvalRequestId String?   @unique @db.Uuid
+  issuedAt          DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt         DateTime  @db.Timestamptz(3)
+  redeemedAt        DateTime? @db.Timestamptz(3)
+  redeemedSessionId String?   @db.Uuid
+  urlExpiresAt      DateTime? @db.Timestamptz(3)
+  authzEvidence     String?
+
+  @@index([documentFamily, documentId, issuedAt], map: "document_access_grants_document_idx")
+  @@index([staffId, expiresAt], map: "document_access_grants_staff_idx")
+  @@map("document_access_grants")
+}
+
+/// A8: support tickets (created only by an approved intake channel — D-35 unresolved, no runtime INSERT grant).
+model SupportTicket {
+  id              String   @id @db.Uuid
+  reference       String   @unique @db.VarChar(12)
+  investorUserId  String   @db.Uuid
+  subject         String   @db.VarChar(160)
+  status          String   @default("OPEN") @db.VarChar(20)
+  assigneeStaffId String?  @db.Uuid
+  escalationLevel String?  @db.VarChar(12)
+  intakeChannel   String   @db.VarChar(16)
+  version         Int      @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @db.Timestamptz(3)
+  lastMessageAt   DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence   String?
+
+  @@index([status, lastMessageAt], map: "support_tickets_status_idx")
+  @@index([assigneeStaffId, lastMessageAt], map: "support_tickets_assignee_idx")
+  @@map("support_tickets")
+}
+
+/// A8: the investor-visible conversation (append-only).
+model SupportMessage {
+  id             String   @id @db.Uuid
+  ticketId       String   @db.Uuid
+  authorKind     String   @db.VarChar(8)
+  authorStaffId  String?  @db.Uuid
+  body           String   @db.VarChar(4000)
+  idempotencyKey String?  @db.VarChar(64)
+  requestHash    String?  @db.Char(64)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence  String?
+
+  @@unique([authorStaffId, idempotencyKey], map: "support_messages_idem_key")
+  @@index([ticketId, createdAt], map: "support_messages_ticket_idx")
+  @@map("support_messages")
+}
+
+/// A8: staff-only internal notes (separate table and serializer; append-only).
+model SupportInternalNote {
+  id             String   @id @db.Uuid
+  ticketId       String   @db.Uuid
+  authorStaffId  String   @db.Uuid
+  body           String   @db.VarChar(4000)
+  idempotencyKey String   @db.VarChar(64)
+  requestHash    String   @db.Char(64)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence  String?
+
+  @@unique([authorStaffId, idempotencyKey], map: "support_internal_notes_idem_key")
+  @@index([ticketId, createdAt], map: "support_internal_notes_ticket_idx")
+  @@map("support_internal_notes")
+}
+
+/// A8: ticket history (respond / assign / escalate / note; append-only).
+model SupportTicketEvent {
+  id             String   @id @db.Uuid
+  ticketId       String   @db.Uuid
+  action         String   @db.VarChar(16)
+  actorStaffId   String   @db.Uuid
+  fromValue      String?  @db.VarChar(40)
+  toValue        String?  @db.VarChar(40)
+  reason         String?  @db.VarChar(2000)
+  idempotencyKey String?  @db.VarChar(64)
+  requestHash    String?  @db.Char(64)
+  ticketVersion  Int
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence  String?
+
+  @@unique([actorStaffId, idempotencyKey], map: "support_ticket_events_idem_key")
+  @@unique([ticketId, ticketVersion, action], map: "support_ticket_events_version_key")
+  @@index([ticketId, createdAt], map: "support_ticket_events_ticket_idx")
+  @@map("support_ticket_events")
+}
+
+/// A8: approved report / audit export jobs (created by the approval; moved only by the export worker role).
+model ReportExportJob {
+  id                 String    @id @db.Uuid
+  kind               String    @db.VarChar(8)
+  reportKey          String?   @db.VarChar(40)
+  parameters         Json
+  requestedByStaffId String    @db.Uuid
+  approvalRequestId  String    @unique @db.Uuid
+  approvedByStaffId  String    @db.Uuid
+  status             String    @default("QUEUED") @db.VarChar(8)
+  attempts           Int       @default(0) @db.SmallInt
+  leaseOwner         String?   @db.VarChar(80)
+  leaseUntil         DateTime? @db.Timestamptz(3)
+  rowCount           Int?
+  byteCount          Int?
+  contentSha256      String?   @db.Char(64)
+  failureCode        String?   @db.VarChar(24)
+  retentionHours     Int       @db.SmallInt
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt          DateTime? @db.Timestamptz(3)
+  completedAt        DateTime? @db.Timestamptz(3)
+  expiresAt          DateTime? @db.Timestamptz(3)
+  version            Int       @default(1)
+  authzEvidence      String?
+
+  @@index([status, createdAt], map: "report_export_jobs_queue_idx")
+  @@index([requestedByStaffId, createdAt], map: "report_export_jobs_requester_idx")
+  @@map("report_export_jobs")
+}
+
+/// A8: bounded CSV artifact of a job (≤ 5 MiB; purged after expiry).
+model ReportExportArtifact {
+  jobId         String    @id @db.Uuid
+  content       Bytes?
+  contentSha256 String    @db.Char(64)
+  byteCount     Int
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  purgedAt      DateTime? @db.Timestamptz(3)
+
+  @@map("report_export_artifacts")
+}
+
+/// A8: each retrieval of an export (requester only, ≤ 3; append-only).
+model ReportExportRetrieval {
+  id            String   @id @db.Uuid
+  jobId         String   @db.Uuid
+  staffId       String   @db.Uuid
+  sessionId     String   @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence String?
+
+  @@index([jobId, createdAt], map: "report_export_retrievals_job_idx")
+  @@map("report_export_retrievals")
+}
+
+/// A9: typed, versioned admin settings (append-only; version 0 = code defaults).
+model AdminSettingVersion {
+  id                 String   @id @db.Uuid
+  section            String   @db.VarChar(16)
+  versionNo          Int
+  settings           Json
+  approvalRequestId  String   @unique @db.Uuid
+  requestedByStaffId String   @db.Uuid
+  approvedByStaffId  String   @db.Uuid
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  authzEvidence      String?
+
+  @@unique([section, versionNo], map: "admin_setting_versions_section_version_key")
+  @@map("admin_setting_versions")
+}

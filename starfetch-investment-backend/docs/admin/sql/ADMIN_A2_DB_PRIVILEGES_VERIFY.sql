@@ -44,6 +44,7 @@ INSERT INTO sf_expected VALUES
   ('ledger_currencies','app','S'), ('ledger_accounts','app','S'), ('products','app','SI'), ('product_term_versions','app','SI'), ('investments','app','SI'), ('investment_maturities','app','SI'), ('financial_transactions','app','SI'), ('financial_settlements','app','SI'), ('ledger_journals','app','SI'), ('ledger_entries','app','SI'), ('ledger_positions','app','S'), ('ledger_reservations','app','SI'), ('ledger_reference_keys','app','SI'), ('bank_statements','app','SI'), ('bank_statement_lines','app','SI'), ('reconciliation_items','app','SI'), ('investment_redemptions','app','SI'), ('investment_rollovers','app','SI'), ('investment_interest_periods','app','SI'), ('money_flow_verifications','app','SI'),
   ('notification_templates','app','SI'), ('notification_template_versions','app','SI'), ('notification_requests','app','SI'), ('notification_request_versions','app','SI'), ('notification_settings_versions','app','SI'), ('notification_events','app','SI'), ('notification_messages','app','SI'), ('notification_deliveries','app','SI'), ('notification_delivery_attempts','app','S'), ('marketing_consent_events','app','SI'),
   ('a4a5_release_decisions','app','S'), ('wht_remittance_batches','app','SI'), ('wht_remittance_allocations','app','SI'),
+  ('document_access_grants','app','SI'), ('support_tickets','app','S'), ('support_messages','app','SI'), ('support_internal_notes','app','SI'), ('support_ticket_events','app','SI'), ('report_export_jobs','app','SI'), ('report_export_artifacts','app','S'), ('report_export_retrievals','app','SI'), ('admin_setting_versions','app','SI'),
   ('provider_verification_attempts','app','SI'), ('provider_verification_evidence_events','app','SI'),
   ('refresh_tokens','app','SIU'), ('transactions','app','S'), ('users','app','SIU'),
   ('verification_check_definitions','app','SID'), ('verification_consent_events','app','SI'),
@@ -90,6 +91,8 @@ INSERT INTO sf_expected_cols VALUES
   ('ledger_positions','app','INSERT', ARRAY['investmentAccountId','currency']),
   ('wht_remittance_batches','app','UPDATE', ARRAY['status','version','updatedAt','authorizeApprovalId','authorizedAt','settleApprovalId','settledAt','failureCode','statementLineId','referenceKeyId','referenceDigest','referenceMasked','valueDate','evidenceReference','journalId','cancelApprovalId','cancelReasonCode','cancelledAt','correctionApprovalId','correctionReasonCode','correctionJournalId','correctedAt','authzEvidence']),
   ('wht_remittance_allocations','app','UPDATE', ARRAY['active','releasedAt','releaseReason']),
+  ('document_access_grants','app','UPDATE', ARRAY['redeemedAt','redeemedSessionId','urlExpiresAt','authzEvidence']),
+  ('support_tickets','app','UPDATE', ARRAY['status','assigneeStaffId','escalationLevel','version','updatedAt','lastMessageAt','authzEvidence']),
   ('notification_templates','app','UPDATE', ARRAY['activeVersionId','version','updatedAt','authzEvidence']),
   ('notification_template_versions','app','UPDATE', ARRAY['status','approvalRequestId','approvedByStaffId','approvedAt','updatedAt','authzEvidence']),
   ('notification_requests','app','UPDATE', ARRAY['name','status','currentVersionId','version','approvalRequestId','approvedVersionId','approvedBindingHash','approvedAt','publishedAt','publishedByStaffId','scheduledFor','cancelledAt','cancelledByStaffId','cancelReason','updatedAt','authzEvidence']),
@@ -137,7 +140,7 @@ BEGIN
                                ('investment_accounts'), ('investment_account_quarantine'), ('bank_account_records'),
                                ('ledger_currencies'), ('products'), ('product_term_versions'), ('investments'), ('investment_maturities'), ('financial_transactions'), ('ledger_positions'), ('ledger_reservations'), ('reconciliation_items'),
                                ('notification_templates'), ('notification_template_versions'), ('notification_requests'), ('notification_deliveries'),
-                               ('wht_remittance_batches'), ('wht_remittance_allocations')) v(tbl)
+                               ('wht_remittance_batches'), ('wht_remittance_allocations'), ('document_access_grants'), ('support_tickets')) v(tbl)
                WHERE to_regclass(format('public.%I', v.tbl)) IS NOT NULL LOOP
       FOREACH p IN ARRAY ARRAY['SELECT','INSERT','UPDATE'] LOOP
         IF p = 'SELECT' AND rk <> 'aud' THEN CONTINUE; END IF;
@@ -146,7 +149,7 @@ BEGIN
         IF p = 'INSERT' AND gt.tbl IN ('joint_accounts', 'portfolios', 'investment_accounts', 'investment_account_quarantine', 'bank_account_records',
                                        'ledger_currencies', 'products', 'product_term_versions', 'investments', 'investment_maturities', 'financial_transactions', 'ledger_reservations', 'reconciliation_items',
                                        'notification_templates', 'notification_template_versions', 'notification_requests', 'notification_deliveries',
-                                       'wht_remittance_batches', 'wht_remittance_allocations') THEN CONTINUE; END IF;
+                                       'wht_remittance_batches', 'wht_remittance_allocations', 'document_access_grants') THEN CONTINUE; END IF;
         FOR col IN SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = gt.tbl LOOP
           want := EXISTS (SELECT 1 FROM sf_expected_cols e WHERE e.tbl = gt.tbl AND e.who = rk AND e.priv = p AND col = ANY (e.cols));
           have := has_column_privilege(r, format('public.%I', gt.tbl), col, p);

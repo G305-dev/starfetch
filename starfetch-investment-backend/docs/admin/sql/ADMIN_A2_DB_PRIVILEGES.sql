@@ -176,6 +176,19 @@ INSERT INTO sf_priv_matrix (tbl, app, cli, aud) VALUES
   ('notification_deliveries',                       'SELECT, INSERT, UPDATE ("status", "readAt", "cancelledAt", "nextAttemptAt", "updatedAt")', NULL, NULL),
   ('notification_delivery_attempts',                'SELECT', NULL, NULL),
   ('marketing_consent_events',                      'SELECT, INSERT', NULL, NULL),
+  -- Phase A8/A9 (migration 20261221090000): document access grants, support, export jobs and typed settings. Append-only
+  -- except the column-limited redemption / ticket-state UPDATEs; tickets have NO runtime INSERT (D-35: no approved intake
+  -- channel); export jobs move and artifacts are written only by the dedicated export worker role
+  -- (ADMIN_A8A9_EXPORT_WORKER_PRIVILEGES.sql). Every write is additionally guarded (ADMIN_A8A9_AUTHZ_GUARDS.sql). No CLI or auditor access.
+  ('document_access_grants',                        'SELECT, INSERT, UPDATE ("redeemedAt", "redeemedSessionId", "urlExpiresAt", "authzEvidence")', NULL, NULL),
+  ('support_tickets',                               'SELECT, UPDATE ("status", "assigneeStaffId", "escalationLevel", "version", "updatedAt", "lastMessageAt", "authzEvidence")', NULL, NULL),
+  ('support_messages',                              'SELECT, INSERT', NULL, NULL),
+  ('support_internal_notes',                        'SELECT, INSERT', NULL, NULL),
+  ('support_ticket_events',                         'SELECT, INSERT', NULL, NULL),
+  ('report_export_jobs',                            'SELECT, INSERT', NULL, NULL),
+  ('report_export_artifacts',                       'SELECT', NULL, NULL),
+  ('report_export_retrievals',                      'SELECT, INSERT', NULL, NULL),
+  ('admin_setting_versions',                        'SELECT, INSERT', NULL, NULL),
   ('provider_verification_attempts',              'SELECT, INSERT',         NULL, NULL),
   ('provider_verification_evidence_events',       'SELECT, INSERT',         NULL, NULL),
   ('refresh_tokens',                              'SELECT, INSERT, UPDATE', NULL, NULL),
@@ -222,6 +235,9 @@ DELETE FROM sf_priv_matrix WHERE tbl IN ('ledger_currencies', 'ledger_accounts',
 DELETE FROM sf_priv_matrix WHERE tbl IN ('notification_templates', 'notification_template_versions', 'notification_requests', 'notification_request_versions',
   'notification_settings_versions', 'notification_events', 'notification_messages', 'notification_deliveries', 'notification_delivery_attempts',
   'marketing_consent_events') AND to_regclass(format('public.%I', tbl)) IS NULL;
+-- Phase A8/A9 rows (migration 20261221090000) likewise apply only once that migration exists.
+DELETE FROM sf_priv_matrix WHERE tbl IN ('document_access_grants', 'support_tickets', 'support_messages', 'support_internal_notes', 'support_ticket_events', 'report_export_jobs', 'report_export_artifacts', 'report_export_retrievals', 'admin_setting_versions')
+  AND to_regclass(format('public.%I', tbl)) IS NULL;
 -- Operational closeout rows (migration 20261219090000) likewise apply only once that migration exists.
 DELETE FROM sf_priv_matrix WHERE tbl IN ('a4a5_release_decisions', 'wht_remittance_batches', 'wht_remittance_allocations')
   AND to_regclass(format('public.%I', tbl)) IS NULL;

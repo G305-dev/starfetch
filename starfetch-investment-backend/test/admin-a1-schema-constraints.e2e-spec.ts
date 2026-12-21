@@ -144,7 +144,8 @@ describe('Admin A1 — M1 schema constraints (real PostgreSQL)', () => {
     // 102 + the four proposed A4/A5 keys (POL-09 / POL-27): products.deactivate.request, transactions.settle.request,
     // maturities.settlement.request and (0.5.0, migration 27) money-flows.verify.
     // Operational closeout (migration 30): + finance.wht.prepare and finance.wht.approve (proposed, POL-09) = 108.
-    expect(await t.prisma.staffPermission.count()).toBe(108);
+    // Phase A8/A9 (migration 31): + support.internal-notes.write (proposed; catalogued, in no role baseline) = 109.
+    expect(await t.prisma.staffPermission.count()).toBe(109);
     expect(await t.prisma.staffRoleDefinition.count()).toBe(7);
     for (const sql of [
       `UPDATE "staff_permissions" SET "nonGrantable" = false WHERE "key" = 'approvals.approve'`,

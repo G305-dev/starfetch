@@ -10,7 +10,8 @@ import { opsCatalogue } from './ops-catalogue';
 const SCRIPT = join(__dirname, '../../../../scripts/ops/Verify-StarfetchGovernanceReadOnly.ps1');
 
 describe('ops read-only governance verification script', () => {
-  const src = readFileSync(SCRIPT, 'utf8');
+  // Git may check out PowerShell scripts with CRLF on Windows. Keep every assertion, normalizing only line endings.
+  const src = readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');
   const sql = (src.match(/@"\n[\s\S]*?\n"@/g) ?? []).join('\n');
 
   it('OPS-PS-01 embeds exactly the current code catalogue', () => {

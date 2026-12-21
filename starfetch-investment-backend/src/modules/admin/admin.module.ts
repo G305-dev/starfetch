@@ -39,6 +39,21 @@ import { A7Approvals } from './a7/a7.handler';
 import { A7NotificationsService } from './a7/a7-notifications.service';
 import { AdminCampaignsController, AdminNotificationsController, CampaignsFeatureGuard, NotificationsFeatureGuard } from './a7/admin-a7.controllers';
 import { NotificationOutboxService } from './a7/notification-outbox.service';
+import { A8A9_CONTROLLERS } from './a8a9/admin-a8a9.controllers';
+import { A8A9Approvals } from './a8a9/a8a9.handler';
+import { A8A9_FEATURE_GUARDS } from './a8a9/a8a9-common';
+import { A8A9DashboardSettingsService } from './a8a9/a8a9-dashboard-settings.service';
+import {
+  A8A9_DOCUMENT_ENTITLEMENT,
+  A8A9_DOCUMENT_URL_SIGNER,
+  DocumentSource,
+  NotIntegratedDocumentEntitlement,
+  UnconfiguredDocumentUrlSigner,
+} from './a8a9/a8a9-documents.source';
+import { A8DocumentsService } from './a8a9/a8a9-documents.service';
+import { A8ExportsService } from './a8a9/a8a9-exports.service';
+import { A8A9_SESSION_LIMITS, A8A9SettingsStore } from './a8a9/a8a9-settings';
+import { A8SupportService } from './a8a9/a8a9-support.service';
 
 /**
  * Admin backend foundation (Phase A1), staff governance (Phase A2), investor & account management (Phase A3) and
@@ -51,7 +66,7 @@ import { NotificationOutboxService } from './a7/notification-outbox.service';
  * byte-identical unknown-route 404 and no database or Redis call is made.
  */
 @Module({
-  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController, AdminProductsInvestmentsController, AdminFinanceController, AdminA4A5OperationalController, ...A6_CONTROLLERS, AdminNotificationsController, AdminCampaignsController],
+  controllers: [AdminAuthController, AdminGovernanceController, AdminInvestorAccountsController, AdminProductsInvestmentsController, AdminFinanceController, AdminA4A5OperationalController, ...A6_CONTROLLERS, AdminNotificationsController, AdminCampaignsController, ...A8A9_CONTROLLERS],
   providers: [
     AdminConfigService,
     AuthzEvidenceService,
@@ -117,6 +132,19 @@ import { NotificationOutboxService } from './a7/notification-outbox.service';
     CampaignsFeatureGuard,
     A7Approvals,
     A7NotificationsService,
+    // Phases A8/A9: documents, support, exports, dashboard, typed settings (all default OFF). The document ports are the
+    // production bindings: source entitlement NOT integrated (DenyAll → empty register) and storage NOT configured (503).
+    ...Object.values(A8A9_FEATURE_GUARDS),
+    { provide: A8A9_DOCUMENT_ENTITLEMENT, useClass: NotIntegratedDocumentEntitlement },
+    { provide: A8A9_DOCUMENT_URL_SIGNER, useClass: UnconfiguredDocumentUrlSigner },
+    DocumentSource,
+    A8A9SettingsStore,
+    { provide: A8A9_SESSION_LIMITS, useExisting: A8A9SettingsStore },
+    A8A9Approvals,
+    A8DocumentsService,
+    A8SupportService,
+    A8ExportsService,
+    A8A9DashboardSettingsService,
   ],
 })
 export class AdminModule {}
