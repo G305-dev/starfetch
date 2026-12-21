@@ -7,6 +7,12 @@
 --
 -- Raises AUTHZ_PRIVILEGES_MISMATCH listing every difference; prints AUTHZ_PRIVILEGES_VERIFIED otherwise.
 \set ON_ERROR_STOP on
+-- Strict remains the default. The opt-in is a production operator decision, not a role grant.
+\if :{?managed_owner_profile}
+\else
+  \set managed_owner_profile strict
+\endif
+SELECT set_config('starfetch.managed_owner_profile', :'managed_owner_profile', false) \gset sf_discard_
 SELECT set_config('starfetch.authz_role', :'authz_role', false),
        set_config('starfetch.app_role', :'app_role', false),
        set_config('starfetch.cli_role', :'cli_role', false),
@@ -20,6 +26,8 @@ DECLARE
   app_r text := current_setting('starfetch.app_role');
   cli_r text := current_setting('starfetch.cli_role');
   aud_r text := current_setting('starfetch.auditor_role');
+  profile text := current_setting('starfetch.managed_owner_profile');
+  neon_owner_accepted boolean := false;
   diffs text[] := '{}';
   r record; who text; p text; t text;
   read_only text[] := '{}';  -- unguarded tables the custody guards read (SELECT only)
@@ -31,6 +39,9 @@ DECLARE
   auditor_fns text[] := ARRAY['admin_authz.verify_ledger(bigint,bigint)', 'admin_authz.reconcile()', 'admin_authz.ledger_entries(bigint,integer)',
                               'admin_authz.a7_monitor_stats()'];
 BEGIN
+  IF profile NOT IN ('strict', 'neon-break-glass-v1') THEN
+    RAISE EXCEPTION 'AUTHZ_PRIVILEGES_REFUSED: unknown managed_owner_profile';
+  END IF;
   -- Phase A3: once its migration exists, the A3 tables are protected too (custody SELECT + custody guard).
   IF to_regclass('public.investment_accounts') IS NOT NULL THEN
     protected := protected || ARRAY['investment_account_backfill_runs', 'investment_accounts', 'investment_account_quarantine',
@@ -173,9 +184,91 @@ BEGIN
             WHERE am.roleid = (SELECT oid FROM pg_roles WHERE rolname = z) LOOP
     IF r.i THEN diffs := diffs || format('%s inherits the rights of %s (membership must be INHERIT FALSE)', r.m, z); END IF;
     IF NOT r.s AND NOT r.i AND (has_schema_privilege(r.m, 'admin_authz', 'USAGE') OR has_schema_privilege(r.m, 'admin_authz', 'CREATE')) THEN
-      diffs := diffs || format('custody member %s has its own privilege on schema admin_authz', r.m);
+      -- Neon grants its default owner global read/write via cloud_admin -> neon_superuser.
+      -- This is REAL access, not a false positive. Permit only the explicitly approved
+      -- break-glass owner and exact managed membership path; never a direct custody ACL,
+      -- CREATE on custody schema, inherited custody role, or a privileged runtime role.
+      IF profile = 'neon-break-glass-v1'
+         AND r.m = 'neondb_owner' AND r.m = session_user AND r.m = current_user
+         AND r.m = (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database())
+         AND z = 'starfetch_authz' AND app_r = 'starfetch_app' AND cli_r = 'starfetch_admin_cli'
+         AND aud_r = 'starfetch_admin_auditor'
+         AND NOT has_schema_privilege(r.m, 'admin_authz', 'CREATE')
+         AND EXISTS (
+           SELECT 1 FROM pg_auth_members am
+           JOIN pg_roles member_role ON member_role.oid = am.member
+           JOIN pg_roles granted_role ON granted_role.oid = am.roleid
+           JOIN pg_roles grantor_role ON grantor_role.oid = am.grantor
+           WHERE member_role.rolname = r.m AND granted_role.rolname = 'neon_superuser'
+             AND grantor_role.rolname = 'cloud_admin'
+             AND NOT am.admin_option AND am.inherit_option AND am.set_option
+         )
+         AND 2 = (
+           SELECT count(DISTINCT granted_role.rolname) FROM pg_auth_members am
+           JOIN pg_roles member_role ON member_role.oid = am.member
+           JOIN pg_roles granted_role ON granted_role.oid = am.roleid
+           JOIN pg_roles grantor_role ON grantor_role.oid = am.grantor
+           WHERE member_role.rolname = 'neon_superuser'
+             AND granted_role.rolname IN ('pg_read_all_data', 'pg_write_all_data')
+             AND grantor_role.rolname = 'cloud_admin'
+             AND am.admin_option AND am.inherit_option AND am.set_option
+             AND pg_has_role(r.m, granted_role.rolname, 'USAGE')
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_namespace n
+           CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+           WHERE n.nspname = 'admin_authz'
+             AND NOT (
+               a.grantor = n.nspowner AND (
+                 a.grantee = n.nspowner OR
+                 (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = aud_r)
+                   AND a.privilege_type = 'USAGE' AND NOT a.is_grantable)
+               )
+             )
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_class c
+           CROSS JOIN LATERAL aclexplode(c.relacl) a
+           WHERE c.relnamespace = 'admin_authz'::regnamespace AND a.grantee <> (SELECT oid FROM pg_roles WHERE rolname = z)
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+           CROSS JOIN LATERAL aclexplode(att.attacl) a
+           WHERE c.relnamespace = 'admin_authz'::regnamespace AND a.grantee <> (SELECT oid FROM pg_roles WHERE rolname = z)
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+           WHERE p.pronamespace = 'admin_authz'::regnamespace AND NOT (
+             a.grantee = (SELECT oid FROM pg_roles WHERE rolname = z) OR
+             (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = aud_r)
+               AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)
+           )
+         )
+         AND 5 = (SELECT count(*) FROM pg_roles WHERE rolname IN
+           (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner'))
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_roles runtime_role
+           CROSS JOIN pg_roles privileged_role
+           WHERE runtime_role.rolname IN (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner')
+             AND privileged_role.rolname IN (r.m, z, 'neon_superuser', 'pg_read_all_data', 'pg_write_all_data')
+             AND (pg_has_role(runtime_role.oid, privileged_role.oid, 'USAGE')
+                  OR pg_has_role(runtime_role.oid, privileged_role.oid, 'SET'))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_roles p WHERE p.rolname IN (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner')
+             AND (p.rolsuper OR has_schema_privilege(p.oid, 'admin_authz', 'CREATE')
+                  OR (p.rolname <> aud_r AND has_schema_privilege(p.oid, 'admin_authz', 'USAGE')))
+         )
+      THEN
+        neon_owner_accepted := true;
+      ELSE
+        diffs := diffs || format('custody member %s has its own privilege on schema admin_authz', r.m);
+      END IF;
     END IF;
   END LOOP;
+  IF profile = 'neon-break-glass-v1' AND NOT neon_owner_accepted THEN
+    diffs := diffs || 'approved Neon managed-owner profile could not be verified'::text;
+  END IF;
   -- Guards installed and enabled (tgenabled 'O' = origin/local: fires for every normal session).
   FOREACH t IN ARRAY protected LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_trigger g WHERE g.tgrelid = format('public.%I', t)::regclass AND g.tgname = 'zz_authz_evidence_guard' AND g.tgenabled = 'O') THEN
@@ -185,7 +278,12 @@ BEGIN
   IF array_length(diffs, 1) IS NOT NULL THEN
     RAISE EXCEPTION 'AUTHZ_PRIVILEGES_MISMATCH (% differences):%', array_length(diffs, 1), E'\n  - ' || array_to_string(diffs, E'\n  - ');
   END IF;
+  IF neon_owner_accepted THEN
+    RAISE WARNING 'NEON_BREAK_GLASS_OWNER: neondb_owner inherits global data read/write; it must never be used by a runtime. Owner isolation is NOT asserted.';
+    RAISE NOTICE 'AUTHZ_PRIVILEGES_VERIFIED_WITH_NEON_BREAK_GLASS: custody role %, % guards enabled; runtime/CLI isolated; managed owner exception recorded', z, array_length(protected, 1);
+  ELSE
   RAISE NOTICE 'AUTHZ_PRIVILEGES_VERIFIED: custody role %, % guards enabled, runtime/CLI have no access to admin_authz, auditor has 3 read-only functions', z, array_length(protected, 1);
+  END IF;
 END
 $$;
 ROLLBACK;
