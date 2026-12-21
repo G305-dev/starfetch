@@ -117,6 +117,17 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     await cleanAdminTables(t.prisma);
     t.redis.store.clear();
     t.clock.set(Date.UTC(2026, 10, 28, 9, 0, 0));
+    // Evidence freshness is deliberately based on real wall time, NOT the synthetic auth clock.
+    // If the test VM/laptop has suspended or its clock drifted, fail with diagnostics; never mint stale
+    // evidence or widen the database's freshness limits to make the test pass.
+    const before = Date.now();
+    const [sample] = await t.prisma.$queryRaw<{ epochMs: string }[]>`
+      SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::text AS "epochMs"`;
+    const after = Date.now();
+    const pg = Number(sample?.epochMs);
+    if (!Number.isFinite(pg) || after < before || after - before > 10_000 || pg < before - 2_000 || pg > after + 2_000) {
+      throw new Error(`AUTHZ_TEST_CLOCK_UNSTABLE: Node before=${before}, PostgreSQL=${pg}, Node after=${after}. Keep the test machine awake and check its clock; no freshness limit changed.`);
+    }
   });
   afterAll(async () => {
     await rt?.$disconnect();
@@ -671,7 +682,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     const rows = await t.prisma.$queryRawUnsafe<Array<{ rel: string; en: string }>>(
       `SELECT c.relname AS rel, t.tgenabled::text AS en FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname = 'zz_authz_evidence_guard' ORDER BY 1`,
     );
-    expect(rows.map((r) => r.rel)).toEqual([
+    expect(rows.map((r) => r.rel).sort()).toEqual([
       'admin_approval_requests',
       // Phase A3 extends the boundary to the investor-account tables (ADMIN_A3_AUTHZ_GUARDS.sql); Phase A4/A5 to the
       // product, investment and ledger tables (ADMIN_A4A5_AUTHZ_GUARDS.sql); Phase A7 to the notification / outbox /
@@ -686,7 +697,10 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       'staff_role_approvals', 'staff_role_assignments', 'staff_sessions', 'staff_step_up_grants',
       // Operational closeout (migration 30, ADMIN_A4A5_AUTHZ_GUARDS.sql 1g6).
       'wht_remittance_batches',
-    ]);
+      // Phase A8/A9 (migration 31, ADMIN_A8A9_AUTHZ_GUARDS.sql): documents, support, exports, settings.
+      'admin_setting_versions', 'document_access_grants', 'report_export_artifacts', 'report_export_jobs', 'report_export_retrievals',
+      'support_internal_notes', 'support_messages', 'support_ticket_events', 'support_tickets',
+    ].sort());
     expect(rows.every((r) => r.en === 'O')).toBe(true);
     const s = await seedActiveStaff(t, email());
     await refusedWith(t.prisma.staffPasswordReset.create({ data: { staffAccountId: s.staffId, tokenHash: hex(), expiresAt: new Date(Date.now() + 1200e3), createdAt: new Date() } }), REQUIRED);

@@ -108,7 +108,7 @@ export const DELIVERY_TRANSITIONS: Record<DeliveryStatus, readonly DeliveryStatu
 
 /**
  * Events produced from committed domain evidence. `source` = the committed fact; recipients are resolved in the same
- * transaction. Extension points (declared, NOT implemented): SUPPORT_REPLY, REPORT_READY, MATURITY_REMINDER (needs an
+ * transaction. SUPPORT_REPLY is produced by A8 support responses. Extension points (declared, NOT implemented): REPORT_READY, MATURITY_REMINDER (needs an
  * approved lead time — settings.maturityReminderLeadDays stays null until approved).
  */
 export const EVENT_TYPES = {
@@ -126,9 +126,10 @@ export const EVENT_TYPES = {
   REDEMPTION_SETTLED: { audience: 'INVESTOR', source: 'INVESTMENT_REDEMPTION approval executed: journal posted' },
   ROLLOVER_SETTLED: { audience: 'INVESTOR', source: 'INVESTMENT_ROLLOVER approval executed' },
   INTEREST_PAID: { audience: 'INVESTOR', source: 'INTEREST_PAYMENT_SETTLEMENT approval executed: journal posted' },
+  SUPPORT_REPLY: { audience: 'INVESTOR', source: 'A8 staff support response committed (the ticket investor; needs an approved SUPPORT_REPLY template)' },
 } as const;
 export type EventType = keyof typeof EVENT_TYPES;
-export const DECLARED_EXTENSION_EVENTS = ['SUPPORT_REPLY', 'REPORT_READY', 'MATURITY_REMINDER'] as const;
+export const DECLARED_EXTENSION_EVENTS = ['REPORT_READY', 'MATURITY_REMINDER'] as const;
 
 /** Approved actions → the investor event they produce (only when the execution actually committed the fact). */
 export const ACTION_EVENTS: Partial<Record<string, EventType>> = {

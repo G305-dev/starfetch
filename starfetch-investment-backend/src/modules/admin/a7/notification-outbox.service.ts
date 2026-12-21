@@ -106,6 +106,27 @@ export class NotificationOutboxService {
     });
   }
 
+  /**
+   * Phase A8: a staff support response committed in this transaction → the ticket's investor (deduplicated per message).
+   * Returns what happened: NOT_PRODUCED (events off), TEMPLATE_NOT_APPROVED (no approved SUPPORT_REPLY template — the
+   * event row records `undeliverable`), or QUEUED (in-app delivered; e-mail queued when enabled).
+   */
+  async supportReplied(tx: Tx, msg: { id: string }, ticket: { reference: string; investorUserId: string }, now: Date): Promise<'QUEUED' | 'NOT_PRODUCED' | 'TEMPLATE_NOT_APPROVED'> {
+    if (!this.enabled) return 'NOT_PRODUCED';
+    await this.record(tx, {
+      eventType: 'SUPPORT_REPLY',
+      sourceType: 'support_message',
+      sourceId: msg.id,
+      approvalRequestId: null,
+      dedupeKey: `SUPPORT_REPLY:${msg.id}`,
+      data: { reference: ticket.reference },
+      recipients: { kind: 'INVESTOR', ids: [ticket.investorUserId] },
+      now,
+    });
+    const ev = await tx.notificationEvent.findUnique({ where: { dedupeKey: `SUPPORT_REPLY:${msg.id}` }, select: { recipientCount: true } });
+    return ev && ev.recipientCount > 0 ? 'QUEUED' : 'TEMPLATE_NOT_APPROVED';
+  }
+
   // ── Domain events (A3 / A4 / A5 facts committed by the approval being executed) ─────────────────────────────
 
   private async domainEvent(tx: Tx, req: ApprovalRow, now: Date): Promise<void> {

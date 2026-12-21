@@ -1,7 +1,7 @@
 {
  "contract": "ADMIN_A6_A7_OPENAPI.json",
  "contractVersion": "0.6.0-a6a7",
- "contractSha256": "c1d1cc44da0d8885ff8ec22c1640b6561e02c336bd912e2e051f506ccd6a5404",
+ "contractSha256": "f944bd41f2e45666d35c4130cadf9176b3f2ed09c8c40aa6c4a7dd3f63ca56c4",
  "generatedBy": "docs/admin/tools/gen-a6a7-fixtures.py",
  "provenance": "Captured from restricted-role sandbox e2e runs (synthetic staff, investors, ledger data). Not production data. Token values are placeholders. Each fixture validated strictly against the contract and checked semantically.",
  "fixtures": {

@@ -2820,6 +2820,7 @@ components:
           - REDEMPTION_SETTLED
           - ROLLOVER_SETTLED
           - INTEREST_PAID
+          - SUPPORT_REPLY
           - null
         system:
           type: boolean
@@ -3067,6 +3068,7 @@ components:
           - REDEMPTION_SETTLED
           - ROLLOVER_SETTLED
           - INTEREST_PAID
+          - SUPPORT_REPLY
           - null
         system:
           type: boolean
@@ -6567,8 +6569,10 @@ x-starfetch-event-types:
 - type: INTEREST_PAID
   audience: INVESTOR
   source: 'INTEREST_PAYMENT_SETTLEMENT approval executed: journal posted'
+- type: SUPPORT_REPLY
+  audience: INVESTOR
+  source: A8 staff support response committed (the ticket investor; needs an approved SUPPORT_REPLY template)
 x-starfetch-declared-extension-events:
-- SUPPORT_REPLY
 - REPORT_READY
 - MATURITY_REMINDER
 x-starfetch-template-variables:

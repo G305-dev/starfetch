@@ -28,6 +28,7 @@ DECLARE
   aud_r text := current_setting('starfetch.auditor_role');
   profile text := current_setting('starfetch.managed_owner_profile');
   neon_owner_accepted boolean := false;
+  managed_runtime_roles text[] := ARRAY[app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner'];
   diffs text[] := '{}';
   r record; who text; p text; t text;
   read_only text[] := '{}';  -- unguarded tables the custody guards read (SELECT only)
@@ -117,6 +118,24 @@ BEGIN
                       WHERE tg.tgrelid = format('public.%I', t)::regclass AND tg.tgname = 'zz_authz_evidence_guard' AND tg.tgenabled = 'O'
                         AND p.pronamespace = 'admin_authz'::regnamespace) THEN
         diffs := diffs || format('%s.zz_authz_evidence_guard missing or still the fail-closed placeholder (run ADMIN_A7_AUTHZ_GUARDS.sql)', t);
+      END IF;
+    END LOOP;
+  END IF;
+  -- Require the export worker in the managed-owner audit once migration 31 is installed.
+  -- Also audit it on m30 if it has already been provisioned for a future migration.
+  IF to_regclass('public.admin_setting_versions') IS NOT NULL
+      OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'starfetch_export_worker') THEN
+    managed_runtime_roles := managed_runtime_roles || 'starfetch_export_worker'::text;
+  END IF;
+  -- Phase A8/A9: once migration 31 exists, its nine tables are protected too (placeholder = difference until
+  -- ADMIN_A8A9_AUTHZ_GUARDS.sql runs).
+  IF to_regclass('public.admin_setting_versions') IS NOT NULL THEN
+    protected := protected || ARRAY['document_access_grants', 'support_tickets', 'support_messages', 'support_internal_notes', 'support_ticket_events', 'report_export_jobs', 'report_export_artifacts', 'report_export_retrievals', 'admin_setting_versions'];
+    FOREACH t IN ARRAY ARRAY['document_access_grants', 'support_tickets', 'support_messages', 'support_internal_notes', 'support_ticket_events', 'report_export_jobs', 'report_export_artifacts', 'report_export_retrievals', 'admin_setting_versions'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_trigger tg JOIN pg_proc p ON p.oid = tg.tgfoid
+                      WHERE tg.tgrelid = format('public.%I', t)::regclass AND tg.tgname = 'zz_authz_evidence_guard' AND tg.tgenabled = 'O'
+                        AND p.pronamespace = 'admin_authz'::regnamespace) THEN
+        diffs := diffs || format('%s.zz_authz_evidence_guard missing or still the fail-closed placeholder (run ADMIN_A8A9_AUTHZ_GUARDS.sql)', t);
       END IF;
     END LOOP;
   END IF;
@@ -244,20 +263,33 @@ BEGIN
                AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)
            )
          )
-         AND 5 = (SELECT count(*) FROM pg_roles WHERE rolname IN
-           (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner'))
+         AND cardinality(managed_runtime_roles) = (
+           SELECT count(*) FROM pg_roles WHERE rolname = ANY (managed_runtime_roles)
+         )
          AND NOT EXISTS (
            SELECT 1 FROM pg_roles runtime_role
            CROSS JOIN pg_roles privileged_role
-           WHERE runtime_role.rolname IN (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner')
+           WHERE runtime_role.rolname = ANY (managed_runtime_roles)
              AND privileged_role.rolname IN (r.m, z, 'neon_superuser', 'pg_read_all_data', 'pg_write_all_data')
              AND (pg_has_role(runtime_role.oid, privileged_role.oid, 'USAGE')
                   OR pg_has_role(runtime_role.oid, privileged_role.oid, 'SET'))
          )
          AND NOT EXISTS (
-           SELECT 1 FROM pg_roles p WHERE p.rolname IN (app_r, cli_r, aud_r, 'starfetch_notification_worker', 'starfetch_account_provisioner')
+           SELECT 1 FROM pg_roles p WHERE p.rolname = ANY (managed_runtime_roles)
              AND (p.rolsuper OR has_schema_privilege(p.oid, 'admin_authz', 'CREATE')
                   OR (p.rolname <> aud_r AND has_schema_privilege(p.oid, 'admin_authz', 'USAGE')))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_roles x
+           WHERE x.rolname = 'starfetch_export_worker'
+             AND (NOT x.rolcanlogin OR x.rolinherit OR x.rolsuper OR x.rolbypassrls OR x.rolcreaterole
+                  OR x.rolcreatedb OR x.rolreplication OR EXISTS (
+               SELECT 1 FROM pg_auth_members m WHERE m.member = x.oid OR
+                 (m.roleid = x.oid AND NOT (
+                   m.member = (SELECT datdba FROM pg_database WHERE datname = current_database())
+                   AND m.grantor = 10::oid AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option
+                 ))
+             ))
          )
       THEN
         neon_owner_accepted := true;

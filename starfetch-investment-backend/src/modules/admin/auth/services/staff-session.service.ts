@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../../infrastructure/database/prisma.service';
@@ -10,6 +10,7 @@ import { sha256Hex } from '../../crypto/tokens';
 import { PermissionResolver } from '../../rbac/permission.resolver';
 import { AuthzEvidenceService } from '../../authz/authz-evidence.service';
 import { ts } from '../../authz/authz-evidence';
+import { A8A9_SESSION_LIMITS, SessionLimitsProvider } from '../../a8a9/a8a9-session-limits';
 
 type Tx = Prisma.TransactionClient;
 
@@ -55,7 +56,21 @@ export class StaffSessionService {
     private readonly permissions: PermissionResolver,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
     private readonly evidence: AuthzEvidenceService,
+    /** Phase A9: approved security settings (cached ≤ 30 s). Absent → the code floors. Can only SHORTEN the limits. */
+    @Optional() @Inject(A8A9_SESSION_LIMITS) private readonly limitsProvider?: SessionLimitsProvider,
   ) {}
+
+  /** min(code floor, approved A9 security setting) in seconds; any failure → the floors (fail safe = never longer). */
+  private async limits(): Promise<{ idleSeconds: number; absoluteSeconds: number }> {
+    const floors = { idleSeconds: ADMIN_POLICY.sessionIdleSeconds, absoluteSeconds: ADMIN_POLICY.sessionAbsoluteSeconds };
+    if (!this.limitsProvider) return floors;
+    try {
+      const l = await this.limitsProvider.limits();
+      return { idleSeconds: Math.min(floors.idleSeconds, l.idleSeconds), absoluteSeconds: Math.min(floors.absoluteSeconds, l.absoluteSeconds) };
+    } catch {
+      return floors;
+    }
+  }
 
   /**
    * Issues a session INSIDE the caller's transaction. The staff row is locked
@@ -80,8 +95,9 @@ export class StaffSessionService {
     }
     const { token, hash } = this.crypto.newToken();
     const ip = this.crypto.ipClass(input.clientIp);
-    const absolute = addSeconds(input.now, ADMIN_POLICY.sessionAbsoluteSeconds);
-    const idle = addSeconds(input.now, ADMIN_POLICY.sessionIdleSeconds);
+    const lim = await this.limits();
+    const absolute = addSeconds(input.now, lim.absoluteSeconds);
+    const idle = addSeconds(input.now, lim.idleSeconds);
     const sessionId = randomUUID();
     // A2-FAS: callers reach issue() only after password + TOTP verification; the evidence states exactly that.
     const authzEvidence = this.evidence.seal('staff_sessions', 'I', sessionId, {
@@ -169,7 +185,7 @@ export class StaffSessionService {
    */
   async touch(ctx: AdminSessionContext): Promise<void> {
     const now = this.clock.now();
-    const target = addSeconds(now, ADMIN_POLICY.sessionIdleSeconds);
+    const target = addSeconds(now, (await this.limits()).idleSeconds);
     const idle = target < ctx.absoluteExpiresAt ? target : ctx.absoluteExpiresAt;
     const updated = await this.prisma.staffSession.updateMany({
       where: { id: ctx.sessionId, revokedAt: null, idleExpiresAt: { gt: now, lt: idle } },

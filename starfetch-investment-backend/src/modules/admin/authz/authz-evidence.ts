@@ -74,7 +74,16 @@ export type EvidenceTable =
   | 'notification_settings_versions'
   | 'notification_events'
   // Operational closeout, migration 30 (ADMIN_A4A5_AUTHZ_GUARDS.sql 1g6)
-  | 'wht_remittance_batches';
+  | 'wht_remittance_batches'
+  // Phase A8/A9, migration 31 (ADMIN_A8A9_AUTHZ_GUARDS.sql)
+  | 'document_access_grants'
+  | 'support_tickets'
+  | 'support_messages'
+  | 'support_internal_notes'
+  | 'support_ticket_events'
+  | 'report_export_jobs'
+  | 'report_export_retrievals'
+  | 'admin_setting_versions';
 
 export interface EvidenceClaim {
   v: 1;

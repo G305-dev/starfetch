@@ -99,7 +99,7 @@ def main(dirs):
             json.dump(fx, fh, indent=1, ensure_ascii=False)
             fh.write('\n')
     index = {'contract': 'ADMIN_A6_A7_OPENAPI.json', 'contractVersion': doc['info']['version'],
-             'contractSha256': hashlib.sha256(open(DOC_PATH, 'rb').read()).hexdigest(),
+             'contractSha256': hashlib.sha256(open(DOC_PATH, 'rb').read().replace(b'\r\n', b'\n')).hexdigest(),
              'fixtures': {n: {'operation': f['operation'], 'status': f['status'], 'description': f['description']} for n, f in fixtures.items()}}
     with open(os.path.join(OUT_DIR, 'index.json'), 'w', encoding='utf-8', newline='\n') as fh:
         json.dump(index, fh, indent=1, ensure_ascii=False)

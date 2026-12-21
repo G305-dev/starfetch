@@ -88,7 +88,7 @@ def main(write_matrix):
             problems.append(f'{r["operationId"]}: no 2xx fixture')
     if not any(f['operationId'] == 'publishCampaign' and f['status'] == 422 for f in fx.values()):
         problems.append('publishCampaign: no 422 fixture')
-    sha = hashlib.sha256(open(DOC_PATH, 'rb').read()).hexdigest()
+    sha = hashlib.sha256(open(DOC_PATH, 'rb').read().replace(b'\r\n', b'\n')).hexdigest()
     index = json.load(open(os.path.join(DIR, 'index.json'), encoding='utf-8'))
     combined = json.load(open(os.path.join(ADMIN, 'ADMIN_A6_A7_FIXTURES.json'), encoding='utf-8'))
     if set(index['fixtures']) != set(fx) or combined['fixtures'] != fx:

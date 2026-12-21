@@ -317,9 +317,14 @@ BEGIN
     SELECT "admin_authz"."a7_written_now"(r.xmin) INTO ok FROM public."admin_approval_requests" r WHERE r."id" = NEW."approvalRequestId";
   ELSIF NEW."sourceType" = 'bank_statement' AND NEW."eventType" = 'RECONCILIATION_EXCEPTIONS' THEN
     SELECT "admin_authz"."a7_written_now"(s.xmin) INTO ok FROM public."bank_statements" s WHERE s."id"::text = NEW."sourceId";
+  ELSIF NEW."sourceType" = 'support_message' AND NEW."eventType" = 'SUPPORT_REPLY' AND to_regclass('public.support_messages') IS NOT NULL THEN
+    -- Phase A8 (migration 31): a staff reply committed in this transaction. Dynamic so this script still installs before
+    -- migration 31; custody SELECT on support_messages is granted by ADMIN_A8A9_AUTHZ_GUARDS.sql (until then: refused).
+    EXECUTE 'SELECT "admin_authz"."a7_written_now"(m.xmin) FROM public."support_messages" m WHERE m."id"::text = $1 AND m."authorKind" = ''STAFF'''
+      INTO ok USING NEW."sourceId";
   END IF;
   IF ok IS NOT TRUE THEN
-    PERFORM "admin_authz"."a4a5_refuse"('a notification event is recorded only in the transaction that committed its source (approval or statement import)');
+    PERFORM "admin_authz"."a4a5_refuse"('a notification event is recorded only in the transaction that committed its source (approval, statement import or staff support reply)');
   END IF;
   RETURN NEW;
 END;

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { cleanA4A5Tables } from './a4a5-cleanup';
 import { cleanA7Tables } from './a7-cleanup';
+import { cleanA8A9Tables } from './a8a9-cleanup';
 
 /**
  * Phase A3 — synthetic test cleanup ONLY (called from the identity-verified cleanDatabase / cleanAdminTables
@@ -24,6 +25,7 @@ export async function cleanA3Tables(tx: Prisma.TransactionClient): Promise<void>
   const present = await tx.$queryRaw<Array<{ ok: boolean }>>`SELECT to_regclass('public.investment_accounts') IS NOT NULL AS ok`;
   if (!present[0]?.ok) return;
   // Phase A7 rows reference users, staff, approvals and products (RESTRICT): emptied before everything else.
+  await cleanA8A9Tables(tx);
   await cleanA7Tables(tx);
   // Phase A4/A5 rows reference A3 accounts and bank records (RESTRICT): emptied first.
   await cleanA4A5Tables(tx);

@@ -110,6 +110,12 @@ export interface ApprovalTargetHandler {
    * Can only add restrictions, never remove an A2 rule.
    */
   checkerBlock?(tx: Tx, req: RequestRow, staffId: string): Promise<string | null>;
+  /**
+   * A8/A9 reviewer-only projection for GET /approvals/:id. Never used by the list or mutation views.
+   * An owning handler must enforce its own feature, viewer permission and source entitlement.
+   * Null = do not disclose the payload (the original action-only details remain).
+   */
+  reviewDetails?(tx: Tx, req: RequestRow, viewerId: string, viewerPermissions: readonly string[]): Promise<Record<string, unknown> | null>;
 }
 
 /** Phase A3: a direct (non maker-checker) step-up operation owned by a feature module, e.g. bank-detail verification. */
@@ -1177,8 +1183,23 @@ export class ApprovalService {
       select: { occurredAt: true, action: true, actorKind: true, actorStaffId: true, outcome: true, reasonCode: true },
       take: 50,
     });
+    const permissions = await this.resolver.resolve(viewerId);
+    const view = await this.view(row, viewerId, permissions.permissions, permissions.roles);
+    const handler = this.handlerFor(row.action);
+    if (handler?.reviewDetails) {
+      const review = await handler.reviewDetails(this.prisma as unknown as Tx, row, viewerId, permissions.permissions);
+      if (review) view.details = review;
+      else {
+        // No safe review = no approval offer. Existing reject/cancel policy is unchanged.
+        const viewer = view.viewer as { canApprove: boolean; blockedReason: string | null };
+        if (viewer.canApprove) {
+          viewer.canApprove = false;
+          viewer.blockedReason = 'INDEPENDENT_ACTOR_REQUIRED';
+        }
+      }
+    }
     return {
-      ...(await this.view(row, viewerId)),
+      ...view,
       history: history.map((h) => ({ occurredAt: utc(h.occurredAt), action: h.action, actorKind: h.actorKind, actorStaffId: h.actorStaffId, outcome: h.outcome, reasonCode: h.reasonCode })),
     };
   }

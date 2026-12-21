@@ -3,6 +3,8 @@ import { MfaKeyring } from '../crypto/mfa-secret.cipher';
 import { parseRecoveryAuthorityConfig, RecoveryAuthorityConfig } from '../governance/recovery-authority';
 import { A4A5Config, parseA4A5Config } from '../a4a5/a4a5-config';
 import { A7Config, parseA7Config } from '../a7/a7-config';
+import { A8A9Config, parseA8A9Config } from '../a8a9/a8a9-config';
+import { A8A9Feature } from '../a8a9/a8a9.constants';
 
 /**
  * Admin activation and secret configuration (A1 item 1).
@@ -226,6 +228,8 @@ export class AdminConfigService {
   readonly a4a5: A4A5Config;
   /** Phase A7 notification / campaign / outbox / dispatch flags (see a7-config.ts). */
   readonly a7: A7Config;
+  /** Phase A8/A9 gates (see a8a9-config.ts). */
+  readonly a8a9: A8A9Config;
 
   constructor() {
     this.runtime = parseAdminRuntime(process.env);
@@ -243,6 +247,10 @@ export class AdminConfigService {
     this.a7 = parseA7Config(process.env);
     if (this.a7.problems.length > 0) {
       this.logger.error(`ADMIN_A7_MISCONFIGURED: affected A7 features stay off. Invalid: ${this.a7.problems.join(', ')}`);
+    }
+    this.a8a9 = parseA8A9Config(process.env);
+    if (this.a8a9.problems.length > 0) {
+      this.logger.error(`ADMIN_A8A9_MISCONFIGURED: affected A8/A9 features stay off. Invalid: ${this.a8a9.problems.join(', ')}`);
     }
     if (this.recoveryAuthority.state === 'disabled' && this.recoveryAuthority.problems.length > 0) {
       this.logger.error(`ADMIN_EMERGENCY_RECOVERY_MISCONFIGURED: emergency recovery stays disabled. Invalid: ${this.recoveryAuthority.problems.join(', ')}`);
@@ -289,6 +297,11 @@ export class AdminConfigService {
   /** Phase A7: outbox events from committed domain evidence (independent of the admin notification routes). */
   get notificationEventsEnabled(): boolean {
     return this.a7.events;
+  }
+
+  /** Phase A8/A9: one gate (exactly approved-v1) AND the A2 governance flag (decisions use the Approval Center). */
+  a8a9Enabled(feature: A8A9Feature): boolean {
+    return this.governanceEnabled && this.a8a9.effective[feature];
   }
 
   /** Secrets for an enabled runtime. Callers run only behind the service-auth guard. */

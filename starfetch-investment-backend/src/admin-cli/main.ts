@@ -30,6 +30,7 @@ import { RecoveryCodeHasher } from '../modules/admin/crypto/recovery-code.hasher
 import { AuthzEvidenceSealer } from '../modules/admin/authz/authz-evidence';
 import { BackfillError, BackfillSummary, runAccountBackfill, verifyAccountBackfill } from '../modules/admin/investor-accounts/account-backfill';
 import { NotificationWorkerError, runNotificationWorker } from '../modules/admin/a7/notification-worker';
+import { ExportWorkerError, runExportWorker } from '../modules/admin/a8a9/export-worker';
 
 /**
  * Starfetch admin operator CLI (Phase A1). Build, then:
@@ -426,6 +427,13 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
       }
       return;
     }
+    case 'exports-run': {
+      // Phase A8: one bounded export pass with its own worker connection (EXPORT_WORKER_DATABASE_URL); no scheduler.
+      if (args.flags.get('once')?.[0] !== 'true') throw new AdminCliError('INVALID_ARGUMENT', 'exports-run requires --once (there is no daemon mode).');
+      const summary = await runExportWorker(process.env, { maxJobs: optionalInt(args, 'max-jobs') });
+      console.log(JSON.stringify(summary));
+      return;
+    }
     case 'purge-nonces': {
       console.log(`Expired nonces deleted: ${await purgeExpiredNonces(db)}`);
       return;
@@ -445,7 +453,7 @@ async function run(args: Args, db: PrismaClient): Promise<void> {
         'Commands: bootstrap | approve-super-admin-definition | bootstrap-reissue | staff-credentials-issue | staff-credentials-reissue | suspend | ' +
           'recovery-authority-describe | recovery-authority-statement | recovery-authority-approve | recovery-authority-request-statement | recovery-authority-request | ' +
           'mfa-key-usage | mfa-reencrypt | mfa-key-retirement-check | purge-nonces | verify-audit-chain | ' +
-          'investment-accounts-backfill | investment-accounts-reconcile | investment-accounts-backfill-verify | notifications-dispatch',
+          'investment-accounts-backfill | investment-accounts-reconcile | investment-accounts-backfill-verify | notifications-dispatch | exports-run --once',
       );
   }
 }
@@ -455,7 +463,7 @@ async function main(): Promise<void> {
   try {
     await run(parse(process.argv.slice(2)), db);
   } catch (e) {
-    if (e instanceof AdminCliError || e instanceof EmergencyRecoveryError || e instanceof NotificationWorkerError) {
+    if (e instanceof AdminCliError || e instanceof EmergencyRecoveryError || e instanceof NotificationWorkerError || e instanceof ExportWorkerError) {
       console.error(`${e.code}: ${e.message}`);
       process.exitCode = 2;
     } else {
