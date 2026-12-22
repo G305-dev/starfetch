@@ -5,6 +5,8 @@ import {A3StepUpDialog} from "@/components/admin/a3/A3StepUpDialog";
 import {useA45Mutation} from "@/components/admin/a4/useA45";
 import {A45_PATH,serializeA45Body} from "@/lib/admin-api/a45-client";
 import {sha256Hex} from "@/lib/admin-api/a2-client";
+import {isWhtAction} from "@/lib/admin-api/wht-070-contract";
+import {canVerifyWht070} from "@/lib/admin-api/wht-change-policy-070";
 import {canVerifyMoneyFlow051} from "@/lib/admin-api/money-flow-051-policy";
 import {validateA45Body} from "@/lib/admin-api/a45-body";
 import type {ApprovalView} from "@/lib/admin-api/a2-contracts";
@@ -15,7 +17,7 @@ type Status={approvalRequestId:string;requestPayloadHash:string;requestVersion:n
 /** Independent verification records what was reviewed; it never approves or moves money. */
 export function MoneyFlowVerification051({approval,actor,permissions,status,onChanged}:{approval:ApprovalView;actor:string;permissions:readonly string[];status:Status;onChanged:()=>void}){
  const [reason,setReason]=useState("");const [review,setReview]=useState<Write45|null>(null);const [challenge,setChallenge]=useState(false);
- const mutation=useA45Mutation();const permitted=canVerifyMoneyFlow051(status,approval,actor,permissions);
+ const mutation=useA45Mutation();const permitted=isWhtAction(approval.action)?canVerifyWht070(status,approval,actor,permissions):canVerifyMoneyFlow051(status,approval,actor,permissions);
  const current=useRef({approval,actor,status,permitted,review,challenge,phase:mutation.phase});current.current={approval,actor,status,permitted,review,challenge,phase:mutation.phase};
  const binding=status.stepUp;
  useEffect(()=>{if(mutation.phase==="applied")onChanged();},[mutation.phase,onChanged]);
@@ -32,7 +34,8 @@ export function MoneyFlowVerification051({approval,actor,permissions,status,onCh
   setChallenge(false);await mutation.submit(frozen,token,false);
  }
  return <section className="mt-4 space-y-2 rounded-lg border border-star-line p-3" aria-label="Independent verification">
-  <h3 className="font-bold">Independent verification</h3>
+  <h3 className="font-bold">{isWhtAction(approval.action)?"Independent verification status":"Independent verification"}</h3>
+  {isWhtAction(approval.action)&&<p>Backend verification eligibility: {status.canVerify?"eligible":"not eligible"}.</p>}
   <p className="text-xs">A verifier must review figures and evidence before a different approver decides. Verification does not move money.</p>
   {status.verification?<p>Verified by staff {status.verification.verifiedByStaffId} at {status.verification.verifiedAt}.</p>:<p>Not yet verified.</p>}
   {status.blockers.length>0&&<p className="text-xs">Blocked: {status.blockers.join(", ")}</p>}

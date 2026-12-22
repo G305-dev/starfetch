@@ -1,0 +1,21 @@
+/** Draft-only local contract tests: no route dispatch, signed BFF, or backend calls. */
+import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+import {validWhtPrepare,validWhtChange,WHT_ACTIONS} from "../lib/admin-api/wht-070-contract";
+import {matchWhtWrite,whtPath,WHT_CHANGE,WHT_PREPARE} from "../lib/admin-api/wht-070-operations";
+const f=JSON.parse(readFileSync("tests/a45/contract-070/ADMIN_A4_A5_FIXTURES.json","utf8")).fixtures;
+const body=(key:string)=>f[key].body.request.body;
+for(const k of ["prepareWhtRemittanceBatch.201","prepareWhtRemittanceBatch.422.stale","prepareWhtRemittanceBatch.422.production"])assert.equal(validWhtPrepare(body(k)),true,k);
+for(const k of ["requestWhtRemittanceChange.202.authorize","requestWhtRemittanceChange.202.settle","requestWhtRemittanceChange.202.correction","requestWhtRemittanceChange.422.production"])assert.equal(validWhtChange(body(k)),true,k);
+const prep=body("prepareWhtRemittanceBatch.201"),auth=body("requestWhtRemittanceChange.202.authorize"),settle=body("requestWhtRemittanceChange.202.settle");
+for(const v of [{...prep,expectedAmountMinor:155821},{...prep,periodStart:"2027-02-30"},{...prep,periodStart:"2027-07-01"},{...prep,extra:"unexpected"}])assert.equal(validWhtPrepare(v),false);
+for(const v of [{...auth,reason:" short "},{...auth,action:"WHT_REMITTANCE_OTHER"},{...auth,extra:"unexpected"},{...settle,evidence:{...settle.evidence,valueDate:"2027-02-30"}}])assert.equal(validWhtChange(v),false);
+assert.equal(validWhtChange({action:"WHT_REMITTANCE_CANCEL",reason:"Schedule was incorrect",reasonCode:"SCHEDULE_ERROR"}),true);
+assert.equal(validWhtChange({action:"WHT_REMITTANCE_SETTLE",reason:"Bank debit was rejected",outcome:"FAILED",failureCode:"PAYMENT_REJECTED",evidenceReference:"SYNTH-REF"}),true);
+assert.equal(WHT_ACTIONS.WHT_REMITTANCE_AUTHORIZE.independentVerification,true);assert.equal(WHT_ACTIONS.WHT_REMITTANCE_CORRECTION.independentVerification,true);
+assert.equal(WHT_ACTIONS.WHT_REMITTANCE_SETTLE.checker,"transactions.settle.verify");
+const id="00000000-0000-4000-8000-000000001101";
+assert.equal(whtPath(WHT_PREPARE,{}),"/finance/wht/remittance-batches");
+assert.equal(whtPath(WHT_CHANGE,{batchId:id}),`/finance/wht/remittance-batches/${id}/change-requests`);
+assert.equal(whtPath(WHT_CHANGE,{batchId:id,extra:"x"}),null);assert.equal(matchWhtWrite("GET",["finance","wht","remittance-batches"]),null);
+console.log("PASS — seven official WHT request bodies and draft-only negative validation; no gateway or signed integration tested.");

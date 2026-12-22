@@ -1,3 +1,4 @@
+import {Audit89} from "@/components/admin/a89/ReadPanels";
 import { ProtectedPage } from "@/components/admin/live/ProtectedPage";
 import { AuditSecurityLive } from "@/components/admin/a2/AuditSecurityLive";
 import { PERMISSIONS } from "@/lib/admin-api/contracts";
@@ -28,6 +29,7 @@ export default function Page() {
   return (
     <ProtectedPage permission={PERMISSIONS.audit}>
       <div className="space-y-8">
+        <Audit89 testMakerEnabled={process.env.NODE_ENV === "development" && process.env.ADMIN_A89_TEST_MAKER_ENABLED === "approved-v1"} testRetrievalEnabled={process.env.NODE_ENV === "development" && process.env.ADMIN_A89_TEST_CSV_RETRIEVAL_ENABLED === "approved-v1"} />
         <AuditSecurityLive />
       </div>
     </ProtectedPage>

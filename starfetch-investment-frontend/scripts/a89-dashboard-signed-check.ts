@@ -1,0 +1,18 @@
+/** Synthetic intercepted transport; no socket or real backend. */
+import {NextRequest} from "next/server";
+import {GET} from "../app/api/admin-gateway/[...segments]/route";
+import {randomBytes} from "node:crypto";
+import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+import {validDashboard89} from "../lib/admin-api/a89-dashboard-validation";
+const env:Record<string,string>={NODE_ENV:"development",ADMIN_STAFF_INTEGRATION_ENABLED:"approved-v1",ADMIN_RELEASE_APPROVED:"true",ADMIN_BACKEND_URL:"http://127.0.0.1:4311",ADMIN_BFF_HMAC_KEY_ID:"test",ADMIN_BFF_HMAC_SECRET:randomBytes(32).toString("base64url"),ADMIN_HOSTNAMES:"admin.a45.test",PUBLIC_HOSTNAMES:"public.a45.test",ADMIN_CLIENT_IP_TRUST:"trusted-proxy",ADMIN_CLIENT_IP_PROXY_HEADER:"x-test-address",ADMIN_CLIENT_IP_PROXY_SECRET:randomBytes(32).toString("base64url"),ADMIN_STAFF_GOVERNANCE_ENABLED:"approved-v1",ADMIN_DASHBOARD_ENABLED:"approved-v1"};
+async function main(){const saved={...process.env},original=globalThis.fetch;Object.assign(process.env,env);const fixture=JSON.parse(readFileSync("tests/a89/contract-080/ADMIN_A8_A9_FIXTURES.json","utf8")).fixtures.DashboardSummary.value;let current:any={data:fixture,meta:{requestId:"synthetic"}},calls=0;
+ globalThis.fetch=(async(url,init)=>{calls++;assert.equal(String(url),"http://127.0.0.1:4311/api/v1/admin/dashboard/summary");assert.equal(init?.method,"GET");const h=new Headers(init?.headers);assert.ok(h.get("x-sf-admin-signature"));assert.equal(h.get("cookie"),"__Host-sf_admin_session=synthetic");assert.equal(h.has("authorization"),false);return new Response(JSON.stringify(current),{status:200,headers:{"content-type":"application/json"}})}) as typeof fetch;
+ try{const headers=new Headers({host:"admin.a45.test","x-test-address":"203.0.113.12","x-sf-origin-verify":env.ADMIN_CLIENT_IP_PROXY_SECRET,cookie:"__Host-sf_admin_session=synthetic"});const route={params:Promise.resolve({segments:["a89","dashboard-summary"]})};const req=new NextRequest("https://admin.a45.test/api/admin-gateway/a89/dashboard-summary",{headers});assert.equal(validDashboard89(current),true);const r=await GET(req,route);assert.equal(r.status,200);assert.deepEqual(await r.json(),current);assert.match(r.headers.get("cache-control")??"",/no-store/);assert.equal(calls,1);
+  for(const flag of ["", "false", "malformed"]){process.env.ADMIN_DASHBOARD_ENABLED=flag;const n:number=calls;assert.equal((await GET(req,route)).status,503);assert.equal(calls,n)}process.env.ADMIN_DASHBOARD_ENABLED="approved-v1";
+  assert.equal((await GET(new NextRequest(req.url+"?x=1",{headers}),route)).status,400);
+  for(const mutate of [(x:any)=>x.data.tiles[0].value=null,(x:any)=>x.data.tiles[1].status="UNKNOWN",(x:any)=>x.data.tiles[7].value="0",(x:any)=>x.data.tiles[7].status="AVAILABLE",(x:any)=>x.data.tiles[1].key=x.data.tiles[0].key,(x:any)=>x.data.tiles[0].currency="NGN",(x:any)=>x.data.tiles[0].extra="hidden"]){current={data:structuredClone(fixture),meta:{}};mutate(current);assert.equal(validDashboard89(current),false);assert.equal((await GET(req,route)).status,502)}
+  const publicHeaders=new Headers(headers);publicHeaders.set("host","public.a45.test");const n:number=calls;assert.notEqual((await GET(new NextRequest(req.url,{headers:publicHeaders}),route)).status,200);assert.equal(calls,n);
+  console.log("PASS A8 dashboard signed gateway, no-store, disabled flags, unknown queries, public host, duplicates and invalid/financial tiles. Synthetic only.");
+ }finally{globalThis.fetch=original;for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved)}}
+main().catch(e=>{console.error(e);process.exitCode=1});

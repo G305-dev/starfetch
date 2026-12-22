@@ -1,3 +1,6 @@
+import {isA89ApprovalAction,validA89ApprovalDetails} from "./a89-step-up-policy";
+import {isWhtAction} from "./wht-070-contract";
+import {validWhtApprovalDetails070} from "./operational-contract-validate";
 /**
  * RUNTIME VALIDATION FOR SECURITY-SENSITIVE RESPONSES.
  *
@@ -171,6 +174,10 @@ export function validateApproval(value: unknown): Validated<ApprovalView> {
   if (value.decisionMode !== "MAKER_CHECKER" && value.decisionMode !== "INDEPENDENT_AUTHORIZATION") {
     return bad("approval decisionMode is not a contract value");
   }
+  if (isA89ApprovalAction(value.action) && !validA89ApprovalDetails(value.details,value.action))
+    return bad("A8/A9 approval details must be strictly redacted");
+  if (isWhtAction(value.action) && !validWhtApprovalDetails070(value.details, value.action))
+    return bad("WHT approval details do not match the redacted 0.7.0 contract");
   if (isA45StepUpAction(value.action) && value.details != null && !validApprovalDetails051(value.details, value.action))
     return bad("financial approval details do not match the 0.5.1 contract");
   if (!isVersion(value.version)) return bad("approval version is not a whole number");
