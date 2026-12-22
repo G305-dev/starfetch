@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import localFont from "next/font/local";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import "./globals.css";
 
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+// Bundle the existing Manrope variable font so builds do not depend on Google Fonts.
+// The included font is distributed under the SIL Open Font License (public/fonts/OFL.txt).
+const manrope = localFont({
+  src: "../public/fonts/Manrope-Variable.ttf",
+  weight: "400 800",
   display: "swap",
   variable: "--font-manrope",
 });

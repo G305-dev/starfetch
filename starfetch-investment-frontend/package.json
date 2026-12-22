@@ -86,7 +86,13 @@
         "test:admin-a45:regression": "node --test tests/a45/regression.cjs",
         "test:admin-a45:browser": "node tests/a45/stage0-browser.cjs",
         "test:admin-a45:all": "npm run test:admin-a45 && npm run typecheck",
-        "test:admin-a45:bff": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a45-stage0-bff-check.ts"
+        "test:admin-a45:bff": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-a45-stage0-bff-check.ts",
+        "test:admin-a45:ops-read": "node scripts/run-a2-strict-typescript-check.cjs scripts/a45ops-synthetic-signed-check.ts",
+        "test:admin-a45:wht-draft": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-070-draft-contract-check.ts",
+        "test:admin-a45:wht-prepare": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-prepare-intent-check.ts && node scripts/run-a2-strict-typescript-check.cjs scripts/wht-prepare-signed-check.ts",
+        "test:admin-a45:wht-prepare-browser": "node tests/a45/wht-prepare-browser.cjs",
+        "test:admin-a45:wht-change-policy": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-change-policy-070-check.ts",
+        "test:admin-a45:wht-change-bff": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-change-signed-check.ts"
     },
     "dependencies": {
         "@types/node": "22.13.10",

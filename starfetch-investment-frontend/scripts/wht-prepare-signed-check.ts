@@ -1,0 +1,31 @@
+/** Actual gateway and signed BFF against an in-memory synthetic service, never a real backend. */
+import {NextRequest} from "next/server";
+import {readFileSync} from "node:fs";
+import {randomBytes,createHash} from "node:crypto";
+import assert from "node:assert/strict";
+import {POST} from "../app/api/admin-gateway/[...segments]/route";
+import {validateCapabilities} from "../lib/admin-api/a2-validate";
+import {validCapabilitiesData051} from "../lib/admin-api/a45-contract-051-validate";
+const fixtures:Record<string,any>=JSON.parse(readFileSync("tests/a45/contract-070/ADMIN_A4_A5_FIXTURES.json","utf8")).fixtures;
+const env:Record<string,string>={NODE_ENV:"development",ADMIN_WHT_PREPARE_SYNTHETIC_TEST_ONLY:"approved-v1",ADMIN_STAFF_INTEGRATION_ENABLED:"approved-v1",ADMIN_RELEASE_APPROVED:"true",ADMIN_BACKEND_URL:"http://127.0.0.1:4311",ADMIN_BFF_HMAC_KEY_ID:"test",ADMIN_BFF_HMAC_SECRET:randomBytes(32).toString("base64url"),ADMIN_HOSTNAMES:"admin.a45.test",PUBLIC_HOSTNAMES:"public.a45.test",ADMIN_CLIENT_IP_TRUST:"trusted-proxy",ADMIN_CLIENT_IP_PROXY_HEADER:"x-test-address",ADMIN_CLIENT_IP_PROXY_SECRET:randomBytes(32).toString("base64url"),ADMIN_STAFF_GOVERNANCE_ENABLED:"approved-v1",ADMIN_INVESTOR_ACCOUNTS_ENABLED:"approved-v1",ADMIN_FINANCIAL_LEDGER_ENABLED:"approved-v1"};
+async function main(){const saved={...process.env},original=globalThis.fetch;Object.assign(process.env,env);delete process.env.ADMIN_A4A5_READ_ONLY_ENABLED;
+ const f=fixtures["prepareWhtRemittanceBatch.201"].body,body=JSON.stringify(f.request.body),path="/finance/wht/remittance-batches",segments=path.slice(1).split("/"),idem="synthetic-idem-key-000001";let calls=0,denied=false,wrong=false,mockFixture="";const seen=new Map<string,string>();
+ const error=(code:string)=>({error:{code,message:"Synthetic refusal",requestId:"synthetic-request-000001"}});
+ globalThis.fetch=(async(url,init)=>{calls++;const h=new Headers(init?.headers),text=String(init?.body??"");assert.equal(String(url),"http://127.0.0.1:4311/api/v1/admin/finance/wht/remittance-batches");assert.equal(init?.method,"POST");assert.ok(h.get("x-sf-admin-signature"));assert.equal(h.get("x-sf-admin-content-sha256"),createHash("sha256").update(text).digest("hex"));assert.equal(h.get("x-sf-admin-client-ip"),"203.0.113.12");assert.equal(h.get("x-csrf-token"),"stage0-csrf");assert.equal(h.get("cookie"),"__Host-sf_admin_session=stage0-session");assert.equal(h.get("idempotency-key"),idem);assert.equal(h.has("origin"),false);
+  let status=201,payload=f.response;if(mockFixture){const v=fixtures[mockFixture].body;status=v.status;payload=v.response}else if(denied){status=403;payload=error("FORBIDDEN")}else if(seen.has(idem)&&seen.get(idem)!==text){status=422;payload=error("IDEMPOTENCY_KEY_REUSED")}else {seen.set(idem,text);if(wrong){payload=structuredClone(f.response);payload.data.amountMinor="1";}}
+  return new Response(JSON.stringify(payload),{status,headers:{"content-type":"application/json"}})}) as typeof fetch;
+ const headers=new Headers({host:"admin.a45.test",origin:"https://admin.a45.test","sec-fetch-site":"same-origin","content-type":"application/json","idempotency-key":idem,"x-test-address":"203.0.113.12","x-sf-origin-verify":env.ADMIN_CLIENT_IP_PROXY_SECRET,cookie:"__Host-sf_admin_session=stage0-session; __Host-sf_admin_csrf=stage0-csrf","x-csrf-token":"stage0-csrf"});
+ const request=(h=headers,b=body)=>new NextRequest("https://admin.a45.test/api/admin-gateway"+path,{method:"POST",headers:h,body:b});
+ const run=(h=headers,b=body)=>POST(request(h,b),{params:Promise.resolve({segments})});
+ try{
+  let r=await run();assert.equal(r.status,201,JSON.stringify(await r.clone().json()));assert.equal(calls,1);assert.match(r.headers.get("cache-control")??"",/no-store/);
+  r=await run();assert.equal(r.status,201);assert.equal(calls,2);
+  const changed={...f.request.body,expectedAmountMinor:"155820"};r=await run(headers,JSON.stringify(changed));assert.equal(r.status,422);assert.equal(calls,3);
+  denied=true;r=await run();assert.equal(r.status,403);assert.equal(calls,4);denied=false;
+  wrong=true;r=await run();assert.equal(r.status,502);assert.equal(calls,5);wrong=false;
+  for(const name of ["prepareWhtRemittanceBatch.422.stale","prepareWhtRemittanceBatch.422.production"]){mockFixture=name;r=await run(headers,JSON.stringify(fixtures[name].body.request.body));assert.equal(r.status,422,name)}mockFixture="";
+  for(const mode of ["csrf","origin","idem","session","ifmatch","flag","inspection","production","remote","host","syntheticFlag","globalRelease"]){const h=new Headers(headers);if(mode==="csrf")h.delete("x-csrf-token");if(mode==="origin")h.set("origin","https://attacker.invalid");if(mode==="idem")h.delete("idempotency-key");if(mode==="session")h.set("cookie","__Host-sf_admin_csrf=stage0-csrf");if(mode==="ifmatch")h.set("if-match",'"1"');if(mode==="flag")process.env.ADMIN_FINANCIAL_LEDGER_ENABLED="false";if(mode==="inspection")process.env.ADMIN_A4A5_READ_ONLY_ENABLED="approved-v1";if(mode==="production")(process.env as Record<string,string|undefined>).NODE_ENV="production";if(mode==="remote")process.env.ADMIN_BACKEND_URL="https://remote.invalid";if(mode==="host")h.set("host","public.a45.test");if(mode==="syntheticFlag")delete process.env.ADMIN_WHT_PREPARE_SYNTHETIC_TEST_ONLY;if(mode==="globalRelease")process.env.ADMIN_RELEASE_APPROVED="false";const n:number=calls;const res=await run(h);assert.notEqual(res.status,201,mode);assert.equal(calls,n,mode);Object.assign(process.env,env);delete process.env.ADMIN_A4A5_READ_ONLY_ENABLED;}
+  const cap=fixtures["getCapabilities.200"].body.response.data;assert.equal(validCapabilitiesData051(cap),true,"0.7 capability fixture must remain accepted");cap.permissions.push("finance.wht.prepare");assert.equal(validateCapabilities(cap).ok,true,"WHT permission must survive capability decoding");
+  console.log("PASS — actual gateway→signed WHT preparation BFF: supplied 201 and two supplied 422 policy/staleness responses, same-key replay, synthetic key conflict, backend permission denial, mismatched receipt, and 12 security/gate negatives; synthetic service only.");
+ }finally{globalThis.fetch=original;for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved)}}
+main().catch(e=>{console.error(e);process.exitCode=1});

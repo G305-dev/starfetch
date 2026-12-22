@@ -1,3 +1,5 @@
+import {isWhtAction} from "./wht-070-contract";
+import {validOperationalResponse} from "./operational-contract-validate";
 /** Stage 0 success validation and financial consistency. Browser receives only declared DTOs. */
 import { A45_UUID, type A45Operation, A45_CHANGE_PERMISSIONS } from "./operations-a45";
 import { operationId051, validResponseSchema051 } from "./a45-contract-051-validate";
@@ -81,8 +83,13 @@ function consistent(v:Row):boolean {
 }
 export function validA45Response(op:A45Operation,status:number,envelope:unknown,params:Record<string,string>,body:Row={},ifMatch:string|null=null,rawQuery=""):boolean {
   if(status!==op.successStatus||!obj(envelope)||!obj(envelope.data)||!obj(envelope.meta)||
-     typeof envelope.meta.requestId!=="string"||!/^[A-Za-z0-9._-]{1,100}$/.test(envelope.meta.requestId)||
-     !operationId051(op.method,op.path)||!validResponseSchema051(operationId051(op.method,op.path)!,status,envelope))return false;
+     typeof envelope.meta.requestId!=="string"||!/^[A-Za-z0-9._-]{1,100}$/.test(envelope.meta.requestId))return false;
+  // WHT was added in 0.7.0; the 0.5.1 schema does not know its actions.
+  // Both 0.7 WHT response types still pass the common consistency checks below.
+  if((op.id==="moneyFlowVerification"||op.id==="moneyFlowVerify")&&isWhtAction(envelope.data.action)){
+    const contractOperation=op.id==="moneyFlowVerify"?"verifyMoneyFlow":"getMoneyFlowVerification";
+    if(!validOperationalResponse("a45",contractOperation,status,envelope))return false;
+  }else if(!operationId051(op.method,op.path)||!validResponseSchema051(operationId051(op.method,op.path)!,status,envelope))return false;
   const v=envelope.data;
   if(status===202){
     const action=op.id==="financeAdjustmentRequest"?"LEDGER_ADJUSTMENT":body.action;

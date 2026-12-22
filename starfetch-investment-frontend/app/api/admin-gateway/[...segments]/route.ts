@@ -1,3 +1,23 @@
+import {matchA89Maker} from "@/lib/admin-api/a89-maker";
+import {handleA89Maker} from "@/lib/admin-api/a89-maker-bff";
+import {documentUrlMatch} from "@/lib/admin-api/a89-document-url";
+import {handleA89DocumentUrl} from "@/lib/admin-api/a89-document-url-bff";
+import {csvMatch} from "@/lib/admin-api/a89-csv";
+import {handleA89Csv} from "@/lib/admin-api/a89-csv-bff";
+import {supportWriteMatch} from "@/lib/admin-api/a89-support-writes";
+import {handleA89SupportWrite} from "@/lib/admin-api/a89-support-writes-bff";
+import {matchA89Read} from "@/lib/admin-api/a89-reads";
+import {handleA89Read} from "@/lib/admin-api/a89-reads-bff";
+import {handleA89Dashboard} from "@/lib/admin-api/a89-dashboard-bff";
+import {handleA7Cancel} from "@/lib/admin-api/a7-cancel-bff";
+import {matchA7ApprovalOperation} from "@/lib/admin-api/a7-approval-operations";
+import {handleA7ApprovalRequest} from "@/lib/admin-api/a7-approval-bff";
+import {matchCampaignPublish,denyCampaignPublish} from "@/lib/admin-api/a7-publish-denial";
+import {matchA7Draft} from "@/lib/admin-api/a7-draft-operations";
+import {handleA7Draft} from "@/lib/admin-api/a7-draft-bff";
+import {handleA7TemplateApprovalRequest} from "@/lib/admin-api/a7-template-approval-bff";
+import {matchA7TemplateWrite} from "@/lib/admin-api/a7-template-write";
+import {handleA7TemplateWrite} from "@/lib/admin-api/a7-template-write-bff";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, liveConfig, upstream } from '@/lib/admin-api/server';
 import type { Permission } from '@/lib/admin-api/contracts';
@@ -6,6 +26,18 @@ import { readCsrfHeader, adminBffHostDenial, denyHeaders } from '@/lib/admin/hos
 import { handleA2Request, matchA2Route } from '@/lib/admin-api/a2-bff';
 import { handleA3Request, matchA3Route } from '@/lib/admin-api/a3-bff';
 import { handleA45Request, matchA45Route } from '@/lib/admin-api/a45-bff';
+import { isPendingOperationalRoute } from '@/lib/admin-api/pending-operational-routes';
+import { matchA6ReadRoute } from '@/lib/admin-api/operations-a6';
+import { handleA6Read } from '@/lib/admin-api/a6-read-bff';
+import { matchA45OpsRead } from '@/lib/admin-api/operations-a45-070-read';
+import { handleA45OpsRead } from '@/lib/admin-api/a45-070-read-bff';
+import { matchA7Read } from '@/lib/admin-api/operations-a7-read';
+import { handleA7Read } from '@/lib/admin-api/a7-read-bff';
+import { matchA7StaffMarkRead } from '@/lib/admin-api/a7-inbox-write';
+import { handleA7StaffMarkRead } from '@/lib/admin-api/a7-inbox-write-bff';
+import { handleWhtPrepare } from '@/lib/admin-api/wht-prepare-bff';
+import { matchWhtWrite, WHT_CHANGE } from '@/lib/admin-api/wht-070-operations';
+import { handleWhtChange } from '@/lib/admin-api/wht-change-bff';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
@@ -84,6 +116,23 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
   const { segments } = await params;
   if (!segments?.length || segments.some(x => !x || !/^[-a-zA-Z0-9_]+$/.test(x))) return fail(404, 'RESOURCE_NOT_FOUND', 'Unknown operation');
 
+  // D-35 manual support intake is unconditionally denied; no upstream call.
+  if (method === "POST" && segments.join("/") === "a89/support/manual-intake")
+    return fail(503, "D35_INTAKE_NOT_APPROVED", "Manual support intake is not approved.");
+
+  if (matchA89Maker(method,segments)) return handleA89Maker(req,segments);
+
+  if (documentUrlMatch(method,segments)) return handleA89DocumentUrl(req,segments);
+
+  if (csvMatch(method,segments)) return handleA89Csv(req,segments);
+
+  if (supportWriteMatch(method,segments)) return handleA89SupportWrite(req,segments);
+
+  if (matchA89Read(method, segments)) return handleA89Read(req,segments);
+
+  // Namespaced BFF alias avoids changing the existing A1 dashboard route.
+  if (method === "GET" && segments.join("/") === "a89/dashboard-summary") return handleA89Dashboard(req);
+
   /**
    * ── PHASE A2 GOVERNANCE SURFACE ─────────────────────────────────────────
    * Checked BEFORE the business allowlist and BEFORE `liveConfig()`, because the
@@ -135,6 +184,48 @@ async function processRequest(req: NextRequest, params: Promise<{ segments: stri
    * disabled phase answers 503 rather than 404: "exists but switched off" is the truth,
    * and "does not exist" is not.
    */
+  if (matchA7StaffMarkRead(method, segments))
+    return handleA7StaffMarkRead(req as unknown as Parameters<typeof handleA7StaffMarkRead>[0], segments);
+
+  if (matchCampaignPublish(method, segments))
+    return denyCampaignPublish(req as unknown as Parameters<typeof denyCampaignPublish>[0]);
+
+  if (matchA7ApprovalOperation(method, segments))
+    return handleA7ApprovalRequest(req as unknown as Parameters<typeof handleA7ApprovalRequest>[0], segments);
+
+  if (["cancelNotificationRequest","cancelCampaign"].includes(matchA7Draft(method, segments)?.operation.operationId ?? ""))
+    return handleA7Cancel(req as unknown as Parameters<typeof handleA7Cancel>[0], segments);
+
+  if (matchA7Draft(method, segments))
+    return handleA7Draft(req as unknown as Parameters<typeof handleA7Draft>[0], segments);
+
+  if (matchA7TemplateWrite(method, segments)?.operation.operationId === "requestTemplateApproval")
+    return handleA7TemplateApprovalRequest(req as unknown as Parameters<typeof handleA7TemplateApprovalRequest>[0], segments);
+
+  if (matchA7TemplateWrite(method, segments))
+    return handleA7TemplateWrite(req as unknown as Parameters<typeof handleA7TemplateWrite>[0], segments);
+
+  if (matchA7Read(method, segments))
+    return handleA7Read(req as unknown as Parameters<typeof handleA7Read>[0], segments);
+
+  // A6 reads have their own signed table and are blocked during A4/A5 inspection.
+  if (matchA6ReadRoute(method, segments))
+    return handleA6Read(req as unknown as Parameters<typeof handleA6Read>[0], segments);
+
+  if (matchA45OpsRead(method, segments))
+    return handleA45OpsRead(req as unknown as Parameters<typeof handleA45OpsRead>[0], segments);
+
+  // Preparation has its own synthetic-only signed BFF; governed changes remain blocked.
+  if (method === 'POST' && segments.join('/') === 'finance/wht/remittance-batches')
+    return handleWhtPrepare(req as unknown as Parameters<typeof handleWhtPrepare>[0], segments);
+
+  if (matchWhtWrite(method, segments)?.id === WHT_CHANGE)
+    return handleWhtChange(req as unknown as Parameters<typeof handleWhtChange>[0], segments);
+
+  // Until signed contract handlers exist, these exact routes remain closed in every mode.
+  if (isPendingOperationalRoute(method, segments))
+    return fail(503, 'FEATURE_UNAVAILABLE', 'This operational integration is not yet available.');
+
   const a45 = matchA45Route(segments, method);
   if (a45) {
     if (!a45.ok) return fail(404, 'RESOURCE_NOT_FOUND', 'Unknown Admin operation');

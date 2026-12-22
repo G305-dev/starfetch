@@ -2,6 +2,7 @@ import { readPhaseGate } from "@/lib/admin-api/a45-bff";
 import { ProtectedPage } from '@/components/admin/live/ProtectedPage';
 import { PERMISSIONS } from '@/lib/admin-api/contracts';
 import { MaturitiesPage } from '@/components/admin/a4/MaturitiesPage';
+import { ObligationsPanel } from '@/components/admin/a6/FinanceReads';
 
 /**
  * MATURITIES — A4
@@ -27,6 +28,7 @@ export default function Page() {
         </div>
       )}
       <MaturitiesPage />
+      <ObligationsPanel />
     </ProtectedPage>
   );
 }

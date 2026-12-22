@@ -14,6 +14,11 @@ async function main(){
   if (!h.get("x-sf-admin-signature") || h.get("x-sf-admin-client-ip")!=="203.0.113.12" ||
       h.get("x-sf-admin-content-sha256")!==createHash("sha256").update(body).digest("hex") ||
       h.get("cookie")!=="__Host-sf_admin_session=stage0-session" || h.has("origin")) throw new Error("signed upstream invariant violated");
+  const path=new URL(String(_url)).pathname;
+  if(init?.method==="GET"&&selected?.operation==="POST /money-flow-verifications"&&/\/money-flow-verifications\/[a-f0-9-]{36}$/i.test(path)){
+   const approvalId=path.split("/").pop();
+   return new Response(JSON.stringify({data:{approvalRequestId:approvalId,action:"INVESTMENT_REDEMPTION"},meta:{requestId:"synthetic-preflight"}}),{status:200,headers:{"content-type":"application/json"}});
+  }
   return new Response(JSON.stringify(selected.response),{status:selected.status,headers:{"content-type":"application/json"}})
  }) as typeof fetch;
  const pass:string[]=[],failed:string[]=[],skipped:string[]=[];
@@ -33,7 +38,7 @@ async function main(){
   const query=new URLSearchParams();if(method==="GET"&&data?.quote)for(const k of op?.query??[]){const value=k==="targetTermVersionId"?data.quote.target?.productTermVersionId:data.quote[k];if(typeof value==="string")query.set(k,value);}
   const request=new NextRequest("https://admin.a45.test/api/admin-gateway"+route+(query.size?"?"+query.toString():""),{method,headers,...(method==="GET"?{}:{body:JSON.stringify(body)})});
   selected=f;const before=calls;const response=isCaps?await handleA2Request(request,{operation:"capabilities"},["governance","capabilities"]):await handleA45Request(request,{gate:op!.gate,operation:op!.id,path:params as Record<string,string>},route.slice(1).split("/"));
-  if(response.status!==f.status||calls!==before+1){failed.push(`${f.file}: expected ${f.status} got ${response.status}; upstream calls ${calls-before}; ${JSON.stringify(await response.json())}`);continue}
+  if(response.status!==f.status||calls!==before+1+(op?.id==="moneyFlowVerify"?1:0)){failed.push(`${f.file}: expected ${f.status} got ${response.status}; upstream calls ${calls-before}; ${JSON.stringify(await response.json())}`);continue}
   const out=await response.json();if(f.status>=400&&out.error?.code!==f.response.error.code){failed.push(`${f.file}: wrong error code ${out.error?.code}`);continue}
   if (f.file === "updateProductDraft.200.json") {
     const missing=new Headers(headers);missing.delete("idempotency-key");const beforeMissing=calls;

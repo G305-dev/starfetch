@@ -1,0 +1,1 @@
+{"extends":"../tsconfig.json","compilerOptions":{"jsx":"react-jsx","noUnusedLocals":false,"noUnusedParameters":false},"include":["a7-shared-approval-ui-check.tsx"]}

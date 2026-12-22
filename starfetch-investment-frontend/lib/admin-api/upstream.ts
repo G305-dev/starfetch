@@ -1,3 +1,11 @@
+import {a89MakerPath} from "./a89-maker";
+import {documentUrlPath} from "./a89-document-url";
+import {csvPath} from "./a89-csv";
+import {supportWritePath} from "./a89-support-writes";
+import {getA89Read,a89ReadPath,type A89ReadId} from "./a89-reads";
+import {getA7ApprovalOperation,a7ApprovalPath} from "./a7-approval-operations";
+import {getA7Draft,a7DraftPath} from "./a7-draft-operations";
+import {getA7TemplateWrite,a7TemplateWritePath} from "./a7-template-write";
 /**
  * THE SIGNED UPSTREAM CLIENT — the single door to David's admin backend.
  *
@@ -78,6 +86,12 @@ import {
   type A45OperationId,
   type A45PathParam,
 } from "./operations-a45";
+
+import { getA6ReadOperation, a6ReadPath } from "./operations-a6";
+import { getA45OpsRead, a45OpsReadPath } from "./operations-a45-070-read";
+import { getA7Read, a7ReadPath } from "./operations-a7-read";
+import { A7_STAFF_MARK_READ, a7StaffMarkReadPath } from "./a7-inbox-write";
+import { WHT_PREPARE, WHT_CHANGE, whtPath } from "./wht-070-operations";
 
 /** Upstream base — the origin and prefix the backend serves the admin API under. */
 export const ADMIN_API_PREFIX = "/api/v1/admin";
@@ -171,12 +185,12 @@ export type AdminCallInput = {
    * precisely so that a phase cannot quietly grow it. `resolveOperation` gained a
    * branch, not a fallback.
    */
-  operation: AdminOperationId | A2OperationId | A3OperationId | A45OperationId;
+  operation: AdminOperationId | A2OperationId | A3OperationId | A45OperationId | "a89.getDashboardSummary" | A89ReadId;
   /**
    * Path parameters. `factorId` (A1); `staffId`/`roleKey`/`approvalId` (A2);
    * `investorId`/`accountId`/`bankDetailsId`/`quarantineId`/`portfolioId` (A3).
    */
-  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>>;
+  params?: { factorId?: string; batchId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>> & Record<string,string|undefined>;
   /** Raw query string WITHOUT the leading `?`. Left raw so the signer sees exactly what is sent. */
   rawQuery?: string;
   body?: string;
@@ -229,7 +243,7 @@ export type AdminCallResult =
  * assumed here — so `credential` is taken from the resolved table row.
  */
 export type ResolvedOperation = {
-  table: "A1" | "A2" | "A3" | "A4" | "A5";
+  table: "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "A7" | "A8";
   id: string;
   method: "GET" | "POST" | "PATCH";
   path: string;
@@ -240,9 +254,70 @@ export type ResolvedOperation = {
 };
 
 export function resolveOperation(
-  id: AdminOperationId | A2OperationId | A3OperationId | A45OperationId,
-  params?: { factorId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>> & Partial<Record<A45PathParam, string>>,
+  id: AdminOperationId | A2OperationId | A3OperationId | A45OperationId | "a89.getDashboardSummary" | A89ReadId,
+  params?: { factorId?: string; batchId?: string } & Partial<Record<A2PathParam, string>> & Partial<Record<A3PathParam, string>> & Partial<Record<A45PathParam, string>> & Record<string,string|undefined>,
 ): { ok: true; op: ResolvedOperation } | { ok: false; status: number; problem: string } {
+  if (["a89.maker.document","a89.maker.report","a89.maker.audit","a89.maker.settings"].includes(id)) {
+    const path=a89MakerPath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A8",id,method:"POST",path,credential:"session",csrf:true,stepUp:true,activity:"interactive"}};
+  }
+  if (id === "a89.document.view" || id === "a89.document.redeem") {
+    const path=documentUrlPath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A8",id,method:"POST",path,credential:"session",csrf:true,stepUp:false,activity:"interactive"}};
+  }
+  if (id === "a89.csv.reports" || id === "a89.csv.audit-logs") {
+    const path=csvPath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A8",id,method:"POST",path,credential:"session",csrf:true,stepUp:false,activity:"interactive"}};
+  }
+  if (id === "a89.support.responses" || id === "a89.support.assign" || id === "a89.support.escalate" || id === "a89.support.internal-notes") {
+    const path=supportWritePath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A8",id,method:"POST",path,credential:"session",csrf:true,stepUp:false,activity:"interactive"}};
+  }
+  const a89read=getA89Read(id);
+  if(a89read){const path=a89ReadPath(a89read,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};return {ok:true,op:{table:"A8",id,method:"GET",path,credential:"session",csrf:false,stepUp:false,activity:"passive"}};}
+  if (id === "a89.getDashboardSummary") {
+    if (params && Object.keys(params).length !== 0) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A8",id,method:"GET",path:"/dashboard/summary",credential:"session",csrf:false,stepUp:false,activity:"passive"}};
+  }
+  if (id === WHT_CHANGE) {
+    const path = whtPath(id, params ?? {});
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A5",id,method:"POST",path,credential:"session",csrf:true,stepUp:true,activity:"interactive"}};
+  }
+  if (id === WHT_PREPARE) {
+    const path = whtPath(id, params ?? {});
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A5",id,method:"POST",path,credential:"session",csrf:true,stepUp:false,activity:"interactive"}};
+  }
+  if (id === A7_STAFF_MARK_READ) {
+    const path = a7StaffMarkReadPath(params ?? {});
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A7",id,method:"POST",path,credential:"session",csrf:true,stepUp:false,activity:"interactive"}};
+  }
+  const a7Approval=getA7ApprovalOperation(id);
+  if(a7Approval){const path=a7ApprovalPath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};return {ok:true,op:{table:"A7",id,method:"POST",path,credential:"session",csrf:true,stepUp:true,activity:"interactive"}};}
+  const a7Draft=getA7Draft(id);
+  if(a7Draft){const path=a7DraftPath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};return {ok:true,op:{table:"A7",id,method:a7Draft.method as "POST"|"PATCH",path,credential:"session",csrf:true,stepUp:id==="a7draft.cancelNotificationRequest"||id==="a7draft.cancelCampaign",activity:"interactive"}};}
+  const a7Write=getA7TemplateWrite(id);
+  if(a7Write){const path=a7TemplateWritePath(id,params??{});if(!path)return {ok:false,status:400,problem:"invalid-operation-parameter"};return {ok:true,op:{table:"A7",id,method:"POST",path,credential:"session",csrf:true,stepUp:id==="a7.requestTemplateApproval",activity:"interactive"}};}
+  const a7 = getA7Read(id);
+  if (a7) {
+    const path = a7ReadPath(a7, (params ?? {}) as Record<string,string>);
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A7",id:`a7.${a7.operationId}`,method:"GET",path,credential:"session",csrf:false,stepUp:false,activity:"passive"}};
+  }
+  const a45ops = getA45OpsRead(id);
+  if (a45ops) {
+    const path = a45OpsReadPath(a45ops, params ?? {});
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A5",id:a45ops.id,method:"GET",path,credential:"session",csrf:false,stepUp:false,activity:"passive"}};
+  }
+  const a6 = getA6ReadOperation(id);
+  if (a6) {
+    const path = a6ReadPath(a6, params ?? {});
+    if (!path) return {ok:false,status:400,problem:"invalid-operation-parameter"};
+    return {ok:true,op:{table:"A6",id:a6.id,method:"GET",path,credential:"session",csrf:false,stepUp:false,activity:"passive"}};
+  }
   if (isA2OperationId(id)) {
     const op = getA2Operation(id);
     const path = a2OperationPath(op, params ?? {});
@@ -476,6 +551,17 @@ export async function callAdmin(input: AdminCallInput): Promise<AdminCallResult>
   }
 
   return { ok: true, status: response.status, json, setCookies, requestId: built.requestId };
+}
+
+/** Signed CSV transport: no response buffering, body logging, redirects or disk. */
+export async function callAdminCsv(input:AdminCallInput):Promise<{ok:true;response:Response}|{ok:false;status:number}>{
+ if(input.operation!=="a89.csv.reports"&&input.operation!=="a89.csv.audit-logs")return {ok:false,status:404};
+ const built=buildAdminRequest(input);if(!built.ok)return {ok:false,status:built.status};
+ try{
+  const response=await (input.fetchImpl??fetch)(built.url,{method:"POST",headers:built.request.headers,cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)});
+  if(response.status>=300&&response.status<400){await response.body?.cancel();return {ok:false,status:502};}
+  return {ok:true,response};
+ }catch{return {ok:false,status:504};}
 }
 
 /**

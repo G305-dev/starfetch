@@ -47,7 +47,7 @@ export class A2ApiError extends Error {
   }
 }
 
-function readCsrfCookie(): string {
+export function readCsrfCookie(): string {
   if (typeof document === "undefined") return "";
   const match = document.cookie.match(/(?:^|;\s*)__Host-sf_admin_csrf=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : "";
@@ -255,6 +255,8 @@ export type SendOptions = {
   ifMatch?: string;
   /** Present only for a step-up-protected mutation. */
   stepUpToken?: string;
+  /** BFF-only parent lookup hint for A7 template approval; never sent upstream. */
+  templateIdHint?: string;
   signal?: AbortSignal;
 };
 
@@ -276,8 +278,8 @@ export async function send<T>(options: SendOptions): Promise<SendResult<T>> {
   }
 
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (options.method === "PATCH" && (!/^\/products\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/draft$/.test(options.path) || !options.ifMatch || !options.idempotencyKey || !!options.stepUpToken || !options.bodyText)) {
-    throw new Error("Only a versioned product draft can be edited.");
+  if (options.method === "PATCH" && (!/^(?:\/products\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/draft|\/(?:campaigns|notifications\/requests)\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(options.path) || !options.ifMatch || !options.idempotencyKey || !!options.stepUpToken || !options.bodyText)) {
+    throw new Error("Only a versioned approved draft route can be edited.");
   }
   if (options.method !== "GET") {
     headers["Content-Type"] = "application/json";
@@ -288,6 +290,7 @@ export async function send<T>(options: SendOptions): Promise<SendResult<T>> {
     // The token is passed through a header and nothing else. It is not stored, and
     // it is dropped the moment this function returns.
     if (options.stepUpToken) headers["X-SF-Step-Up"] = options.stepUpToken;
+    if(options.templateIdHint){if(options.method!=="POST"||!/^\/notifications\/template-versions\/[a-f0-9-]{36}\/approval-requests$/i.test(options.path)||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(options.templateIdHint))throw new Error("Invalid template lookup hint.");headers["X-SF-Template-Id"]=options.templateIdHint;}
   } else {
     headers["X-SF-Activity"] = "passive";
   }
