@@ -21,7 +21,7 @@ const names={document:'DownloadRequestBody',report:'ReportExportBody',audit:'Aud
 const flag={document:'ADMIN_DOCUMENTS_ENABLED',report:'ADMIN_REPORTS_ENABLED',audit:'ADMIN_AUDIT_LOGS_ENABLED',settings:'ADMIN_SETTINGS_ENABLED'} as const;
 function actionReady(a:unknown,action:string,maker:string,checker:string,targetType:string,targetId:string,version:number,clientTarget=false):boolean{
  if(!row(a)||a.state!=='AVAILABLE'||a.requiredPermission!==maker||a.checkerPermission!==checker||a.approvalRequestId!==null||!Array.isArray(a.blockers)||a.blockers.length||!row(a.stepUp))return false;
- const b=a.stepUp;return b.operation===`governance.request.${action}`&&b.targetType===targetType&&(b.targetId===targetId||(clientTarget&&b.targetId==='<client uuid>'))&&b.targetVersion===version;
+ const b=a.stepUp;return b.operation===`governance.request.${action}`&&b.targetType===targetType&&(b.targetId===targetId||(clientTarget&&(b.targetId==='<client uuid>'||b.targetId==='{requestId}')))&&b.targetVersion===version;
 }
 function receiptMatches(x:unknown,action:string,type:string,target:string,version:number,maker:string,checker:string,actor:string):boolean{
  if(!row(x)||!valid('ApprovalRequest',x)||!validateApproval(x).ok||x.action!==action||x.status!=='PENDING'||x.decisionMode!=='MAKER_CHECKER'||x.checker!==null||x.requiredMakerPermission!==maker||x.requiredCheckerPermission!==checker||!row(x.target)||x.target.type!==type||x.target.id!==target||x.target.version!==version||!row(x.maker)||x.maker.kind!=='STAFF'||x.maker.staffId!==actor||!row(x.details)||Object.keys(x.details).length!==1||x.details.action!==action||!row(x.viewer)||typeof x.viewer.canApprove!=='boolean'||typeof x.viewer.canReject!=='boolean'||typeof x.viewer.canCancel!=='boolean')return false;

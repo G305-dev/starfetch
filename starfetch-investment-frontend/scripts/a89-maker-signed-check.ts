@@ -12,7 +12,9 @@ async function main(){const saved={...process.env},original=globalThis.fetch;Obj
  if(init?.method==='GET'){
   if(u.pathname.endsWith('/auth/session'))throw Error('duplicate');
   if(u.pathname.endsWith(`/approvals/${approval}`))return Response.json({data:receipt(),meta:{}});
-  if(u.pathname.endsWith('/documents/'+doc)){const d=structuredClone(f.DocumentDetail.value);if(mode==='entitlement')d.sourceEntitlement='DENIED';if(mode==='unavailable')d.availableActions.requestDownload.state='DENIED';if(mode==='pending'){d.availableActions.requestDownload.state='PENDING_APPROVAL';d.availableActions.requestDownload.approvalRequestId=approval;d.availableActions.requestDownload.stepUp=null}return Response.json({data:d,meta:{}})}
+  if(u.pathname.endsWith('/documents/'+doc)){const d=structuredClone(f.DocumentDetail.value);
+if(mode==='canonical-binding')d.availableActions.requestDownload.stepUp.targetId='{requestId}';
+if(mode==='wrong-binding')d.availableActions.requestDownload.stepUp.targetId='{exportId}';if(mode==='entitlement')d.sourceEntitlement='DENIED';if(mode==='unavailable')d.availableActions.requestDownload.state='DENIED';if(mode==='pending'){d.availableActions.requestDownload.state='PENDING_APPROVAL';d.availableActions.requestDownload.approvalRequestId=approval;d.availableActions.requestDownload.stepUp=null}return Response.json({data:d,meta:{}})}
   if(u.pathname.endsWith('/reports/catalogue')){const d=structuredClone(f.ReportCatalogue.value);if(mode==='source')d.items[0].available=false;if(mode==='catalogue')d.items[2].columns[4]='openedAt';return Response.json({data:d,meta:{}})}
   if(u.pathname.endsWith('/settings')){const d=structuredClone(f.SettingsView.value);if(c.action==='SETTINGS_SECURITY_CHANGE')d.availableActions.changeSecurity={state:'AVAILABLE',requiredPermission:c.maker,checkerPermission:c.checker,approvalRequestId:null,stepUp:{operation:'governance.request.'+c.action,targetType:c.type,targetId:c.target,targetVersion:c.version},blockers:[]};const a=d.availableActions[c.target==='general'?'changeGeneral':'changeSecurity'];if(mode==='unavailable')a.state='DENIED';if(mode==='stale')d[c.target].versionNo=12;if(mode==='floor')d.floors.mfaRequired=false;if(mode==='pending'){a.state='PENDING_APPROVAL';a.approvalRequestId=approval;a.stepUp=null;d[c.target].pendingApprovalRequestId=approval}return Response.json({data:d,meta:{}})}throw Error('unexpected synthetic GET');
  }
@@ -25,7 +27,15 @@ async function main(){const saved={...process.env},original=globalThis.fetch;Obj
   mode='';const changed=JSON.stringify({...c.body,reason:'Another synthetic reason'}),n=writes;const reused=await invoke(base,changed);assert.equal(reused.status,422,'idempotency reuse');assert.equal((await reused.json()).error.code,'IDEMPOTENCY_KEY_REUSED');assert.equal(writes,n+1);ledger.delete(c.action);const invalid=await invoke(base,changed);assert.equal(invalid.status,403,'exact body binding');assert.equal((await invalid.json()).error.code,'STEP_UP_INVALID');assert.equal(writes,n+2);
   console.log('PASS synthetic 202, replay and negatives',c.action);
  }
- c=cases[0];for(const test of ['entitlement','unavailable']){mode=test;const n=writes;assert.notEqual((await invoke()).status,202);assert.equal(writes,n)}
+ c=cases[0];authorized=JSON.stringify(c.body);ledger.delete(c.action);
+mode='canonical-binding';
+assert.equal((await invoke()).status,202,'Backend requestId placeholder');
+mode='wrong-binding';
+const beforeInvalid=writes;
+assert.equal((await invoke()).status,403,'Unknown placeholder must be rejected');
+assert.equal(writes,beforeInvalid);
+console.log('PASS document requestId binding');
+for(const test of ['entitlement','unavailable']){mode=test;const n=writes;assert.notEqual((await invoke()).status,202);assert.equal(writes,n)}
  c=cases[1];for(const test of ['source','catalogue']){mode=test;const n=writes;assert.notEqual((await invoke()).status,202);assert.equal(writes,n)}
  c=cases[3];for(const test of ['unavailable','stale','floor']){mode=test;const n=writes;assert.notEqual((await invoke()).status,202);assert.equal(writes,n)}
  for(c of cases.filter(x=>x.type==='admin_settings')){mode='';const h=new Headers(base);h.set('if-match',`"${c.version+1}"`);const n=writes;assert.notEqual((await invoke(h)).status,202);assert.equal(writes,n)}

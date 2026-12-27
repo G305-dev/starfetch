@@ -12,6 +12,20 @@ async function main(){const saved={...process.env},old=globalThis.fetch;Object.a
  const headers=new Headers({host:"admin.a45.test",origin:"https://admin.a45.test","sec-fetch-site":"same-origin","content-type":"application/json","idempotency-key":"synthetic-key-00001","x-test-address":"203.0.113.12","x-sf-origin-verify":env.ADMIN_CLIENT_IP_PROXY_SECRET,cookie:"__Host-sf_admin_session=stage0-session; __Host-sf_admin_csrf=stage0-csrf","x-csrf-token":"stage0-csrf"});
  const invoke=(h:Headers)=>{const path=current.request.path.replace(/^\/api\/v1\/admin/,"");return POST(new NextRequest("https://admin.a45.test/api/admin-gateway"+path,{method:"POST",headers:h,body:JSON.stringify(current.request.body)}),{params:Promise.resolve({segments:path.slice(1).split("/")})})};
  try{for(const key of ["createNotificationTemplate.201","createNotificationTemplateVersion.201"]){current=f[key];const r=await invoke(headers);assert.equal(r.status,201,JSON.stringify(await r.clone().json()));assert.equal((await r.json()).data.versions.filter((v:any)=>v.status==="DRAFT").length,1);console.log(`FIXTURE ${key} SIGNED_UPSTREAM 201`)}
+ for(const key of ["createNotificationTemplate.201","createNotificationTemplateVersion.201"]){
+  current=structuredClone(f[key]);
+  current.request.body.content.channels.reverse();
+  current.request.body.content.variables.reverse();
+  const result=await invoke(headers);
+  assert.equal(result.status,201,JSON.stringify(await result.clone().json()));
+
+  const draft=current.response.data.versions.find((v:any)=>v.status==="DRAFT");
+  draft.variables=["headline"];
+  const invalid=await invoke(headers);
+  assert.equal(invalid.status,502,"Changed variables must be rejected");
+
+  console.log(`PASS: ${key} canonical receipt validation`);
+ }
  for(const mode of ["permission","mfa","csrf","origin","production","flag","release","inspection","receipt","available"]){current=f[mode==="available"?"createNotificationTemplateVersion.201":"createNotificationTemplate.201"];const h=new Headers(headers),before=writes,n=calls;if(mode==="permission")permission=false;if(mode==="mfa")mfa=false;if(mode==="csrf")h.delete("x-csrf-token");if(mode==="origin")h.set("origin","https://attacker.invalid");if(mode==="production")(process.env as Record<string,string>).NODE_ENV="production";if(mode==="flag")delete process.env.ADMIN_A7_TEST_WRITES_ENABLED;if(mode==="release")process.env.ADMIN_RELEASE_APPROVED="false";if(mode==="inspection")process.env.ADMIN_A4A5_READ_ONLY_ENABLED="approved-v1";if(mode==="receipt")badReceipt=true;if(mode==="available")badAvailable=true;const r=await invoke(h);assert.notEqual(r.status,201,mode);assert.equal(writes,before+(mode==="receipt"?1:0),mode);if(["csrf","origin","production","flag","release","inspection"].includes(mode))assert.equal(calls,n,mode);permission=true;mfa=true;badReceipt=false;badAvailable=false;Object.assign(process.env,env);delete process.env.ADMIN_A4A5_READ_ONLY_ENABLED}
  console.log("PASS: two supplied 201 template-draft fixtures through actual gateway and signed BFF with synthetic upstream; permission, MFA, CSRF, origin, release, production, inspection, receipt and availability negatives. Not real backend integration.");
  }finally{globalThis.fetch=old;for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved)}}main().catch(e=>{console.error(e);process.exitCode=1});

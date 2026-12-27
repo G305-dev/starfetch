@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { button, input } from "@/components/admin/live/UI";
 import { stepMessage, type LoginStep } from "@/lib/admin/mfa";
+import { postLoginPath } from "@/lib/admin/navigation";
 import { login as loginRequest, mfaStatus } from "@/lib/admin-api/auth-client";
 import { classifySignInError } from "@/lib/admin-api/policy";
 import { AdminMfaChallenge } from "./AdminMfaChallenge";
@@ -175,11 +176,11 @@ export function AdminLoginForm({ enabled }: { enabled: boolean }) {
         challengeExpiresAt={challenge.expiresAt}
         methods={challenge.methods}
         attempts={challenge.attempts}
-        onVerified={() => {
+        onVerified={(permissions) => {
           // Reached only when the BFF has set a session after backend-confirmed
           // verification. The dashboard re-verifies the session server-side.
           setStep("authenticated");
-          router.replace("/admin/dashboard");
+          router.replace(postLoginPath(permissions));
           router.refresh();
         }}
         onCancel={backToCredentials}

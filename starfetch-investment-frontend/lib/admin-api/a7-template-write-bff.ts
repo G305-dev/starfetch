@@ -14,7 +14,24 @@ import {classifyA2Error} from "./a2-errors";
 import {matchA7TemplateWrite} from "./a7-template-write";
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const contentFields=["channels","subject","bodyText","inAppTitle","inAppBody","ctaUrl","variables"] as const;
-function sameContent(v:Record<string,unknown>,c:Record<string,unknown>){return contentFields.every(k=>JSON.stringify(v[k]??null)===JSON.stringify(c[k]??null))}
+function sameContent(v:Record<string,unknown>,c:Record<string,unknown>){
+ return contentFields.every(k=>{
+  if(k==="channels"||k==="variables"){
+   const actual=v[k],requested=c[k];
+   if(!Array.isArray(actual)||!Array.isArray(requested))return false;
+   if(!actual.every(x=>typeof x==="string")||!requested.every(x=>typeof x==="string"))return false;
+   const expected=[...new Set(requested)];
+   if(k==="channels"){
+    const order=["IN_APP","EMAIL"];
+    expected.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+   }else{
+    expected.sort();
+   }
+   return JSON.stringify(actual)===JSON.stringify(expected);
+  }
+  return JSON.stringify(v[k]??null)===JSON.stringify(c[k]??null);
+ });
+}
 export async function handleA7TemplateWrite(request:NextRequest,segments:readonly string[]):Promise<NextResponse>{
  const host=request.headers.get("host"),denied=adminBffHostDenial(host,request.nextUrl.pathname);if(denied!==null)return new NextResponse(null,{status:denied,headers:NO_STORE});
  const match=matchA7TemplateWrite(request.method,segments);if(!match)return fail(404,"RESOURCE_NOT_FOUND","Unknown Admin operation.");
