@@ -13,6 +13,7 @@ import {validateApproval} from './a2-validate';
 import {classifyA2Error} from './a2-errors';
 import {A89_READ_SCHEMAS,A89_REPORT_CATALOGUE} from './a89-reads-contract';
 import {matchA89Maker} from './a89-maker';
+import {exportWindowError} from './a89-export-dates';
 const row=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const schemas=A89_READ_SCHEMAS as unknown as NonNullable<Parameters<typeof validSchema67>[3]>;
 const valid=(n:string,x:unknown)=>validSchema67({$ref:`#/components/schemas/${n}`},x,0,schemas);
@@ -28,9 +29,7 @@ function receiptMatches(x:unknown,action:string,type:string,target:string,versio
  return typeof x.version==='number'&&Number.isSafeInteger(x.version)&&x.version>=1&&x.etag===`"${x.version}"`;
 }
 function daysValid(p:Record<string,unknown>,max:number,required:boolean):boolean{
- const from=p.from,to=p.to;if(required&&(typeof from!=='string'||typeof to!=='string'))return false;
- if(from===undefined||to===undefined)return true;if(typeof from!=='string'||typeof to!=='string')return false;
- const a=Date.parse(from+'T00:00:00.000Z'),b=Date.parse(to+'T00:00:00.000Z');return Number.isFinite(a)&&Number.isFinite(b)&&b>=a&&(b-a)<=max*86400000;
+ return exportWindowError(p.from,p.to,max,required)===null;
 }
 export async function handleA89Maker(req:NextRequest,segments:readonly string[]):Promise<NextResponse>{
  const host=req.headers.get('host'),denied=adminBffHostDenial(host,req.nextUrl.pathname);if(denied!==null)return new NextResponse(null,{status:denied,headers:NO_STORE});
