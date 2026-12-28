@@ -1,0 +1,5911 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Starfetch Admin API — Phase A8 / A9 (documents, support, exports, dashboard, settings)",
+  "version": "0.8.0-a8a9",
+  "summary": "A8 documents (DenyAll source entitlement retained), support (no refunds), maker-checker report / audit exports, dashboard tiles; A9 typed settings.",
+  "description": "Companion to ADMIN_A1/A2/A3, ADMIN_A4_A5_OPENAPI and ADMIN_A6_A7_OPENAPI. Paths are relative to /api/v1; BFF HMAC SF-ADMIN-HMAC-V1, X-Request-ID, staff session cookie, CSRF echo on writes; `{data, meta}` / `{error}` envelopes; Cache-Control: no-store; UTC timestamps (display WAT).\n\n* FROZEN CONTRACT, NOT DEPLOYED. Every gate defaults OFF (x-starfetch-flags; exact value `approved-v1`).\n* Approvals: DOCUMENT_DOWNLOAD, REPORT_EXPORT, AUDIT_EXPORT, SETTINGS_*_CHANGE are maker REQUESTS (202) decided in the A2 Approval Center by an independent checker (x-starfetch-action-matrix). No new global approval permission; no Super Admin financial / KYC bypass.\n* Documents: the source KYC entitlement stays DenyAll in production → empty lists / 404 until the staff-KYC integration is approved. Signed URLs ≤ 60 s, never stored or logged. Watermark (D-34) and retention (D-45) NOT implemented.\n* Support: D-35 intake unresolved (manual intake 503), categories / SLA unknown (D-45). No refunds.\n* Exports: allow-listed columns, bounded windows / rows / bytes, CSV formula-injection escaping, operator-run worker (no scheduler).\n* Dashboard: counts only; unknown is never zero.\n* Settings: only enforced settings; security can only tighten the floors.",
+  "license": {
+   "name": "Proprietary — Starfetch Invest Ltd",
+   "identifier": "LicenseRef-Proprietary"
+  }
+ },
+ "servers": [
+  {
+   "url": "https://starfetch-api.vercel.app/api/v1",
+   "description": "Production backend — A8/A9 NOT deployed. Never use for integration testing."
+  }
+ ],
+ "tags": [
+  {
+   "name": "Documents"
+  },
+  {
+   "name": "Support"
+  },
+  {
+   "name": "Reports & exports"
+  },
+  {
+   "name": "Audit logs"
+  },
+  {
+   "name": "Dashboard"
+  },
+  {
+   "name": "Settings"
+  }
+ ],
+ "security": [
+  {
+   "bffSignature": [],
+   "bffKeyId": [],
+   "staffSession": []
+  }
+ ],
+ "paths": {
+  "/admin/documents": {
+   "get": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Document register (entitled documents only)",
+    "operationId": "listDocuments",
+    "description": "Route permission `documents.read`. Read-only, Cache-Control: no-store. Lists only documents for which the SOURCE KYC entitlement (individual / verification / corporate review authorizer) grants access — the production binding is DenyAll, so production lists are EMPTY until the staff-KYC integration lands. No file names, storage keys or hashes.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.read",
+    "x-starfetch-feature": "DOCUMENTS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     },
+     {
+      "name": "family",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "INDIVIDUAL_KYC",
+        "VERIFICATION",
+        "CORPORATE_KYC"
+       ]
+      }
+     },
+     {
+      "name": "availability",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "AVAILABLE",
+        "SCAN_PENDING",
+        "SCAN_REJECTED",
+        "DELETED",
+        "UNKNOWN"
+       ]
+      }
+     },
+     {
+      "name": "subjectId",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/DocumentPage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/documents/{documentId}": {
+   "get": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Document metadata + available actions",
+    "operationId": "getDocument",
+    "description": "Route permission `documents.read`. Read-only, Cache-Control: no-store. 404 when unknown OR not entitled.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.read",
+    "x-starfetch-feature": "DOCUMENTS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "documentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+       "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/DocumentDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/documents/{documentId}/view": {
+   "post": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Issue a ≤ 60 s INLINE signed URL",
+    "operationId": "viewDocument",
+    "description": "Route permission `documents.view`. Re-checks permission + source entitlement + availability, records a VIEW grant (audit DOCUMENT_VIEW_GRANTED) and returns a signed URL (disposition inline, at most 60 s). No watermark (D-34). 503 DOCUMENT_STORAGE_UNAVAILABLE when storage is not configured.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.view",
+    "x-starfetch-feature": "DOCUMENTS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "documentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+       "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SignedDocumentUrl"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/documents/{documentId}/access-history": {
+   "get": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Who was issued view / download URLs",
+    "operationId": "getDocumentAccessHistory",
+    "description": "Route permission `documents.access-history.read`. Read-only, Cache-Control: no-store. Newest first.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.access-history.read",
+    "x-starfetch-feature": "DOCUMENTS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "documentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+       "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/DocumentAccessHistoryPage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/documents/{documentId}/download-requests": {
+   "post": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Request a download (maker-checker)",
+    "operationId": "requestDocumentDownload",
+    "description": "Route permission `documents.read`. Maker REQUEST — returns **202** with the A2 ApprovalRequest; nothing happens until an independent checker approves in the A2 Approval Center (POST /admin/approvals/{id}/approve). The engine requires the maker permission `documents.download.request` (403, context.requiredPermission) and a checker holding `documents.download.approve`. Step-up: operation `governance.request.<ACTION>`, targetType `document_download_request`, targetId = body.requestId (client UUID), targetVersion 0 (If-Match \"0\"), payloadHash = SHA-256 of the exact body bytes. Same maker + Idempotency-Key + body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. On approval a DOWNLOAD grant is created for the MAKER only, redeemable once within settings.general.downloadWindowMinutes (≤ 15, DB-enforced). Entitlement and availability are re-checked at request, at approval and at redemption.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.read",
+    "x-starfetch-feature": "DOCUMENT_DOWNLOADS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENT_DOWNLOADS_ENABLED",
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "documentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+       "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     },
+     {
+      "$ref": "#/components/parameters/StepUp"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted — PENDING approval request created (or idempotent replay)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ApprovalRequest"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DownloadRequestBody"
+       }
+      }
+     }
+    },
+    "x-starfetch-approval-actions": [
+     "DOCUMENT_DOWNLOAD"
+    ],
+    "x-starfetch-step-up": {
+     "operation": [
+      "governance.request.DOCUMENT_DOWNLOAD"
+     ],
+     "targetType": "document_download_request"
+    }
+   }
+  },
+  "/admin/documents/{documentId}/download-grants/{grantId}/redeem": {
+   "post": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Redeem an approved download grant → ≤ 60 s ATTACHMENT URL",
+    "operationId": "redeemDocumentDownload",
+    "description": "Route permission `documents.download.request`. Grantee only; once; before expiry (the database refuses an expired or second redemption). Re-checks permission + entitlement + availability. Issuance is NOT proof of retrieval. Audit DOCUMENT_DOWNLOAD_URL_ISSUED.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "documents.download.request",
+    "x-starfetch-feature": "DOCUMENT_DOWNLOADS",
+    "x-starfetch-flags": [
+     "ADMIN_DOCUMENT_DOWNLOADS_ENABLED",
+     "ADMIN_DOCUMENTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "documentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+       "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+      }
+     },
+     {
+      "name": "grantId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SignedDocumentUrl"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/support/tickets": {
+   "get": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Support tickets",
+    "operationId": "listSupportTickets",
+    "description": "Route permission `support.read`. Read-only, Cache-Control: no-store. Newest activity first. Tickets exist only through an approved intake channel (D-35 unresolved → none in production).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.read",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "OPEN",
+        "AWAITING_INVESTOR",
+        "ESCALATED",
+        "RESOLVED",
+        "CLOSED"
+       ]
+      }
+     },
+     {
+      "name": "assignee",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^(me|unassigned|[0-9a-f-]{36})$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportTicketPage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/support/tickets/{ticketId}": {
+   "get": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Ticket + conversation (no internal notes)",
+    "operationId": "getSupportTicket",
+    "description": "Route permission `support.read`. Read-only, Cache-Control: no-store.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.read",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportTicketDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/support/tickets/{ticketId}/responses": {
+   "post": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Reply to the investor",
+    "operationId": "respondToSupportTicket",
+    "description": "Route permission `support.respond`. Appends a STAFF message and, IN THE SAME TRANSACTION, the A7 outbox event SUPPORT_REPLY (deduplicated per message; only when NOTIFICATION_EVENTS_ENABLED and an approved template exist — otherwise `notification` says why). Optional status AWAITING_INVESTOR | RESOLVED. No refunds or money.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.respond",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportResponseResult"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SupportResponseBody"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/support/tickets/{ticketId}/assign": {
+   "post": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Assign / unassign",
+    "operationId": "assignSupportTicket",
+    "description": "Route permission `support.assign`. assigneeStaffId must be an ACTIVE staff member holding support.read (null = unassign).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.assign",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportTicketDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SupportAssignBody"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/support/tickets/{ticketId}/escalate": {
+   "post": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Escalate",
+    "operationId": "escalateSupportTicket",
+    "description": "Route permission `support.escalate`. Moves the ticket to ESCALATED at the given level (never down).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.escalate",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportTicketDetail"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SupportEscalateBody"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/support/tickets/{ticketId}/internal-notes": {
+   "get": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Internal notes (staff only)",
+    "operationId": "listSupportInternalNotes",
+    "description": "Route permission `support.internal-notes.read`. Read-only, Cache-Control: no-store.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.internal-notes.read",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportInternalNotePage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "Add an internal note",
+    "operationId": "addSupportInternalNote",
+    "description": "Route permission `support.internal-notes.write`. `support.internal-notes.write` is a NEW catalogued key (source a8a9-proposed) in NO role baseline — it must be granted through an approved role-definition change before anyone can write notes.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.internal-notes.write",
+    "x-starfetch-feature": "SUPPORT",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "ticketId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SupportInternalNote"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SupportNoteBody"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/support/manual-intake": {
+   "post": {
+    "tags": [
+     "Support"
+    ],
+    "summary": "D-35 manual intake (BLOCKED)",
+    "operationId": "manualSupportIntake",
+    "description": "Route permission `support.respond`. Always 503 FEATURE_UNAVAILABLE {feature: SUPPORT_MANUAL_INTAKE, blockers: [D35_INTAKE_NOT_APPROVED]} until D-35 is decided and a code release flips D35_SUPPORT_INTAKE_APPROVED. Design reserved; do not build UI against it.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "support.respond",
+    "x-starfetch-feature": "SUPPORT_MANUAL_INTAKE",
+    "x-starfetch-flags": [
+     "ADMIN_SUPPORT_MANUAL_INTAKE_ENABLED",
+     "ADMIN_SUPPORT_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED",
+     "code: D35_SUPPORT_INTAKE_APPROVED (false)"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Reserved (never returned in this release)."
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/reports/catalogue": {
+   "get": {
+    "tags": [
+     "Reports & exports"
+    ],
+    "summary": "Allow-listed report catalogue",
+    "operationId": "getReportCatalogue",
+    "description": "Route permission `reports.read`. Read-only, Cache-Control: no-store. No A6 finance report is duplicated here (trial balance, balances, obligations stay in A6).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "reports.read",
+    "x-starfetch-feature": "REPORTS",
+    "x-starfetch-flags": [
+     "ADMIN_REPORTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ReportCatalogue"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/reports/exports": {
+   "post": {
+    "tags": [
+     "Reports & exports"
+    ],
+    "summary": "Request a report export (maker-checker)",
+    "operationId": "requestReportExport",
+    "description": "Route permission `reports.read`. Maker REQUEST — returns **202** with the A2 ApprovalRequest; nothing happens until an independent checker approves in the A2 Approval Center (POST /admin/approvals/{id}/approve). The engine requires the maker permission `reports.export.request` (403, context.requiredPermission) and a checker holding `reports.export.approve`. Step-up: operation `governance.request.<ACTION>`, targetType `report_export_job`, targetId = body.exportId (client UUID), targetVersion 0 (If-Match \"0\"), payloadHash = SHA-256 of the exact body bytes. Same maker + Idempotency-Key + body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. The maker must ALSO hold the report sourcePermission (422 SOURCE_PERMISSION_REQUIRED). Approval creates a QUEUED job.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "reports.read",
+    "x-starfetch-feature": "REPORTS",
+    "x-starfetch-flags": [
+     "ADMIN_REPORTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     },
+     {
+      "$ref": "#/components/parameters/StepUp"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted — PENDING approval request created (or idempotent replay)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ApprovalRequest"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportExportBody"
+       }
+      }
+     }
+    },
+    "x-starfetch-approval-actions": [
+     "REPORT_EXPORT"
+    ],
+    "x-starfetch-step-up": {
+     "operation": [
+      "governance.request.REPORT_EXPORT"
+     ],
+     "targetType": "report_export_job"
+    }
+   }
+  },
+  "/admin/reports/exports/{exportId}": {
+   "get": {
+    "tags": [
+     "Reports & exports"
+    ],
+    "summary": "Export job status",
+    "operationId": "getReportExport",
+    "description": "Route permission `reports.read`. Read-only, Cache-Control: no-store. Visible to holders of reports.read AND the report sourcePermission.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "reports.read",
+    "x-starfetch-feature": "REPORTS",
+    "x-starfetch-flags": [
+     "ADMIN_REPORTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "exportId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ExportJob"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/reports/exports/{exportId}/retrievals": {
+   "post": {
+    "tags": [
+     "Reports & exports"
+    ],
+    "summary": "Download the CSV (requester only)",
+    "operationId": "retrieveReportExport",
+    "description": "Route permission `reports.export.request`. READY, unexpired, at most 3 retrievals, requester only; permissions re-checked. Each retrieval is recorded (EXPORT_RETRIEVED).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "reports.export.request",
+    "x-starfetch-feature": "REPORTS",
+    "x-starfetch-flags": [
+     "ADMIN_REPORTS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "exportId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The CSV file (text/csv; charset=utf-8, Content-Disposition: attachment, no-store). Cells starting with = + - @ TAB CR are prefixed with an apostrophe.",
+      "headers": {
+       "X-SF-Content-SHA256": {
+        "schema": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "X-SF-Retrievals-Remaining": {
+        "schema": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/audit-logs": {
+   "get": {
+    "tags": [
+     "Audit logs"
+    ],
+    "summary": "Hash-chained admin audit log (read-only)",
+    "operationId": "listAuditLogs",
+    "description": "Route permission `audit.read`. Read-only, Cache-Control: no-store. Newest first. Never returns hashes, IP classes or request bodies.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "audit.read",
+    "x-starfetch-feature": "AUDIT_LOGS",
+    "x-starfetch-flags": [
+     "ADMIN_AUDIT_LOGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Page"
+     },
+     {
+      "$ref": "#/components/parameters/PageSize"
+     },
+     {
+      "name": "action",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Z][A-Z0-9_]{2,79}$"
+      }
+     },
+     {
+      "name": "actorStaffId",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "targetType",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 60
+      }
+     },
+     {
+      "name": "targetId",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 80
+      }
+     },
+     {
+      "name": "outcome",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "SUCCESS",
+        "DENIED",
+        "FAILED"
+       ]
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date-time",
+       "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date-time",
+       "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/AuditEventPage"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/audit-logs/verify": {
+   "get": {
+    "tags": [
+     "Audit logs"
+    ],
+    "summary": "Verify the audit hash chain",
+    "operationId": "verifyAuditChain",
+    "description": "Route permission `audit.read`. Read-only, Cache-Control: no-store.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "audit.read",
+    "x-starfetch-feature": "AUDIT_LOGS",
+    "x-starfetch-flags": [
+     "ADMIN_AUDIT_LOGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/AuditChainStatus"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/audit-logs/exports": {
+   "post": {
+    "tags": [
+     "Audit logs"
+    ],
+    "summary": "Request an audit export (maker-checker)",
+    "operationId": "requestAuditExport",
+    "description": "Route permission `audit.read`. Maker REQUEST — returns **202** with the A2 ApprovalRequest; nothing happens until an independent checker approves in the A2 Approval Center (POST /admin/approvals/{id}/approve). The engine requires the maker permission `audit.export.request` (403, context.requiredPermission) and a checker holding `audit.export.approve`. Step-up: operation `governance.request.<ACTION>`, targetType `report_export_job`, targetId = body.exportId (client UUID), targetVersion 0 (If-Match \"0\"), payloadHash = SHA-256 of the exact body bytes. Same maker + Idempotency-Key + body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Allow-listed columns only: sequence, occurredAt, actorKind, actorStaffId, action, targetType, targetId, outcome, reasonCode.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "audit.read",
+    "x-starfetch-feature": "AUDIT_LOGS",
+    "x-starfetch-flags": [
+     "ADMIN_AUDIT_LOGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     },
+     {
+      "$ref": "#/components/parameters/StepUp"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted — PENDING approval request created (or idempotent replay)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ApprovalRequest"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AuditExportBody"
+       }
+      }
+     }
+    },
+    "x-starfetch-approval-actions": [
+     "AUDIT_EXPORT"
+    ],
+    "x-starfetch-step-up": {
+     "operation": [
+      "governance.request.AUDIT_EXPORT"
+     ],
+     "targetType": "report_export_job"
+    }
+   }
+  },
+  "/admin/audit-logs/exports/{exportId}": {
+   "get": {
+    "tags": [
+     "Audit logs"
+    ],
+    "summary": "Audit export status",
+    "operationId": "getAuditExport",
+    "description": "Route permission `audit.read`. Read-only, Cache-Control: no-store.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "audit.read",
+    "x-starfetch-feature": "AUDIT_LOGS",
+    "x-starfetch-flags": [
+     "ADMIN_AUDIT_LOGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "exportId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ExportJob"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/audit-logs/exports/{exportId}/retrievals": {
+   "post": {
+    "tags": [
+     "Audit logs"
+    ],
+    "summary": "Download the audit CSV (requester only)",
+    "operationId": "retrieveAuditExport",
+    "description": "Route permission `audit.export.request`. Same rules as report retrieval.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "audit.export.request",
+    "x-starfetch-feature": "AUDIT_LOGS",
+    "x-starfetch-flags": [
+     "ADMIN_AUDIT_LOGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "name": "exportId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The CSV file (text/csv; charset=utf-8, Content-Disposition: attachment, no-store). Cells starting with = + - @ TAB CR are prefixed with an apostrophe.",
+      "headers": {
+       "X-SF-Content-SHA256": {
+        "schema": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "X-SF-Retrievals-Remaining": {
+        "schema": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "content": {
+       "text/csv": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/dashboard/summary": {
+   "get": {
+    "tags": [
+     "Dashboard"
+    ],
+    "summary": "Dashboard tiles",
+    "operationId": "getDashboardSummary",
+    "description": "Route permission `admin.dashboard.read`. Read-only, Cache-Control: no-store. Every tile is always present. status AVAILABLE → value is an exact count (a real \"0\" is a verified zero); UNAVAILABLE (reason FEATURE_OFF | PERMISSION_REQUIRED | NOT_RELEASED) or UNKNOWN (QUERY_TIMEOUT | SOURCE_ERROR) → value null. Each tile also needs its own source permission. financialPositions is always UNAVAILABLE / NOT_RELEASED (no A6, WHT or opening-state data).",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "admin.dashboard.read",
+    "x-starfetch-feature": "DASHBOARD",
+    "x-starfetch-flags": [
+     "ADMIN_DASHBOARD_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/DashboardSummary"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/settings": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Typed, versioned settings + floors",
+    "operationId": "getSettings",
+    "description": "Route permission `settings.read`. Read-only, Cache-Control: no-store. Version 0 = code defaults. Only enforced settings are listed.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "settings.read",
+    "x-starfetch-feature": "SETTINGS",
+    "x-starfetch-flags": [
+     "ADMIN_SETTINGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/SettingsView"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/settings/integration-status": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Coarse integration status",
+    "operationId": "getIntegrationStatus",
+    "description": "Route permission `settings.integration.read`. Read-only, Cache-Control: no-store.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "settings.integration.read",
+    "x-starfetch-feature": "SETTINGS",
+    "x-starfetch-flags": [
+     "ADMIN_SETTINGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/IntegrationStatus"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    }
+   }
+  },
+  "/admin/settings/change-requests": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Request a settings change (maker-checker)",
+    "operationId": "requestSettingsChange",
+    "description": "Route permission `settings.read`. Maker REQUEST — returns **202** with the A2 ApprovalRequest; nothing happens until an independent checker approves in the A2 Approval Center (POST /admin/approvals/{id}/approve). The engine requires the maker permission `settings.general.manage` (security section: `settings.security.manage`) (403, context.requiredPermission) and a checker holding `settings.change.approve` who is a DIFFERENT ACTIVE Super Admin. Step-up: operation `governance.request.<ACTION>`, targetType `admin_settings`, targetId = body.section, targetVersion = the section versionNo (If-Match = section etag), payloadHash = SHA-256 of the exact body bytes. Same maker + Idempotency-Key + body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Approval re-checks the section version (STALE when it moved) and the floors, then appends the new version.",
+    "security": [
+     {
+      "bffSignature": [],
+      "bffKeyId": [],
+      "staffSession": []
+     }
+    ],
+    "x-starfetch-permission": "settings.read",
+    "x-starfetch-feature": "SETTINGS",
+    "x-starfetch-flags": [
+     "ADMIN_SETTINGS_ENABLED",
+     "ADMIN_STAFF_GOVERNANCE_ENABLED"
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/CsrfToken"
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/IfMatch"
+     },
+     {
+      "$ref": "#/components/parameters/StepUp"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted — PENDING approval request created (or idempotent replay)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "data",
+          "meta"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/ApprovalRequest"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Meta"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
+     },
+     "409": {
+      "$ref": "#/components/responses/E409"
+     },
+     "422": {
+      "$ref": "#/components/responses/E422"
+     },
+     "428": {
+      "$ref": "#/components/responses/E428"
+     },
+     "503": {
+      "$ref": "#/components/responses/E503"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SettingsChangeBody"
+       }
+      }
+     }
+    },
+    "x-starfetch-approval-actions": [
+     "SETTINGS_GENERAL_CHANGE",
+     "SETTINGS_SECURITY_CHANGE"
+    ],
+    "x-starfetch-step-up": {
+     "operation": [
+      "governance.request.SETTINGS_GENERAL_CHANGE",
+      "governance.request.SETTINGS_SECURITY_CHANGE"
+     ],
+     "targetType": "admin_settings"
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bffSignature": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-SF-Admin-Signature",
+    "description": "See ADMIN_A1_OPENAPI.yaml (SF-ADMIN-HMAC-V1)."
+   },
+   "bffKeyId": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "X-SF-Admin-Key-Id"
+   },
+   "staffSession": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "__Host-sf_admin_session"
+   }
+  },
+  "parameters": {
+   "IdempotencyKey": {
+    "name": "Idempotency-Key",
+    "in": "header",
+    "required": true,
+    "schema": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{16,64}$"
+    },
+    "description": "Fresh random key per user intent; reuse it ONLY to retry the exact same body bytes."
+   },
+   "IfMatch": {
+    "name": "If-Match",
+    "in": "header",
+    "required": true,
+    "schema": {
+     "type": "string",
+     "pattern": "^(W/)?\"?[0-9]{1,9}\"?$",
+     "example": "\"1\""
+    },
+    "description": "The `etag` (quoted version) the user saw."
+   },
+   "StepUp": {
+    "name": "X-SF-Step-Up",
+    "in": "header",
+    "required": true,
+    "schema": {
+     "type": "string"
+    },
+    "description": "Single-use step-up token bound to operation / targetType / targetId / targetVersion / SHA-256 of the body bytes."
+   },
+   "CsrfToken": {
+    "name": "X-CSRF-Token",
+    "in": "header",
+    "required": true,
+    "schema": {
+     "type": "string"
+    },
+    "description": "Echo of the __Host-sf_admin_csrf cookie."
+   },
+   "Page": {
+    "name": "page",
+    "in": "query",
+    "required": false,
+    "schema": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10000,
+     "default": 1
+    }
+   },
+   "PageSize": {
+    "name": "pageSize",
+    "in": "query",
+    "required": false,
+    "schema": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100,
+     "default": 25
+    }
+   }
+  },
+  "responses": {
+   "E400": {
+    "description": "VALIDATION_FAILED (unknown / repeated query parameter, bad body) or IDEMPOTENCY_KEY_REQUIRED.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E401": {
+    "description": "UNAUTHENTICATED — no valid staff session / BFF signature.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E403": {
+    "description": "FORBIDDEN (context.requiredPermission) or SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN at decision time.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E404": {
+    "description": "RESOURCE_NOT_FOUND — unknown id, OR a document / ticket / export you are not entitled to (existence is never revealed).",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E409": {
+    "description": "RESOURCE_VERSION_STALE (context.currentVersion), APPROVAL_ALREADY_PENDING (context.approvalRequestId) or CONFLICT (grant already redeemed / expired).",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E422": {
+    "description": "ACTION_BLOCKED (context.blockers: A8A9Blocker[]) or IDEMPOTENCY_KEY_REUSED.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E428": {
+    "description": "PRECONDITION_REQUIRED — If-Match missing.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "E503": {
+    "description": "FEATURE_UNAVAILABLE (context.feature, context.blockers?) — the gate is off, or storage / entitlement / worker prerequisites are missing. Fail-closed.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "requestId": {
+        "type": "string"
+       },
+       "fields": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       },
+       "context": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Code-specific context.",
+        "properties": {
+         "blockers": {
+          "type": "array",
+          "items": {
+           "$ref": "#/components/schemas/A8A9Blocker"
+          },
+          "description": "ACTION_BLOCKED (422)."
+         },
+         "currentVersion": {
+          "type": "integer",
+          "description": "RESOURCE_VERSION_STALE (409)."
+         },
+         "feature": {
+          "type": "string",
+          "description": "FEATURE_UNAVAILABLE (503): DOCUMENTS | DOCUMENT_DOWNLOADS | SUPPORT | SUPPORT_MANUAL_INTAKE | REPORTS | AUDIT_LOGS | DASHBOARD | SETTINGS."
+         },
+         "requiredPermission": {
+          "type": "string",
+          "description": "FORBIDDEN (403) on a maker request."
+         },
+         "approvalRequestId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "APPROVAL_ALREADY_PENDING (409)."
+         }
+        }
+       }
+      },
+      "required": [
+       "code",
+       "message"
+      ]
+     }
+    },
+    "required": [
+     "error"
+    ]
+   },
+   "Meta": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "requestId": {
+      "type": "string"
+     }
+    },
+    "required": []
+   },
+   "A8A9Blocker": {
+    "type": "string",
+    "enum": [
+     "FEATURE_OFF",
+     "SOURCE_ENTITLEMENT_NOT_INTEGRATED",
+     "DOCUMENT_STORAGE_UNAVAILABLE",
+     "DOCUMENT_NOT_AVAILABLE",
+     "WATERMARK_NOT_APPROVED",
+     "GRANT_EXPIRED",
+     "GRANT_ALREADY_REDEEMED",
+     "NOT_GRANTEE",
+     "TICKET_CLOSED",
+     "D35_INTAKE_NOT_APPROVED",
+     "EXPORT_NOT_READY",
+     "EXPORT_EXPIRED",
+     "RETRIEVALS_EXHAUSTED",
+     "SOURCE_PERMISSION_REQUIRED",
+     "RANGE_TOO_LARGE",
+     "SUPER_ADMIN_CHECKER_REQUIRED",
+     "SETTING_BELOW_FLOOR",
+     "SETTINGS_UNCHANGED"
+    ]
+   },
+   "A8A9AvailableAction": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "AVAILABLE",
+       "DENIED",
+       "BLOCKED",
+       "PENDING_APPROVAL",
+       "UNAVAILABLE"
+      ]
+     },
+     "requiredPermission": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "checkerPermission": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "approvalRequestId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "stepUp": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/A8A9StepUpBinding"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "blockers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/A8A9Blocker"
+      }
+     }
+    },
+    "required": [
+     "state",
+     "requiredPermission",
+     "checkerPermission",
+     "approvalRequestId",
+     "stepUp",
+     "blockers"
+    ],
+    "description": "Drive buttons from `state`, never from role names. DENIED = requiredPermission missing; BLOCKED = blockers apply; PENDING_APPROVAL = an open request exists (approvalRequestId); UNAVAILABLE = not applicable in the current state."
+   },
+   "A8A9StepUpBinding": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "operation": {
+      "type": "string",
+      "enum": [
+       "governance.request.DOCUMENT_DOWNLOAD",
+       "governance.request.REPORT_EXPORT",
+       "governance.request.AUDIT_EXPORT",
+       "governance.request.SETTINGS_GENERAL_CHANGE",
+       "governance.request.SETTINGS_SECURITY_CHANGE"
+      ]
+     },
+     "targetType": {
+      "type": "string",
+      "enum": [
+       "admin_settings",
+       "document_download_request",
+       "report_export_job"
+      ]
+     },
+     "targetId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+     },
+     "targetVersion": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "operation",
+     "targetType",
+     "targetId",
+     "targetVersion"
+    ],
+    "description": "Exact binding for POST /admin/governance/step-up (add payloadHash = SHA-256 of the exact body bytes)."
+   },
+   "A8A9ApprovalDetails": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "DOCUMENT_DOWNLOAD",
+       "REPORT_EXPORT",
+       "AUDIT_EXPORT",
+       "SETTINGS_GENERAL_CHANGE",
+       "SETTINGS_SECURITY_CHANGE"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ]
+   },
+   "ApprovalRequest": {
+    "type": "object",
+    "required": [
+     "id",
+     "action",
+     "status",
+     "version",
+     "etag",
+     "viewer"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "DOCUMENT_DOWNLOAD",
+       "REPORT_EXPORT",
+       "AUDIT_EXPORT",
+       "SETTINGS_GENERAL_CHANGE",
+       "SETTINGS_SECURITY_CHANGE"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "PENDING",
+       "APPROVED",
+       "REJECTED",
+       "CANCELLED",
+       "EXPIRED",
+       "STALE"
+      ]
+     },
+     "version": {
+      "type": "integer"
+     },
+     "etag": {
+      "type": "string"
+     },
+     "emergency": {
+      "type": "boolean"
+     },
+     "decisionMode": {
+      "type": "string",
+      "enum": [
+       "MAKER_CHECKER",
+       "INDEPENDENT_AUTHORIZATION"
+      ],
+      "description": "A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else."
+     },
+     "authorization": {
+      "type": "string",
+      "enum": [
+       "INDEPENDENT"
+      ],
+      "description": "Only on the POST /staff/{staffId}/recovery-authorization response."
+     },
+     "idempotentReplay": {
+      "type": "boolean"
+     },
+     "authorizer": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "A2-IR: the single authorizer of an INDEPENDENT_AUTHORIZATION (null otherwise). Never a checker.",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "STAFF"
+        ]
+       },
+       "staffId": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "displayName": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     },
+     "target": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "staffId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "displayName": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "version": {
+        "type": "integer"
+       }
+      }
+     },
+     "maker": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "STAFF",
+         "RECOVERY_AUTHORITY"
+        ]
+       },
+       "staffId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "displayName": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "authorityId": {
+        "type": "string"
+       }
+      }
+     },
+     "checker": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "STAFF",
+         "RECOVERY_AUTHORITY"
+        ]
+       },
+       "staffId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "displayName": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "authorityId": {
+        "type": "string"
+       }
+      }
+     },
+     "requiredMakerPermission": {
+      "type": "string"
+     },
+     "requiredCheckerPermission": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "decisionReason": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "staleReason": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "details": {
+      "$ref": "#/components/schemas/A8A9ApprovalDetails"
+     },
+     "authorityNotBefore": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "decidedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "executedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "executionResult": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "viewer": {
+      "type": "object",
+      "properties": {
+       "canApprove": {
+        "type": "boolean"
+       },
+       "canReject": {
+        "type": "boolean"
+       },
+       "canCancel": {
+        "type": "boolean"
+       },
+       "blockedReason": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "NOT_PENDING",
+         "SELF_APPROVAL",
+         "AFFECTED_PARTY",
+         "MISSING_PERMISSION",
+         "EMERGENCY_AUTHORITY_REQUIRED",
+         "ROLE_CO_BENEFICIARY",
+         "INDEPENDENT_ACTOR_REQUIRED",
+         null
+        ]
+       },
+       "stepUp": {
+        "type": "object",
+        "additionalProperties": true
+       }
+      }
+     }
+    },
+    "description": "The A2 Approval Center view (ADMIN_A2_GOVERNANCE_OPENAPI.yaml#/components/schemas/ApprovalRequest), unchanged transport, with `action` narrowed to the A8/A9 actions. `details` carries only `action` (the stored payload is not echoed); target.displayName is \"Document download\" / \"Report export <reportKey>\" / \"Audit log export\" / \"General settings\" / \"Security settings\". Show the bound resource with its own GET."
+   },
+   "DocumentListItem": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+     },
+     "family": {
+      "type": "string",
+      "enum": [
+       "INDIVIDUAL_KYC",
+       "VERIFICATION",
+       "CORPORATE_KYC"
+      ]
+     },
+     "subjectKind": {
+      "type": "string",
+      "enum": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ]
+     },
+     "subjectId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Investor user id (INDIVIDUAL_KYC / VERIFICATION) or corporate application id (CORPORATE_KYC)."
+     },
+     "documentType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "contentType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "sizeBytes": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0
+     },
+     "availability": {
+      "type": "string",
+      "enum": [
+       "AVAILABLE",
+       "SCAN_PENDING",
+       "SCAN_REJECTED",
+       "DELETED",
+       "UNKNOWN"
+      ]
+     },
+     "reviewStatus": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "uploadedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     }
+    },
+    "required": [
+     "id",
+     "family",
+     "subjectKind",
+     "subjectId",
+     "documentType",
+     "contentType",
+     "sizeBytes",
+     "availability",
+     "reviewStatus",
+     "uploadedAt",
+     "version",
+     "etag"
+    ]
+   },
+   "DocumentPage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/DocumentListItem"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "hasMore": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "hasMore"
+    ],
+    "description": "Offset paging, deterministic order. PII list: NO total (A0 §8) — use hasMore."
+   },
+   "DocumentDetail": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^(ind|ver|corp)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Opaque document id: ind_<uuid> = INDIVIDUAL_KYC, ver_<uuid> = VERIFICATION, corp_<uuid> = CORPORATE_KYC."
+     },
+     "family": {
+      "type": "string",
+      "enum": [
+       "INDIVIDUAL_KYC",
+       "VERIFICATION",
+       "CORPORATE_KYC"
+      ]
+     },
+     "subjectKind": {
+      "type": "string",
+      "enum": [
+       "INDIVIDUAL",
+       "CORPORATE"
+      ]
+     },
+     "subjectId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Investor user id (INDIVIDUAL_KYC / VERIFICATION) or corporate application id (CORPORATE_KYC)."
+     },
+     "documentType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "contentType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "sizeBytes": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0
+     },
+     "availability": {
+      "type": "string",
+      "enum": [
+       "AVAILABLE",
+       "SCAN_PENDING",
+       "SCAN_REJECTED",
+       "DELETED",
+       "UNKNOWN"
+      ]
+     },
+     "reviewStatus": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "uploadedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     },
+     "sourceEntitlement": {
+      "type": "string",
+      "enum": [
+       "GRANTED"
+      ]
+     },
+     "myDownloadGrants": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/DocumentAccessGrant"
+      },
+      "maxItems": 20,
+      "description": "Your own unexpired DOWNLOAD grants (redeem each at most once)."
+     },
+     "watermark": {
+      "type": "string",
+      "enum": [
+       "NOT_APPLIED"
+      ]
+     },
+     "retention": {
+      "type": "string",
+      "enum": [
+       "NOT_CONFIGURED"
+      ]
+     },
+     "availableActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "view": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "requestDownload": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       }
+      },
+      "required": [
+       "view",
+       "requestDownload"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "family",
+     "subjectKind",
+     "subjectId",
+     "documentType",
+     "contentType",
+     "sizeBytes",
+     "availability",
+     "reviewStatus",
+     "uploadedAt",
+     "version",
+     "etag",
+     "sourceEntitlement",
+     "myDownloadGrants",
+     "watermark",
+     "retention",
+     "availableActions"
+    ]
+   },
+   "DocumentAccessGrant": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "grantId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "VIEW",
+       "DOWNLOAD"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "URL_ISSUED",
+       "AWAITING_REDEMPTION",
+       "EXPIRED_UNREDEEMED"
+      ]
+     },
+     "staffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "approvalRequestId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "issuedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "redeemedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "urlExpiresAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "grantId",
+     "kind",
+     "state",
+     "staffId",
+     "approvalRequestId",
+     "issuedAt",
+     "expiresAt",
+     "redeemedAt",
+     "urlExpiresAt"
+    ],
+    "description": "URL_ISSUED means a ≤ 60 s signed URL was handed out — NOT that the object was retrieved. The URL itself is never stored or logged."
+   },
+   "DocumentAccessHistoryPage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/DocumentAccessGrant"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "hasMore": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "hasMore"
+    ],
+    "description": "Offset paging, deterministic order. PII list: NO total (A0 §8) — use hasMore."
+   },
+   "SignedDocumentUrl": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "grantId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "url": {
+      "type": "string",
+      "format": "uri",
+      "description": "Short-lived signed object-store URL. Open it immediately; never store, log or forward it."
+     },
+     "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "expiresInSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+     },
+     "disposition": {
+      "type": "string",
+      "enum": [
+       "inline",
+       "attachment"
+      ]
+     },
+     "watermark": {
+      "type": "string",
+      "enum": [
+       "NOT_APPLIED"
+      ]
+     }
+    },
+    "required": [
+     "grantId",
+     "url",
+     "expiresAt",
+     "expiresInSeconds",
+     "disposition",
+     "watermark"
+    ]
+   },
+   "DownloadRequestBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "requestId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated UUID v4 (the step-up targetId; targetVersion 0)."
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2000,
+      "description": "Trimmed; 8–2000 characters."
+     }
+    },
+    "required": [
+     "requestId",
+     "reason"
+    ]
+   },
+   "SupportTicketListItem": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "reference": {
+      "type": "string",
+      "pattern": "^SUP-[0-9A-Z]{8}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "OPEN",
+       "AWAITING_INVESTOR",
+       "ESCALATED",
+       "RESOLVED",
+       "CLOSED"
+      ]
+     },
+     "category": {
+      "type": "null",
+      "description": "D-45: no approved category list — always null (UNCATEGORISED)."
+     },
+     "slaStatus": {
+      "type": "string",
+      "enum": [
+       "UNKNOWN"
+      ]
+     },
+     "subject": {
+      "type": "string"
+     },
+     "investorUserId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "assigneeStaffId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "escalationLevel": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "TIER_2",
+       "COMPLIANCE",
+       null
+      ]
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "lastMessageAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     }
+    },
+    "required": [
+     "id",
+     "reference",
+     "status",
+     "category",
+     "slaStatus",
+     "subject",
+     "investorUserId",
+     "assigneeStaffId",
+     "escalationLevel",
+     "createdAt",
+     "updatedAt",
+     "lastMessageAt",
+     "version",
+     "etag"
+    ]
+   },
+   "SupportTicketPage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SupportTicketListItem"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "hasMore": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "hasMore"
+    ],
+    "description": "Offset paging, deterministic order. PII list: NO total (A0 §8) — use hasMore."
+   },
+   "SupportTicketDetail": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "reference": {
+      "type": "string",
+      "pattern": "^SUP-[0-9A-Z]{8}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "OPEN",
+       "AWAITING_INVESTOR",
+       "ESCALATED",
+       "RESOLVED",
+       "CLOSED"
+      ]
+     },
+     "category": {
+      "type": "null",
+      "description": "D-45: no approved category list — always null (UNCATEGORISED)."
+     },
+     "slaStatus": {
+      "type": "string",
+      "enum": [
+       "UNKNOWN"
+      ]
+     },
+     "subject": {
+      "type": "string"
+     },
+     "investorUserId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "assigneeStaffId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "escalationLevel": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "TIER_2",
+       "COMPLIANCE",
+       null
+      ]
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "lastMessageAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "etag": {
+      "type": "string",
+      "pattern": "^\"[0-9]+\"$",
+      "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+     },
+     "messages": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SupportMessage"
+      },
+      "maxItems": 200,
+      "description": "Investor-visible conversation, oldest first (max 200). Internal notes are NEVER here."
+     },
+     "events": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SupportTicketEvent"
+      },
+      "maxItems": 200
+     },
+     "availableActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "respond": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "assign": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "escalate": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "addInternalNote": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "readInternalNotes": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       }
+      },
+      "required": [
+       "respond",
+       "assign",
+       "escalate",
+       "addInternalNote",
+       "readInternalNotes"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "reference",
+     "status",
+     "category",
+     "slaStatus",
+     "subject",
+     "investorUserId",
+     "assigneeStaffId",
+     "escalationLevel",
+     "createdAt",
+     "updatedAt",
+     "lastMessageAt",
+     "version",
+     "etag",
+     "messages",
+     "events",
+     "availableActions"
+    ]
+   },
+   "SupportMessage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "authorKind": {
+      "type": "string",
+      "enum": [
+       "INVESTOR",
+       "STAFF"
+      ]
+     },
+     "authorStaffId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "body": {
+      "type": "string"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     }
+    },
+    "required": [
+     "id",
+     "authorKind",
+     "authorStaffId",
+     "body",
+     "createdAt"
+    ]
+   },
+   "SupportTicketEvent": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "RESPONDED",
+       "ASSIGNED",
+       "UNASSIGNED",
+       "ESCALATED",
+       "NOTE_ADDED"
+      ]
+     },
+     "actorStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "fromValue": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "toValue": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "reason": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     }
+    },
+    "required": [
+     "id",
+     "action",
+     "actorStaffId",
+     "fromValue",
+     "toValue",
+     "reason",
+     "createdAt"
+    ]
+   },
+   "SupportInternalNote": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "ticketId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "authorStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "body": {
+      "type": "string"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     }
+    },
+    "required": [
+     "id",
+     "ticketId",
+     "authorStaffId",
+     "body",
+     "createdAt"
+    ],
+    "description": "Staff-only. Separate table and serializer; never shown to investors."
+   },
+   "SupportInternalNotePage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SupportInternalNote"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "total": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "total"
+    ],
+    "description": "Offset paging, deterministic order."
+   },
+   "SupportResponseBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "AWAITING_INVESTOR",
+       "RESOLVED"
+      ]
+     }
+    },
+    "required": [
+     "body"
+    ]
+   },
+   "SupportResponseResult": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "message": {
+      "$ref": "#/components/schemas/SupportMessage"
+     },
+     "ticket": {
+      "$ref": "#/components/schemas/SupportTicketDetail"
+     },
+     "notification": {
+      "type": "string",
+      "enum": [
+       "QUEUED",
+       "NOT_PRODUCED",
+       "TEMPLATE_NOT_APPROVED"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "ticket",
+     "notification"
+    ]
+   },
+   "SupportAssignBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "assigneeStaffId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2000,
+      "description": "Trimmed; 8–2000 characters."
+     }
+    },
+    "required": [
+     "assigneeStaffId",
+     "reason"
+    ]
+   },
+   "SupportEscalateBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "level": {
+      "type": "string",
+      "enum": [
+       "TIER_2",
+       "COMPLIANCE"
+      ]
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2000,
+      "description": "Trimmed; 8–2000 characters."
+     }
+    },
+    "required": [
+     "level",
+     "reason"
+    ]
+   },
+   "SupportNoteBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "body"
+    ]
+   },
+   "ReportCatalogue": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ReportCatalogueItem"
+      }
+     },
+     "rangeDaysMax": {
+      "type": "integer"
+     },
+     "retentionHours": {
+      "type": "integer"
+     },
+     "retrievalsMax": {
+      "type": "integer"
+     },
+     "formulaInjection": {
+      "type": "string",
+      "enum": [
+       "ESCAPED"
+      ]
+     }
+    },
+    "required": [
+     "items",
+     "rangeDaysMax",
+     "retentionHours",
+     "retrievalsMax",
+     "formulaInjection"
+    ]
+   },
+   "ReportCatalogueItem": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "reportKey": {
+      "type": "string",
+      "enum": [
+       "STAFF_DIRECTORY",
+       "APPROVAL_REQUESTS",
+       "INVESTMENT_ACCOUNT_REGISTER",
+       "NOTIFICATION_DELIVERY_SUMMARY"
+      ]
+     },
+     "columns": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "maxRows": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "sourcePermission": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean",
+      "description": "You hold the source permission (required in addition to reports.export.request)."
+     },
+     "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "from": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "Optional inclusive lower bound (createdAt / day)."
+       },
+       "to": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "Optional exclusive upper bound."
+       }
+      },
+      "required": []
+     }
+    },
+    "required": [
+     "reportKey",
+     "columns",
+     "maxRows",
+     "sourcePermission",
+     "available",
+     "parameters"
+    ]
+   },
+   "ReportExportBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "exportId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated UUID v4 (step-up targetId; targetVersion 0)."
+     },
+     "reportKey": {
+      "type": "string",
+      "enum": [
+       "STAFF_DIRECTORY",
+       "APPROVAL_REQUESTS",
+       "INVESTMENT_ACCOUNT_REGISTER",
+       "NOTIFICATION_DELIVERY_SUMMARY"
+      ]
+     },
+     "parameters": {
+      "$ref": "#/components/schemas/ReportExportParameters"
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2000,
+      "description": "Trimmed; 8–2000 characters."
+     }
+    },
+    "required": [
+     "exportId",
+     "reportKey",
+     "parameters",
+     "reason"
+    ]
+   },
+   "ReportExportParameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "UTC calendar date YYYY-MM-DD"
+     },
+     "to": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "UTC calendar date YYYY-MM-DD"
+     }
+    },
+    "required": [],
+    "description": "Optional window (UTC dates, to exclusive, at most 31 days, not in the future)."
+   },
+   "AuditExportBody": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "exportId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "parameters": {
+      "$ref": "#/components/schemas/AuditExportParameters"
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2000,
+      "description": "Trimmed; 8–2000 characters."
+     }
+    },
+    "required": [
+     "exportId",
+     "parameters",
+     "reason"
+    ]
+   },
+   "AuditExportParameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "UTC calendar date YYYY-MM-DD"
+     },
+     "to": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "UTC calendar date YYYY-MM-DD"
+     },
+     "action": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "actorStaffId": {
+      "type": "string",
+      "format": "uuid"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ],
+    "description": "Required window (UTC dates, to exclusive, at most settings.general.auditExportMaxRangeDays ≤ 31 days)."
+   },
+   "ExportJob": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "REPORT",
+       "AUDIT"
+      ]
+     },
+     "reportKey": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "STAFF_DIRECTORY",
+       "APPROVAL_REQUESTS",
+       "INVESTMENT_ACCOUNT_REGISTER",
+       "NOTIFICATION_DELIVERY_SUMMARY",
+       null
+      ]
+     },
+     "parameters": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "QUEUED",
+       "RUNNING",
+       "READY",
+       "FAILED",
+       "EXPIRED"
+      ]
+     },
+     "requestedByStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "approvalRequestId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "approvedByStaffId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "attempts": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "rowCount": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0
+     },
+     "byteCount": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0
+     },
+     "contentSha256": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "failureCode": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "SOURCE_QUERY_FAILED",
+       "ROW_LIMIT_EXCEEDED",
+       "SIZE_LIMIT_EXCEEDED",
+       "ATTEMPTS_EXHAUSTED",
+       null
+      ]
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "completedAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "expiresAt": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "retrievalsRemaining": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "availableActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "retrieve": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       }
+      },
+      "required": [
+       "retrieve"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "reportKey",
+     "parameters",
+     "status",
+     "requestedByStaffId",
+     "approvalRequestId",
+     "approvedByStaffId",
+     "attempts",
+     "rowCount",
+     "byteCount",
+     "contentSha256",
+     "failureCode",
+     "createdAt",
+     "completedAt",
+     "expiresAt",
+     "retrievalsRemaining",
+     "availableActions"
+    ],
+    "description": "Created by the approving transaction (QUEUED). The operator-run worker (no scheduler) moves it to READY / FAILED. Before approval the export is visible only as an A2 approval request."
+   },
+   "AuditEvent": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "sequence": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+     },
+     "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "actorKind": {
+      "type": "string"
+     },
+     "actorStaffId": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "action": {
+      "type": "string"
+     },
+     "targetType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "targetId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "SUCCESS",
+       "DENIED",
+       "FAILED"
+      ]
+     },
+     "reasonCode": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "details": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "additionalProperties": true,
+      "description": "Allow-listed, already redacted."
+     }
+    },
+    "required": [
+     "sequence",
+     "occurredAt",
+     "actorKind",
+     "actorStaffId",
+     "action",
+     "targetType",
+     "targetId",
+     "outcome",
+     "reasonCode",
+     "details"
+    ]
+   },
+   "AuditEventPage": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/AuditEvent"
+      }
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "total": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "items",
+     "page",
+     "pageSize",
+     "total"
+    ],
+    "description": "Offset paging, deterministic order."
+   },
+   "AuditChainStatus": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "INTACT",
+       "BROKEN"
+      ]
+     },
+     "firstBrokenSequence": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^[0-9]+$"
+     },
+     "checkedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     }
+    },
+    "required": [
+     "status",
+     "firstBrokenSequence",
+     "checkedAt"
+    ]
+   },
+   "DashboardSummary": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     },
+     "tiles": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/DashboardTile"
+      },
+      "minItems": 8,
+      "maxItems": 8
+     }
+    },
+    "required": [
+     "generatedAt",
+     "tiles"
+    ]
+   },
+   "DashboardTile": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "type": "string",
+      "enum": [
+       "pendingApprovals",
+       "activeStaff",
+       "securityEvents24h",
+       "investmentAccountsActive",
+       "openSupportTickets",
+       "downloadRequestsPending",
+       "exportJobsQueued",
+       "financialPositions"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "AVAILABLE",
+       "UNAVAILABLE",
+       "UNKNOWN"
+      ]
+     },
+     "value": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "description": "Exact count as a decimal string; null unless status = AVAILABLE (never a stand-in zero)."
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "COUNT"
+      ]
+     },
+     "currency": {
+      "type": "null",
+      "description": "Counts only; no monetary tile is released (A6 / WHT / opening state stay out of the dashboard)."
+     },
+     "asOf": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "reason": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "FEATURE_OFF",
+       "PERMISSION_REQUIRED",
+       "NOT_RELEASED",
+       "QUERY_TIMEOUT",
+       "SOURCE_ERROR",
+       null
+      ]
+     }
+    },
+    "required": [
+     "key",
+     "status",
+     "value",
+     "unit",
+     "currency",
+     "asOf",
+     "reason"
+    ]
+   },
+   "GeneralSettingsV1": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "schemaVersion": {
+      "type": "integer",
+      "enum": [
+       1
+      ]
+     },
+     "downloadWindowMinutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 15
+     },
+     "exportRetentionHours": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 72
+     },
+     "auditExportMaxRangeDays": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 31
+     }
+    },
+    "required": [
+     "schemaVersion",
+     "downloadWindowMinutes",
+     "exportRetentionHours",
+     "auditExportMaxRangeDays"
+    ]
+   },
+   "SecuritySettingsV1": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "schemaVersion": {
+      "type": "integer",
+      "enum": [
+       1
+      ]
+     },
+     "idleTimeoutMinutes": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 15
+     },
+     "absoluteTimeoutHours": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8
+     }
+    },
+    "required": [
+     "schemaVersion",
+     "idleTimeoutMinutes",
+     "absoluteTimeoutHours"
+    ],
+    "description": "Can only TIGHTEN the code floors (idle ≤ 15 min, absolute ≤ 8 h). Effective = min(floor, setting) at session creation and idle slide."
+   },
+   "SettingsView": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "general": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "versionNo": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "etag": {
+        "type": "string",
+        "pattern": "^\"[0-9]+\"$",
+        "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+       },
+       "settings": {
+        "$ref": "#/components/schemas/GeneralSettingsV1"
+       },
+       "approvalRequestId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "updatedAt": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "pendingApprovalRequestId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "versionNo",
+       "etag",
+       "settings",
+       "approvalRequestId",
+       "updatedAt",
+       "pendingApprovalRequestId"
+      ]
+     },
+     "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "versionNo": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "etag": {
+        "type": "string",
+        "pattern": "^\"[0-9]+\"$",
+        "description": "Quoted version, e.g. \"3\". Send it back as If-Match."
+       },
+       "settings": {
+        "$ref": "#/components/schemas/SecuritySettingsV1"
+       },
+       "approvalRequestId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       },
+       "updatedAt": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       },
+       "pendingApprovalRequestId": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "versionNo",
+       "etag",
+       "settings",
+       "approvalRequestId",
+       "updatedAt",
+       "pendingApprovalRequestId"
+      ]
+     },
+     "floors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "mfaRequired": {
+        "type": "boolean"
+       },
+       "idleTimeoutMinutesMax": {
+        "type": "integer"
+       },
+       "absoluteTimeoutHoursMax": {
+        "type": "integer"
+       },
+       "maxConcurrentSessions": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "mfaRequired",
+       "idleTimeoutMinutesMax",
+       "absoluteTimeoutHoursMax",
+       "maxConcurrentSessions"
+      ]
+     },
+     "availableActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "changeGeneral": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       },
+       "changeSecurity": {
+        "$ref": "#/components/schemas/A8A9AvailableAction"
+       }
+      },
+      "required": [
+       "changeGeneral",
+       "changeSecurity"
+      ]
+     }
+    },
+    "required": [
+     "general",
+     "security",
+     "floors",
+     "availableActions"
+    ]
+   },
+   "IntegrationStatus": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "documentStorage": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       },
+       "exportStorage": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       },
+       "exportWorker": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       },
+       "email": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       },
+       "kycStaffEntitlement": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       },
+       "supportIntake": {
+        "type": "string",
+        "enum": [
+         "CONFIGURED",
+         "NOT_CONFIGURED",
+         "DISABLED",
+         "MISCONFIGURED",
+         "NOT_INTEGRATED"
+        ]
+       }
+      },
+      "required": [
+       "documentStorage",
+       "exportStorage",
+       "exportWorker",
+       "email",
+       "kycStaffEntitlement",
+       "supportIntake"
+      ]
+     },
+     "checkedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 (Z). Display in WAT (UTC+01:00)."
+     }
+    },
+    "required": [
+     "items",
+     "checkedAt"
+    ],
+    "description": "Coarse values only: no hosts, buckets, keys, versions or error text."
+   },
+   "SettingsChangeBody": {
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "section": {
+        "type": "string",
+        "enum": [
+         "general"
+        ]
+       },
+       "settings": {
+        "$ref": "#/components/schemas/GeneralSettingsV1"
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters."
+       }
+      },
+      "required": [
+       "section",
+       "settings",
+       "reason"
+      ]
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "section": {
+        "type": "string",
+        "enum": [
+         "security"
+        ]
+       },
+       "settings": {
+        "$ref": "#/components/schemas/SecuritySettingsV1"
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 2000,
+        "description": "Trimmed; 8–2000 characters."
+       }
+      },
+      "required": [
+       "section",
+       "settings",
+       "reason"
+      ]
+     }
+    ],
+    "description": "The COMPLETE typed section (no partial patch, no free keys). Identical to the current version → 422 ACTION_BLOCKED SETTINGS_UNCHANGED."
+   }
+  }
+ },
+ "x-starfetch-route-matrix": [
+  {
+   "method": "GET",
+   "path": "/admin/documents",
+   "operationId": "listDocuments",
+   "successStatus": 200,
+   "permission": "documents.read",
+   "feature": "DOCUMENTS",
+   "flags": [
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/documents/{documentId}",
+   "operationId": "getDocument",
+   "successStatus": 200,
+   "permission": "documents.read",
+   "feature": "DOCUMENTS",
+   "flags": [
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/documents/{documentId}/view",
+   "operationId": "viewDocument",
+   "successStatus": 200,
+   "permission": "documents.view",
+   "feature": "DOCUMENTS",
+   "flags": [
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/documents/{documentId}/access-history",
+   "operationId": "getDocumentAccessHistory",
+   "successStatus": 200,
+   "permission": "documents.access-history.read",
+   "feature": "DOCUMENTS",
+   "flags": [
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/documents/{documentId}/download-requests",
+   "operationId": "requestDocumentDownload",
+   "successStatus": 202,
+   "permission": "documents.read",
+   "feature": "DOCUMENT_DOWNLOADS",
+   "flags": [
+    "ADMIN_DOCUMENT_DOWNLOADS_ENABLED",
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENT_DOWNLOADS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": 0,
+   "stepUp": {
+    "operation": [
+     "governance.request.DOCUMENT_DOWNLOAD"
+    ],
+    "targetType": "document_download_request"
+   },
+   "approvalActions": [
+    "DOCUMENT_DOWNLOAD"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/admin/documents/{documentId}/download-grants/{grantId}/redeem",
+   "operationId": "redeemDocumentDownload",
+   "successStatus": 200,
+   "permission": "documents.download.request",
+   "feature": "DOCUMENT_DOWNLOADS",
+   "flags": [
+    "ADMIN_DOCUMENT_DOWNLOADS_ENABLED",
+    "ADMIN_DOCUMENTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DOCUMENT_DOWNLOADS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/support/tickets",
+   "operationId": "listSupportTickets",
+   "successStatus": 200,
+   "permission": "support.read",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/support/tickets/{ticketId}",
+   "operationId": "getSupportTicket",
+   "successStatus": 200,
+   "permission": "support.read",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/support/tickets/{ticketId}/responses",
+   "operationId": "respondToSupportTicket",
+   "successStatus": 201,
+   "permission": "support.respond",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": "ticket version",
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/support/tickets/{ticketId}/assign",
+   "operationId": "assignSupportTicket",
+   "successStatus": 200,
+   "permission": "support.assign",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": "ticket version",
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/support/tickets/{ticketId}/escalate",
+   "operationId": "escalateSupportTicket",
+   "successStatus": 200,
+   "permission": "support.escalate",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": "ticket version",
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/support/tickets/{ticketId}/internal-notes",
+   "operationId": "listSupportInternalNotes",
+   "successStatus": 200,
+   "permission": "support.internal-notes.read",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/support/tickets/{ticketId}/internal-notes",
+   "operationId": "addSupportInternalNote",
+   "successStatus": 201,
+   "permission": "support.internal-notes.write",
+   "feature": "SUPPORT",
+   "flags": [
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/support/manual-intake",
+   "operationId": "manualSupportIntake",
+   "successStatus": 201,
+   "permission": "support.respond",
+   "feature": "SUPPORT_MANUAL_INTAKE",
+   "flags": [
+    "ADMIN_SUPPORT_MANUAL_INTAKE_ENABLED",
+    "ADMIN_SUPPORT_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED",
+    "code: D35_SUPPORT_INTAKE_APPROVED (false)"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SUPPORT_MANUAL_INTAKE)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/reports/catalogue",
+   "operationId": "getReportCatalogue",
+   "successStatus": 200,
+   "permission": "reports.read",
+   "feature": "REPORTS",
+   "flags": [
+    "ADMIN_REPORTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(REPORTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/reports/exports",
+   "operationId": "requestReportExport",
+   "successStatus": 202,
+   "permission": "reports.read",
+   "feature": "REPORTS",
+   "flags": [
+    "ADMIN_REPORTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(REPORTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": 0,
+   "stepUp": {
+    "operation": [
+     "governance.request.REPORT_EXPORT"
+    ],
+    "targetType": "report_export_job"
+   },
+   "approvalActions": [
+    "REPORT_EXPORT"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/admin/reports/exports/{exportId}",
+   "operationId": "getReportExport",
+   "successStatus": 200,
+   "permission": "reports.read",
+   "feature": "REPORTS",
+   "flags": [
+    "ADMIN_REPORTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(REPORTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/reports/exports/{exportId}/retrievals",
+   "operationId": "retrieveReportExport",
+   "successStatus": 200,
+   "permission": "reports.export.request",
+   "feature": "REPORTS",
+   "flags": [
+    "ADMIN_REPORTS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(REPORTS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/audit-logs",
+   "operationId": "listAuditLogs",
+   "successStatus": 200,
+   "permission": "audit.read",
+   "feature": "AUDIT_LOGS",
+   "flags": [
+    "ADMIN_AUDIT_LOGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(AUDIT_LOGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/audit-logs/verify",
+   "operationId": "verifyAuditChain",
+   "successStatus": 200,
+   "permission": "audit.read",
+   "feature": "AUDIT_LOGS",
+   "flags": [
+    "ADMIN_AUDIT_LOGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(AUDIT_LOGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/audit-logs/exports",
+   "operationId": "requestAuditExport",
+   "successStatus": 202,
+   "permission": "audit.read",
+   "feature": "AUDIT_LOGS",
+   "flags": [
+    "ADMIN_AUDIT_LOGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(AUDIT_LOGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": 0,
+   "stepUp": {
+    "operation": [
+     "governance.request.AUDIT_EXPORT"
+    ],
+    "targetType": "report_export_job"
+   },
+   "approvalActions": [
+    "AUDIT_EXPORT"
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/admin/audit-logs/exports/{exportId}",
+   "operationId": "getAuditExport",
+   "successStatus": 200,
+   "permission": "audit.read",
+   "feature": "AUDIT_LOGS",
+   "flags": [
+    "ADMIN_AUDIT_LOGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(AUDIT_LOGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/audit-logs/exports/{exportId}/retrievals",
+   "operationId": "retrieveAuditExport",
+   "successStatus": 200,
+   "permission": "audit.export.request",
+   "feature": "AUDIT_LOGS",
+   "flags": [
+    "ADMIN_AUDIT_LOGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(AUDIT_LOGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/dashboard/summary",
+   "operationId": "getDashboardSummary",
+   "successStatus": 200,
+   "permission": "admin.dashboard.read",
+   "feature": "DASHBOARD",
+   "flags": [
+    "ADMIN_DASHBOARD_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(DASHBOARD)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/settings",
+   "operationId": "getSettings",
+   "successStatus": 200,
+   "permission": "settings.read",
+   "feature": "SETTINGS",
+   "flags": [
+    "ADMIN_SETTINGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SETTINGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "GET",
+   "path": "/admin/settings/integration-status",
+   "operationId": "getIntegrationStatus",
+   "successStatus": 200,
+   "permission": "settings.integration.read",
+   "feature": "SETTINGS",
+   "flags": [
+    "ADMIN_SETTINGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SETTINGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": false,
+   "idempotencyKey": false,
+   "ifMatch": null,
+   "stepUp": null,
+   "approvalActions": []
+  },
+  {
+   "method": "POST",
+   "path": "/admin/settings/change-requests",
+   "operationId": "requestSettingsChange",
+   "successStatus": 202,
+   "permission": "settings.read",
+   "feature": "SETTINGS",
+   "flags": [
+    "ADMIN_SETTINGS_ENABLED",
+    "ADMIN_STAFF_GOVERNANCE_ENABLED"
+   ],
+   "guards": [
+    "AdminServiceAuthGuard",
+    "StaffCredentialGuard",
+    "AdminCsrfGuard",
+    "A8A9FeatureGuard(SETTINGS)",
+    "AdminAuthorizationGuard"
+   ],
+   "csrf": true,
+   "idempotencyKey": true,
+   "ifMatch": "section versionNo",
+   "stepUp": {
+    "operation": [
+     "governance.request.SETTINGS_GENERAL_CHANGE",
+     "governance.request.SETTINGS_SECURITY_CHANGE"
+    ],
+    "targetType": "admin_settings"
+   },
+   "approvalActions": [
+    "SETTINGS_GENERAL_CHANGE",
+    "SETTINGS_SECURITY_CHANGE"
+   ]
+  }
+ ],
+ "x-starfetch-action-matrix": [
+  {
+   "action": "DOCUMENT_DOWNLOAD",
+   "maker": "documents.download.request",
+   "checker": "documents.download.approve",
+   "targetType": "document_download_request",
+   "feature": "DOCUMENT_DOWNLOADS",
+   "superAdminChecker": false,
+   "stepUpOperation": "governance.request.DOCUMENT_DOWNLOAD"
+  },
+  {
+   "action": "REPORT_EXPORT",
+   "maker": "reports.export.request",
+   "checker": "reports.export.approve",
+   "targetType": "report_export_job",
+   "feature": "REPORTS",
+   "superAdminChecker": false,
+   "stepUpOperation": "governance.request.REPORT_EXPORT"
+  },
+  {
+   "action": "AUDIT_EXPORT",
+   "maker": "audit.export.request",
+   "checker": "audit.export.approve",
+   "targetType": "report_export_job",
+   "feature": "AUDIT_LOGS",
+   "superAdminChecker": false,
+   "stepUpOperation": "governance.request.AUDIT_EXPORT"
+  },
+  {
+   "action": "SETTINGS_GENERAL_CHANGE",
+   "maker": "settings.general.manage",
+   "checker": "settings.change.approve",
+   "targetType": "admin_settings",
+   "feature": "SETTINGS",
+   "superAdminChecker": true,
+   "stepUpOperation": "governance.request.SETTINGS_GENERAL_CHANGE"
+  },
+  {
+   "action": "SETTINGS_SECURITY_CHANGE",
+   "maker": "settings.security.manage",
+   "checker": "settings.change.approve",
+   "targetType": "admin_settings",
+   "feature": "SETTINGS",
+   "superAdminChecker": true,
+   "stepUpOperation": "governance.request.SETTINGS_SECURITY_CHANGE"
+  }
+ ],
+ "x-starfetch-flags": [
+  {
+   "flag": "ADMIN_DOCUMENTS_ENABLED",
+   "feature": "DOCUMENTS",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_DOCUMENT_DOWNLOADS_ENABLED",
+   "feature": "DOCUMENT_DOWNLOADS",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_SUPPORT_ENABLED",
+   "feature": "SUPPORT",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_SUPPORT_MANUAL_INTAKE_ENABLED",
+   "feature": "SUPPORT_MANUAL_INTAKE",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_REPORTS_ENABLED",
+   "feature": "REPORTS",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_AUDIT_LOGS_ENABLED",
+   "feature": "AUDIT_LOGS",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_EXPORT_WORKER_ENABLED",
+   "feature": "EXPORT_WORKER",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_DASHBOARD_ENABLED",
+   "feature": "DASHBOARD",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  },
+  {
+   "flag": "ADMIN_SETTINGS_ENABLED",
+   "feature": "SETTINGS",
+   "default": "OFF",
+   "enabledValue": "approved-v1"
+  }
+ ],
+ "x-starfetch-proposed-permissions": [
+  "support.internal-notes.write"
+ ],
+ "x-starfetch-report-catalogue": {
+  "STAFF_DIRECTORY": {
+   "sourcePermission": "staff.read",
+   "columns": [
+    "staffId",
+    "status",
+    "roles",
+    "mfaActive",
+    "createdAt",
+    "lastLoginAt"
+   ],
+   "maxRows": 5000
+  },
+  "APPROVAL_REQUESTS": {
+   "sourcePermission": "approvals.read",
+   "columns": [
+    "approvalRequestId",
+    "action",
+    "targetType",
+    "status",
+    "makerStaffId",
+    "checkerStaffId",
+    "createdAt",
+    "decidedAt"
+   ],
+   "maxRows": 20000
+  },
+  "INVESTMENT_ACCOUNT_REGISTER": {
+   "sourcePermission": "accounts.read",
+   "columns": [
+    "accountReference",
+    "status",
+    "ownerKind",
+    "currency",
+    "activatedAt",
+    "closedAt"
+   ],
+   "maxRows": 20000
+  },
+  "NOTIFICATION_DELIVERY_SUMMARY": {
+   "sourcePermission": "notifications.read",
+   "columns": [
+    "day",
+    "channel",
+    "status",
+    "count"
+   ],
+   "maxRows": 5000
+  }
+ },
+ "x-starfetch-audit-export-columns": [
+  "sequence",
+  "occurredAt",
+  "actorKind",
+  "actorStaffId",
+  "action",
+  "targetType",
+  "targetId",
+  "outcome",
+  "reasonCode"
+ ],
+ "x-starfetch-dashboard-tiles": [
+  {
+   "key": "pendingApprovals",
+   "sourcePermission": "approvals.read",
+   "feature": "GOVERNANCE"
+  },
+  {
+   "key": "activeStaff",
+   "sourcePermission": "staff.read",
+   "feature": "GOVERNANCE"
+  },
+  {
+   "key": "securityEvents24h",
+   "sourcePermission": "security.monitor.read",
+   "feature": "GOVERNANCE"
+  },
+  {
+   "key": "investmentAccountsActive",
+   "sourcePermission": "accounts.read",
+   "feature": "INVESTOR_ACCOUNTS"
+  },
+  {
+   "key": "openSupportTickets",
+   "sourcePermission": "support.read",
+   "feature": "SUPPORT"
+  },
+  {
+   "key": "downloadRequestsPending",
+   "sourcePermission": "documents.read",
+   "feature": "DOCUMENT_DOWNLOADS"
+  },
+  {
+   "key": "exportJobsQueued",
+   "sourcePermission": "reports.read",
+   "feature": "REPORTS"
+  },
+  {
+   "key": "financialPositions",
+   "sourcePermission": "finance.read",
+   "feature": "FINANCE_RELEASE"
+  }
+ ],
+ "x-starfetch-settings": {
+  "bounds": {
+   "downloadWindowMinutes": [
+    1,
+    15
+   ],
+   "exportRetentionHours": [
+    1,
+    72
+   ],
+   "auditExportMaxRangeDays": [
+    1,
+    31
+   ],
+   "idleTimeoutMinutes": [
+    5,
+    15
+   ],
+   "absoluteTimeoutHours": [
+    1,
+    8
+   ]
+  },
+  "defaults": {
+   "general": {
+    "schemaVersion": 1,
+    "downloadWindowMinutes": 10,
+    "exportRetentionHours": 24,
+    "auditExportMaxRangeDays": 31
+   },
+   "security": {
+    "schemaVersion": 1,
+    "idleTimeoutMinutes": 15,
+    "absoluteTimeoutHours": 8
+   }
+  },
+  "floors": {
+   "mfaRequired": true,
+   "idleTimeoutMinutesMax": 15,
+   "absoluteTimeoutHoursMax": 8,
+   "maxConcurrentSessions": 1
+  }
+ },
+ "x-starfetch-blockers": [
+  "FEATURE_OFF",
+  "SOURCE_ENTITLEMENT_NOT_INTEGRATED",
+  "DOCUMENT_STORAGE_UNAVAILABLE",
+  "DOCUMENT_NOT_AVAILABLE",
+  "WATERMARK_NOT_APPROVED",
+  "GRANT_EXPIRED",
+  "GRANT_ALREADY_REDEEMED",
+  "NOT_GRANTEE",
+  "TICKET_CLOSED",
+  "D35_INTAKE_NOT_APPROVED",
+  "EXPORT_NOT_READY",
+  "EXPORT_EXPIRED",
+  "RETRIEVALS_EXHAUSTED",
+  "SOURCE_PERMISSION_REQUIRED",
+  "RANGE_TOO_LARGE",
+  "SUPER_ADMIN_CHECKER_REQUIRED",
+  "SETTING_BELOW_FLOOR",
+  "SETTINGS_UNCHANGED"
+ ],
+ "x-starfetch-audit-actions": [
+  "DOCUMENT_VIEW_GRANTED",
+  "DOCUMENT_ACCESS_DENIED",
+  "DOCUMENT_DOWNLOAD_APPROVED",
+  "DOCUMENT_DOWNLOAD_URL_ISSUED",
+  "SUPPORT_RESPONSE_SENT",
+  "SUPPORT_TICKET_ASSIGNED",
+  "SUPPORT_TICKET_ESCALATED",
+  "SUPPORT_INTERNAL_NOTE_ADDED",
+  "REPORT_EXPORT_APPROVED",
+  "AUDIT_EXPORT_APPROVED",
+  "EXPORT_JOB_COMPLETED",
+  "EXPORT_JOB_FAILED",
+  "EXPORT_RETRIEVED",
+  "SETTINGS_CHANGED"
+ ],
+ "x-starfetch-decisions": {
+  "D35_SUPPORT_INTAKE_APPROVED": false,
+  "D34_WATERMARK_APPROVED": false,
+  "D45_RETENTION_AND_SLA_APPROVED": false
+ },
+ "x-starfetch-limits": {
+  "pageSizeDefault": 25,
+  "pageSizeMax": 100,
+  "searchMin": 3,
+  "searchPerMinute": 60,
+  "signedUrlSecondsMax": 60,
+  "downloadWindowMinutesMax": 15,
+  "supportBodyMax": 4000,
+  "supportNoteMax": 4000,
+  "exportRangeDaysMax": 31,
+  "exportRowsMax": 50000,
+  "exportBytesMax": 5242880,
+  "exportAttemptsMax": 3,
+  "exportLeaseSeconds": 300,
+  "exportRetrievalsMax": 3,
+  "dashboardQueryTimeoutMs": 2000
+ }
+}

@@ -40,7 +40,7 @@ import { Modal, State } from "@/components/admin/live/UI";
 import { button, secondary, input } from "@/components/admin/live/UI";
 import { startStepUp, verifyStepUp, A2ApiError } from "@/lib/admin-api/a3-client";
 import type { A3StepUpBinding } from "@/lib/admin-api/operations-a3";
-import { validateStepUpBinding, type AnyStepUpAction, isA45StepUpAction, verifyA45Binding, verifyA3BindingMatchesContract } from "@/lib/admin-api/step-up-registry";
+import { validateStepUpBinding, type AnyStepUpAction, isA45StepUpAction, verifyA45Binding, isWhtStepUpAction, verifyWhtStepUpBinding, verifyA3BindingMatchesContract } from "@/lib/admin-api/step-up-registry";
 import { mayAuthorize, maySubmit, type LifecycleState, type StepUpIntent } from "@/lib/admin-api/a3-race";
 import {
   DIALOG_CLOCK,
@@ -177,7 +177,7 @@ export function A3StepUpDialog({
     }
 
     // 3. The binding does not match the CONTRACT for the action the operator chose.
-    if (action === "MONEY_FLOW_VERIFY" ? !(binding.operation === "finance.money-flow.verify" && binding.targetType === "admin_approval_request" && binding.targetId === selectedId && binding.targetVersion === selectedVersion) : isA45StepUpAction(action) ? !verifyA45Binding(action,binding,selectedId ?? "",selectedVersion ?? -1) : !verifyA3BindingMatchesContract(action, binding)) {
+    if (action === "MONEY_FLOW_VERIFY" ? !(binding.operation === "finance.money-flow.verify" && binding.targetType === "admin_approval_request" && binding.targetId === selectedId && binding.targetVersion === selectedVersion) : isWhtStepUpAction(action) ? !verifyWhtStepUpBinding(action,binding,selectedId ?? "",selectedVersion ?? -1) : isA45StepUpAction(action) ? !verifyA45Binding(action,binding,selectedId ?? "",selectedVersion ?? -1) : !verifyA3BindingMatchesContract(action, binding)) {
       setStage("error");
       setError(
         "The record's re-authentication binding does not match the action you selected. Nothing was submitted. Reload the record and try again.",

@@ -1,4 +1,6 @@
 import { readReleaseGates } from "../lib/admin-api/upstream";
+import { postLoginPath, ADMIN_NAV_ITEMS } from "../lib/admin/navigation";
+import { PERMISSIONS } from "../lib/admin-api/contracts";
 /**
  * SECURITY CORRECTIONS Ã¢â‚¬â€ logic and contract tests.
  *
@@ -491,8 +493,16 @@ function main(): void {
     );
     // The ONLY navigation to the dashboard lives behind the verification callback.
     const verifiedIndex = form.indexOf("onVerified");
-    const dashboardIndex = form.indexOf('router.replace("/admin/dashboard")');
-    assert(verifiedIndex > 0 && dashboardIndex > verifiedIndex, "the dashboard may only be reached from the onVerified callback");
+    const landingIndex = form.indexOf("router.replace(postLoginPath(permissions))");
+    assert(verifiedIndex > 0 && landingIndex > verifiedIndex, "Landing navigation must follow verified MFA");
+    assert(!form.slice(0,verifiedIndex).includes("router.replace("), "No navigation before MFA");
+    const challenge = readCode("components/admin/login/AdminMfaChallenge.tsx");
+    assert(challenge.includes("onVerified(result.data.permissions)"), "Use verified session permissions");
+    assert(postLoginPath([PERMISSIONS.dashboard, PERMISSIONS.approvalsRead]) === "/admin/dashboard", "Dashboard access");
+    assert(postLoginPath([PERMISSIONS.approvalsRead, PERMISSIONS.notificationsRead]) === "/admin/approvals", "Restricted checker access");
+    assert(postLoginPath([PERMISSIONS.notificationsRead]) === "/admin/notifications", "Notification-only access");
+    assert(postLoginPath([]) === "/admin/security", "No section permissions");
+    assert(postLoginPath(["unknown.permission"]) === "/admin/security", "Unknown permissions");
     // And it must hand off to the challenge and enrolment components.
     assert(form.includes("AdminMfaChallenge"), "the form must hand off to the challenge step");
     assert(form.includes("AdminMfaEnrolment"), "the form must hand off to the enrolment flow");
@@ -529,8 +539,8 @@ function main(): void {
     assert(shell.includes('href="/admin/security"'), "the shell must link to the account security page");
 
     // And it must not have become a nineteenth section.
-    const nav = read("lib/admin/navigation.ts");
-    assert(!nav.includes("/admin/security"), "my-security must not be a navigation section");
+    const nav = ADMIN_NAV_ITEMS;
+    assert(!nav.some(item => item.href === "/admin/security"), "my-security must not be a navigation section");
   }
 
   // === 13. The portal is still default-off ===============================

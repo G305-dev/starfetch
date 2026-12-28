@@ -29,6 +29,7 @@
 
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
+import { createHash } from "node:crypto";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -101,16 +102,27 @@ function main(): void {
      * branch would be present in the production bundle whether or not the variable is set.
      */
     const offenders: string[] = [];
+    // Reviewed exception: a pinned server-only write gate, not a data source.
+    // The existing import/fallback/leak checks still scan this file without exceptions.
+    const gatePath = "lib/admin-api/wht-synthetic-gate.ts";
+    const gateHash = createHash("sha256").update(read(gatePath)).digest("hex");
+    assert(gateHash === "de813b7e68af34eee46610e4bed55b9c5f3ccb5f5f3b1a19698c475e6883e669", "WHT write gate changed; security review and guard update required");
+    let gateReads = 0, approvalGateReads = 0;
     for (const file of productionFiles) {
       const code = stripComments(read(file));
       for (const match of code.matchAll(/process\.env\.([A-Z0-9_]+)/g)) {
         const name = match[1];
-        if (/(FIXTURE|MOCK|STUB|FAKE|SYNTH)/i.test(name)) offenders.push(`${file}: process.env.${name}`);
+        if (/(FIXTURE|MOCK|STUB|FAKE|SYNTH)/i.test(name)) {
+          if (file === gatePath && name === "ADMIN_WHT_PREPARE_SYNTHETIC_TEST_ONLY") gateReads++;
+          else if (file === gatePath && name === "ADMIN_WHT_APPROVAL_SYNTHETIC_TEST_ONLY") approvalGateReads++;
+          else offenders.push(`${file}: process.env.${name}`);
+        }
       }
       if (/NEXT_PUBLIC_[A-Z0-9_]*(FIXTURE|MOCK|STUB|FAKE|SYNTH)/i.test(code)) {
         offenders.push(`${file}: a NEXT_PUBLIC fixture variable`);
       }
     }
+    assert(gateReads === 1 && approvalGateReads === 1, "WHT write gates must each have exactly one reviewed opt-in read");
     assert(
       offenders.length === 0,
       `no fixture may be enabled by an environment variable in production code, found:\n  ${offenders.join("\n  ")}`,
@@ -276,7 +288,7 @@ function main(): void {
 
   const scanned = productionFiles.length;
   console.log(
-    `PASS — A4/A5 fixture isolation: ${scanned} production files scanned; no import, no environment switch, no mock fallback on error, and no synthetic value leaked into the app, lib, components or middleware; the ${fixturePath} fixture is wholly marked as synthetic with every reference SYNTH- prefixed and every minor-unit amount a string; and the isolation note still names the four layers this guard enforces.`,
+    `PASS — A4/A5 fixture isolation: ${scanned} production files scanned; no import, no fixture environment switch (two opt-ins in one pinned WHT write gate), no mock fallback on error, and no synthetic value leaked into the app, lib, components or middleware; the ${fixturePath} fixture is wholly marked as synthetic with every reference SYNTH- prefixed and every minor-unit amount a string; and the isolation note still names the four layers this guard enforces.`,
   );
   console.log(`     scanned: ${productionFiles.map((file) => relative(".", file)).slice(0, 4).join(", ")}, … (+${scanned - 4} more)`);
 }

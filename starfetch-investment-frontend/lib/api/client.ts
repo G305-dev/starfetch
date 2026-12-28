@@ -1,3 +1,4 @@
+import { validA67Response } from "../admin-api/a67-response-semantics";
 import {
   corporateApplicationStates,
   corporateEditableFieldNames,
@@ -1802,4 +1803,28 @@ export async function acceptJointInvitation(invitationId: string) {
 /** M5 — explicit decline; backend makes a same-recipient retry idempotent. */
 export async function declineJointInvitation(invitationId: string) {
   return normaliseJointInvitationDecline(await authenticatedMutation(`/me/joint-invitations/${jointPathSegment(invitationId)}/decline`));
+}
+
+/** Investor-only inbox via the existing investor bearer/CSRF transport, never the staff BFF. */
+export type InvestorInboxItem={id:string;category:string;title:string;body:string;ctaUrl:string|null;createdAt:string;read:boolean;readAt:string|null};
+export type InvestorInboxPage={items:InvestorInboxItem[];page:number;pageSize:number;total:number};
+export async function getInvestorNotifications(page=1,pageSize=25,unreadOnly=false):Promise<InvestorInboxPage>{
+ if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>50)throw new ApiError("VALIDATION_FAILED");
+ const q=new URLSearchParams({page:String(page),pageSize:String(pageSize),unreadOnly:String(unreadOnly)});
+ const result=await authenticatedRequest(`/me/notifications?${q}`);
+ if(!validA67Response("listInvestorNotifications",200,result))throw new ApiError("UNEXPECTED_RESPONSE");
+ return unwrapPayload(result) as unknown as InvestorInboxPage;
+}
+export async function getInvestorUnreadCount():Promise<{unread:number;asOf:string}>{
+ const result=await authenticatedRequest("/me/notifications/unread-count");
+ if(!validA67Response("getInvestorUnreadCount",200,result))throw new ApiError("UNEXPECTED_RESPONSE");
+ return unwrapPayload(result) as unknown as {unread:number;asOf:string};
+}
+export async function markInvestorNotificationRead(messageId:string):Promise<{id:string;read:true;readAt:string}>{
+ if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(messageId))throw new ApiError("VALIDATION_FAILED");
+ const result=await authenticatedMutation(`/me/notifications/${messageId.toLowerCase()}/read`,{});
+ if(!validA67Response("markInvestorNotificationRead",200,result))throw new ApiError("UNEXPECTED_RESPONSE");
+ const data=unwrapPayload(result);
+ if(typeof data.id!=="string"||data.id.toLowerCase()!==messageId.toLowerCase()||data.read!==true)throw new ApiError("UNEXPECTED_RESPONSE");
+ return data as unknown as {id:string;read:true;readAt:string};
 }

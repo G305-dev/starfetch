@@ -48,6 +48,8 @@
  */
 
 import { validA45Response } from "./a45-response";
+import {guardWhtApprovalWrite} from "./wht-approval-write-preflight";
+import {whtVerificationReceiptMatches070} from "./wht-change-policy-070";
 import { operationId051, validResponseSchema051 } from "./a45-contract-051-validate";
 import { NextResponse, type NextRequest } from "next/server";
 import { callAdmin, readBackendBase, readReleaseGates, readSigningMaterial } from "./upstream";
@@ -354,6 +356,16 @@ export async function handleA45Request(
     idempotencyKey = raw;
   }
 
+  // The verification body names the approval, not its action. Re-read the
+  // action from signed verification status. WHT requires the synthetic-only gate.
+  let whtVerification: {approval:unknown;actor:string;body:unknown}|undefined;
+  if (op.id === "moneyFlowVerify") {
+    const approvalId = (JSON.parse(bodyText) as {approvalRequestId?:unknown}).approvalRequestId;
+    const verdict = await guardWhtApprovalWrite(typeof approvalId === "string" ? approvalId : undefined, credentialValue, request.headers, "verification",{kind:"verify",etag:"",bodyText});
+    if (!verdict.ok) return fail(verdict.status, verdict.code, verdict.message);
+    whtVerification=verdict.whtVerification;
+  }
+
   // ── 12. Sign, send, relay ──────────────────────────────────────────────
   const observed = navigationSignal(request.headers);
   const activity =
@@ -459,6 +471,7 @@ export async function handleA45Request(
     );
   }
 
+  if(whtVerification&&!whtVerificationReceiptMatches070(result.json,whtVerification.approval,whtVerification.actor,whtVerification.body))return fail(502,"INVALID_RESPONSE","The verification outcome could not be confirmed. Reload before acting.");
   // No A4/A5 operation establishes or rotates a session, so no cookie is ever relayed.
   const body = bodyText ? JSON.parse(bodyText) : {};
   if (!validA45Response(op, result.status, result.json, input.path ?? {}, body, ifMatch, rawQuery)) {

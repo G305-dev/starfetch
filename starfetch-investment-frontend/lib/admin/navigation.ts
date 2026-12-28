@@ -320,6 +320,11 @@ export function visibleNav(permissions: readonly string[]): AdminNavGroup[] {
   })).filter((group) => group.items.length > 0);
 }
 
+/** Select a landing page from backend-confirmed permissions. */
+export function postLoginPath(permissions: readonly string[]): string {
+  return ADMIN_NAV_ITEMS.find(item => permissions.includes(item.permission))?.href ?? "/admin/security";
+}
+
 /** Page header content for a route, with a safe fallback. */
 export function navItemFor(pathname: string): AdminNavItem | undefined {
   return ADMIN_NAV_ITEMS.find((item) => item.href === pathname);

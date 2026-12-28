@@ -1,3 +1,10 @@
+import {isA89CheckerInProcess} from './a89-checker-inprocess';
+import {a89DecisionReceiptMatches,type A89CheckedIntent} from './a89-checker-policy';
+import {isA89StepUpOperation,isA89ApprovalAction,validA89ApprovalDetails,validA89ApprovalDetail} from "./a89-step-up-policy";
+import {a89SyntheticMakerAllowed} from "./a89-synthetic-maker-gate";
+import {isA7InProcessTransport} from "./a7-inprocess-transport";
+import {a7DecisionReceiptMatches,type A7CheckedIntent} from "./a7-checker-policy";
+import {a7TemplateSyntheticWriteAllowed} from "./a7-template-synthetic-gate";
 /**
  * THE A2 BFF PIPELINE — the admin gateway for the 30 governance operations.
  *
@@ -75,6 +82,12 @@ import { validIfMatch, validIdempotencyKey } from "./a2-headers";
 import { A2_BODY_FIELDS, readA2Body } from "./a2-body";
 import { classifyA2Error, emptyA2ErrorView } from "./a2-errors";
 import { validResponseSchema051 } from "./a45-contract-051-validate";
+import { isWhtStepUpOperation } from "./step-up-registry";
+import { whtSyntheticWriteAllowed } from "./wht-synthetic-gate";
+import {guardWhtApprovalWrite} from "./wht-approval-write-preflight";
+import {isWhtAction} from "./wht-070-contract";
+import {validateApproval} from "./a2-validate";
+import {validWhtApprovalDetails070} from "./operational-contract-validate";
 
 /** The step-up header as it appears on the browser-facing request. */
 const H_STEP_UP = "x-sf-step-up";
@@ -101,7 +114,11 @@ export async function handleA2Request(
   request: NextRequest,
   input: A2HandlerInput,
   segments: readonly string[],
+  isolatedTransport?: typeof fetch,
 ): Promise<NextResponse> {
+  // A caller-provided in-process transport is a test seam, never populated by the HTTP route.
+  // It is forbidden in production and every call for this request uses the same seam.
+  if (isolatedTransport && (process.env.NODE_ENV !== "development" || !(isA7InProcessTransport(isolatedTransport) || isA89CheckerInProcess(isolatedTransport)))) return fail(503,"FEATURE_UNAVAILABLE","Isolated transport is not available.");
   // ── 1. Host policy ─────────────────────────────────────────────────────
   const denied = adminBffHostDenial(request.headers.get("host"), request.nextUrl.pathname);
   if (denied !== null) {
@@ -183,6 +200,14 @@ export async function handleA2Request(
     const body = await readA2Body(request, op, MAX_A2_BODY_BYTES);
     if (!body.ok) return body.response;
     bodyText = body.text;
+    if (op.id === "governanceStepUp" && ["governance.request.NOTIFICATION_TEMPLATE_APPROVE","governance.request.NOTIFICATION_SEND","governance.request.NOTIFICATION_RETRY","governance.request.NOTIFICATION_SETTINGS_CHANGE","governance.request.CAMPAIGN_APPROVE","notifications.request.cancel","campaigns.request.cancel"].includes(String((JSON.parse(bodyText) as {operation?:unknown}).operation)) && (!a7TemplateSyntheticWriteAllowed(request.headers.get("host")) || ((JSON.parse(bodyText) as {operation?:unknown}).operation === "governance.request.CAMPAIGN_APPROVE" || (JSON.parse(bodyText) as {operation?:unknown}).operation === "campaigns.request.cancel") && process.env.ADMIN_CAMPAIGNS_ENABLED!=="approved-v1"))
+      return fail(503, "FEATURE_UNAVAILABLE", "Template step-up is restricted to isolated testing.");
+    if (op.id === "governanceStepUp" && isA89StepUpOperation((JSON.parse(bodyText) as {operation?:unknown}).operation) && !a89SyntheticMakerAllowed(request.headers.get("host")))
+      return fail(503, "FEATURE_UNAVAILABLE", "A8/A9 maker step-up is restricted to isolated testing.");
+    if (op.id === "governanceStepUp" && isWhtStepUpOperation((JSON.parse(bodyText) as {operation?:unknown}).operation)) {
+      if (!whtSyntheticWriteAllowed(request.headers.get("host")))
+        return fail(503, "FEATURE_UNAVAILABLE", "WHT step-up is restricted to isolated testing.");
+    }
   }
 
   // ── 10. Required headers, per operation ────────────────────────────────
@@ -222,6 +247,20 @@ export async function handleA2Request(
     idempotencyKey = raw;
   }
 
+  // Generic A2 decisions first identify the authoritative approval action.
+  // WHT requires the separate development-only synthetic gate and signed preflight.
+  let a7Intent:A7CheckedIntent|undefined;
+  let a89Intent:A89CheckedIntent|undefined;
+  let whtDecision:{approval:unknown;actor:string;kind:"approve"|"reject"|"cancel";bodyText:string}|undefined;
+  if (op.id === "approvalApprove" || op.id === "approvalReject" || op.id === "approvalCancel") {
+    const kind=op.id === "approvalApprove" ? "approve" : op.id === "approvalReject" ? "reject" : "cancel";
+    const verdict = await guardWhtApprovalWrite(input.path?.approvalId, credentialValue, request.headers,"approval",{kind,etag:ifMatch??"",bodyText,transport:isolatedTransport});
+    if (!verdict.ok) return fail(verdict.status, verdict.code, verdict.message);
+    a7Intent=verdict.a7;
+    a89Intent=verdict.a89;
+    whtDecision=verdict.whtDecision;
+  }
+
   // ── 11. Sign, send, relay ──────────────────────────────────────────────
   const observed = navigationSignal(request.headers);
   const activity = op.activity === "passive" ? "passive" : observed.activity === "passive" ? "passive" : op.activity;
@@ -238,6 +277,7 @@ export async function handleA2Request(
     idempotencyKey: idempotencyKey ?? undefined,
     activity,
     requestHeaders: request.headers,
+    fetchImpl: isolatedTransport,
   });
 
   if (!result.ok) {
@@ -281,6 +321,14 @@ export async function handleA2Request(
     );
   }
 
+  if(whtDecision){
+    const previous=validateApproval(whtDecision.approval),next=validateApproval(result.json&&typeof result.json==="object"?(result.json as {data?:unknown}).data:undefined);
+    let reason:unknown;try{reason=(JSON.parse(whtDecision.bodyText) as {reason?:unknown}).reason}catch{return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed.")}
+    if(result.status!==200||!previous.ok||!next.ok||next.value.id!==previous.value.id||next.value.action!==previous.value.action||next.value.target?.id!==previous.value.target?.id||next.value.target?.version!==previous.value.target?.version||next.value.maker?.staffId!==previous.value.maker?.staffId||next.value.version<=previous.value.version||next.value.status!==(whtDecision.kind==="approve"?"APPROVED":whtDecision.kind==="reject"?"REJECTED":"CANCELLED")||(whtDecision.kind!=="cancel"&&(next.value.checker?.staffId!==whtDecision.actor||next.value.decisionReason!==reason))||!validWhtApprovalDetails070(next.value.details,String(next.value.action)))return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload before acting.");
+  }
+  if(a89Intent && (result.status!==200 || !result.json || typeof result.json!=="object" || !a89DecisionReceiptMatches((result.json as {data?:unknown}).data,a89Intent))) return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload the approval before acting.");
+  if(a7Intent && (result.status!==200 || !result.json || typeof result.json!=="object" || !a7DecisionReceiptMatches((result.json as {data?:unknown}).data,a7Intent))) return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload the approval before acting.");
+
   // The A2 endpoint remains the sole owner. If it advertises the A4/A5 extensions,
   // validate the full 0.4.0 envelope; legacy A2-only capabilities stay unchanged.
   if (op.id === "capabilities" && result.json && typeof result.json === "object") {
@@ -288,6 +336,24 @@ export async function handleA2Request(
     if (data && typeof data === "object" && Object.hasOwn(data, "directActions") &&
         !validResponseSchema051("getCapabilities", result.status, result.json))
       return fail(502, "INVALID_RESPONSE", "Capabilities could not be confirmed.");
+  }
+
+  // Never forward an unredacted WHT details object to the browser. The 0.7 schema
+  // has a closed details map and permits only the masked reference, never bankReference.
+  if ((op.id === "approval" || op.id === "approvals") && result.json && typeof result.json === "object") {
+    const data = (result.json as {data?:unknown}).data;
+    const items = op.id === "approval" ? [data] : data && typeof data === "object" && Array.isArray((data as {items?:unknown}).items) ? (data as {items:unknown[]}).items : [];
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const record = item as {action?:unknown; details?:unknown};
+      if (isA89ApprovalAction(record.action)) {
+        if (!validA89ApprovalDetails(record.details,record.action,op.id === "approval") || (op.id === "approval" && (!validA89ApprovalDetail(record) || (record as {id?:unknown}).id !== input.path?.approvalId))) return fail(502,"INVALID_RESPONSE","A8/A9 approval details could not be confirmed safely.");
+        // The handoff does not define an execution-result payload safe for this UI.
+        if (Object.hasOwn(record,"executionResult")) (record as {executionResult?:unknown}).executionResult=null;
+      }
+      if (isWhtAction(record.action) && !validWhtApprovalDetails070(record.details,record.action))
+        return fail(502,"INVALID_RESPONSE","WHT approval details could not be confirmed safely.");
+    }
   }
 
   // A2 never relays cookies: no operation in the table establishes or rotates a

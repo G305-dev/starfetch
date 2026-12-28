@@ -78,7 +78,7 @@ export function AdminMfaChallenge({
   /** Failed attempts so far, from the backend. */
   attempts?: number;
   /** Called only after the BFF reports a backend-confirmed session. */
-  onVerified: () => void;
+  onVerified: (permissions: readonly string[]) => void;
   /** Abandon the challenge. Returns to the password step; issues nothing. */
   onCancel: () => void;
   /**
@@ -172,7 +172,7 @@ export function AdminMfaChallenge({
       // cookie was set by the BFF from the backend's own Set-Cookie; this component
       // never holds a session and could not forge one.
       setCode("");
-      onVerified();
+      onVerified(result.data.permissions);
     } catch {
       setError("The admin service is unreachable. No session was issued.");
     } finally {

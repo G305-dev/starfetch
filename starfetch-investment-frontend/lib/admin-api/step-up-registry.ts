@@ -1,3 +1,4 @@
+import {A89_STEP_UP_BINDINGS,isA89StepUpOperation} from "./a89-step-up-policy";
 /**
  * THE GOVERNANCE STEP-UP REGISTRY — the ONE closed set of operations and target
  * types a staff member may spend a re-authentication token on.
@@ -143,10 +144,10 @@ export const A45_GOVERNANCE_TARGET_TYPES = [
   "reconciliation_item",
 ] as const;
 
-export type GovernanceTargetType = (typeof GOVERNANCE_TARGET_TYPES)[number];
+export type GovernanceTargetType = (typeof GOVERNANCE_TARGET_TYPES)[number] | "wht_remittance_batch" | "notification_template_version" | "notification_request" | "notification_delivery" | "notification_settings" | "document_download_request" | "report_export_job" | "admin_settings";
 
 export function isGovernanceTargetType(value: unknown): value is GovernanceTargetType {
-  return typeof value === "string" && (GOVERNANCE_TARGET_TYPES as readonly string[]).includes(value);
+  return typeof value === "string" && (value === "document_download_request" || value === "report_export_job" || value === "admin_settings" || value === "wht_remittance_batch" || value === "notification_template_version" || value === "notification_request" || value === "notification_delivery" || value === "notification_settings" || (GOVERNANCE_TARGET_TYPES as readonly string[]).includes(value));
 }
 
 // ---------------------------------------------------------------------------
@@ -259,7 +260,7 @@ export const A45_STEP_UP_OPERATION_NAMES: readonly string[] = A45_STEP_UP_ACTION
 );
 
 /** Any step-up action this console may bind, across all phases. */
-export type AnyStepUpAction = A3StepUpAction | A45StepUpAction | "MONEY_FLOW_VERIFY";
+export type AnyStepUpAction = A3StepUpAction | A45StepUpAction | WhtStepUpAction | "MONEY_FLOW_VERIFY";
 
 export type A3StepUpAction = keyof typeof A3_STEP_UP_OPERATIONS;
 
@@ -327,6 +328,23 @@ const A2_TARGET_TYPES: readonly GovernanceTargetType[] = [
  * is no permissive fallback and no pattern that would admit a future name
  * automatically: a new operation must be added here before it can reach a backend.
  */
+/** Contract 0.7.0 action/target pairs, kept distinct from the frozen earlier tables. */
+export const WHT_STEP_UP_OPERATIONS = {
+ WHT_REMITTANCE_AUTHORIZE:"governance.request.WHT_REMITTANCE_AUTHORIZE",
+ WHT_REMITTANCE_SETTLE:"governance.request.WHT_REMITTANCE_SETTLE",
+ WHT_REMITTANCE_CANCEL:"governance.request.WHT_REMITTANCE_CANCEL",
+ WHT_REMITTANCE_CORRECTION:"governance.request.WHT_REMITTANCE_CORRECTION",
+} as const;
+export type WhtStepUpAction = keyof typeof WHT_STEP_UP_OPERATIONS;
+export function isWhtStepUpAction(action:unknown):action is WhtStepUpAction {
+ return typeof action === "string" && Object.hasOwn(WHT_STEP_UP_OPERATIONS,action);
+}
+export function verifyWhtStepUpBinding(action:unknown,binding:{operation:string;targetType:string;targetId:string;targetVersion:number}|undefined,targetId:string,version:number):boolean {
+ return isWhtStepUpAction(action) && !!binding && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(targetId) && Number.isSafeInteger(version) && version>=1 && binding.operation===WHT_STEP_UP_OPERATIONS[action] && binding.targetType==="wht_remittance_batch" && binding.targetId===targetId && binding.targetVersion===version;
+}
+export function isWhtStepUpOperation(operation:unknown):boolean {
+ return typeof operation==="string" && (Object.values(WHT_STEP_UP_OPERATIONS) as readonly string[]).includes(operation);
+}
 export function permittedTargetTypes(operation: string): readonly GovernanceTargetType[] | null {
   if (!operation || typeof operation !== "string") return null;
 
@@ -349,6 +367,14 @@ export function permittedTargetTypes(operation: string): readonly GovernanceTarg
   for (const entry of Object.values(A45_STEP_UP_OPERATIONS)) {
     if (entry.operation === operation) return [entry.targetType];
   }
+
+  if (isA89StepUpOperation(operation)) return [A89_STEP_UP_BINDINGS[operation]];
+  if (isWhtStepUpOperation(operation)) return ["wht_remittance_batch"];
+  if (operation === "notifications.request.cancel" || operation === "campaigns.request.cancel") return ["notification_request"];
+  if (operation === "governance.request.NOTIFICATION_TEMPLATE_APPROVE") return ["notification_template_version"];
+  if (operation === "governance.request.NOTIFICATION_SEND" || operation === "governance.request.CAMPAIGN_APPROVE") return ["notification_request"];
+  if (operation === "governance.request.NOTIFICATION_RETRY") return ["notification_delivery"];
+  if (operation === "governance.request.NOTIFICATION_SETTINGS_CHANGE") return ["notification_settings"];
 
   // ── 3. A2 maker requests ────────────────────────────────────────────────
   //
@@ -452,6 +478,12 @@ export function validateStepUpBinding(body: Record<string, unknown>): StepUpBind
   if (targetType === "ledger_currency" && (operation !== "governance.request.LEDGER_ADJUSTMENT" || targetId !== "NGN")) {
     return {ok:false,problem:"target-id-missing",message:"Ledger adjustment must bind the NGN currency."};
   }
+  if (targetType === "wht_remittance_batch" && (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(targetId) || targetVersion < 1)) return {ok:false,problem:"target-id-missing",message:"WHT step-up requires the current batch identifier and version."};
+  if (targetType === "notification_template_version" && (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(targetId) || targetVersion < 1)) return {ok:false,problem:"target-id-missing",message:"Template step-up requires the version identifier and current template version."};
+  if ((targetType === "notification_request" || targetType === "notification_delivery") && (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(targetId) || targetVersion < 1)) return {ok:false,problem:"target-id-missing",message:"Notification step-up requires the target identifier and current version."};
+  if ((targetType === "document_download_request" || targetType === "report_export_job") && (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(targetId) || targetVersion !== 0)) return {ok:false,problem:"target-id-missing",message:"This request requires a UUIDv4 target and version zero."};
+  if (targetType === "admin_settings" && ((operation === "governance.request.SETTINGS_GENERAL_CHANGE" && targetId !== "general") || (operation === "governance.request.SETTINGS_SECURITY_CHANGE" && targetId !== "security") || !Number.isSafeInteger(targetVersion))) return {ok:false,problem:"target-id-missing",message:"Settings step-up requires the matching section and current version."};
+  if (targetType === "notification_settings" && targetId !== "global") return {ok:false,problem:"target-id-missing",message:"Notification settings target must be global."};
   if (typeof payloadHash !== "string" || !/^[0-9a-f]{64}$/.test(payloadHash)) {
     return { ok: false, problem: "payload-hash-invalid", message: "payloadHash must be a SHA-256 hex digest" };
   }

@@ -1,3 +1,5 @@
+import {canDecideWht070} from "./wht-change-policy-070";
+import {WHT_ACTIONS,isWhtAction} from "./wht-070-contract";
 import { THREE_PERSON, hasIndependentVerification051 } from "./money-flow-051-policy";
 import type { GovernanceCapabilities, ApprovalView } from "./a2-contracts";
 import type { A45Resource, AdjustmentScope, StepUpBinding, InvestmentDetail } from "./a45-contracts";
@@ -26,9 +28,10 @@ export type Scope=GovernanceCapabilities&{
 };
 export const labels:Record<string,string>={
  ...PRODUCT_CHANGE_ACTIONS_LABELS,...INVESTMENT_CHANGE_ACTIONS_LABELS,...MATURITY_CHANGE_ACTIONS_LABELS,...TRANSACTION_CHANGE_ACTIONS_LABELS,...RECONCILIATION_CHANGE_ACTIONS_LABELS,
+ WHT_REMITTANCE_AUTHORIZE:"Authorize WHT batch",WHT_REMITTANCE_SETTLE:"Settle WHT batch",WHT_REMITTANCE_CANCEL:"Cancel WHT batch",WHT_REMITTANCE_CORRECTION:"Correct WHT batch",
  ...Object.fromEntries(Object.entries(creation).map(([k,v])=>[k,v[1]]))
 };
-export const approvalNames=[...A45_CHANGE_PERMISSIONS.map(x=>x.action),"LEDGER_ADJUSTMENT"];
+export const approvalNames=[...A45_CHANGE_PERMISSIONS.map(x=>x.action),"LEDGER_ADJUSTMENT",...Object.keys(WHT_ACTIONS)];
 export const isFinancialApproval=(v:string)=>approvalNames.includes(v);
 function expected(action:string){
  const policy=A45_CHANGE_PERMISSIONS.find(p=>p.action===action);
@@ -96,7 +99,8 @@ export function authorizedQuote040(action:string,scope:Scope|undefined,actor:str
  const target=quote.target;
  return quote.sourcePrincipalMinor===record.outstandingPrincipalMinor&&Array.isArray(quote.rolloverOptions)&&quote.rolloverOptions.includes(quote.option)&&["PRINCIPAL_ONLY","PRINCIPAL_PLUS_NET_INTEREST","CUSTOM_PARTIAL_PRINCIPAL"].includes(String(quote.option))&&(quote.option!=="CUSTOM_PARTIAL_PRINCIPAL"||(typeof quote.rolloverPrincipalMinor==="string"&&/^[1-9][0-9]{0,14}$/.test(quote.rolloverPrincipalMinor)))&&!!target&&typeof target==="object"&&!Array.isArray(target)&&typeof (target as Record<string,unknown>).contentHash==="string"&&/^[0-9a-f]{64}$/.test(String((target as Record<string,unknown>).contentHash))&&typeof (target as Record<string,unknown>).productTermVersionId==="string"&&A45_UUID.test((target as Record<string,string>).productTermVersionId);
 }
-export function financialDecision(v:ApprovalView,scope:Scope|undefined,actor:string,kind:"approve"|"reject",verification?:unknown){
+export function financialDecision(v:ApprovalView,scope:Scope|undefined,actor:string,kind:"approve"|"reject",verification?:unknown,permissions:readonly string[]=[]){
+ if(isWhtAction(v.action))return !!scope&&canDecideWht070({data:scope,meta:{}},v,actor,permissions,kind,verification);
  const key=String(v.action),p=expected(key),cap=scope?.actions?.[key],b=v.viewer?.stepUp?.[kind];
  // In addition to the normal checker authorization, require the exact independent
  // verification for this approval, target version and request hash.
@@ -111,8 +115,8 @@ export function financialDecision(v:ApprovalView,scope:Scope|undefined,actor:str
  v.viewer[kind==="approve"?"canApprove":"canReject"]===true&&b?.operation==="governance."+kind&&b.targetType==="admin_approval_request"&&b.targetId===v.id&&b.targetVersion===v.version);
 }
 /** A2 cancellation remains a direct maker operation, never a checker decision. */
-export function financialCancel(v:ApprovalView,actor:string){
- return isFinancialApproval(String(v.action))&&A45_UUID.test(actor)&&v.maker?.staffId===actor&&
+export function financialCancel(v:ApprovalView,actor:string,permissions:readonly string[]=[]){
+ return (!isWhtAction(v.action)||permissions.includes("approvals.read"))&&isFinancialApproval(String(v.action))&&A45_UUID.test(actor)&&v.maker?.staffId===actor&&
  v.status==="PENDING"&&v.decisionMode==="MAKER_CHECKER"&&v.checker===null&&v.viewer?.canCancel===true&&
  v.etag==='"'+v.version+'"'&&Number.isSafeInteger(v.version)&&v.version>=1;
 }

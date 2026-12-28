@@ -1,0 +1,782 @@
+{
+ "_note": "SYNTHETIC fixtures for frontend development. Not real data. Validated against ADMIN_A8_A9_OPENAPI.json 0.8.0-a8a9.",
+ "fixtures": {
+  "DocumentPage.empty_denyall": {
+   "schema": "DocumentPage",
+   "envelope": "data",
+   "value": {
+    "items": [],
+    "page": 1,
+    "pageSize": 25,
+    "hasMore": false
+   }
+  },
+  "DocumentPage.synthetic": {
+   "schema": "DocumentPage",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "id": "ind_00000000-0000-4000-8000-000000000301",
+      "family": "INDIVIDUAL_KYC",
+      "subjectKind": "INDIVIDUAL",
+      "subjectId": "00000000-0000-4000-8000-000000000201",
+      "documentType": "PASSPORT",
+      "contentType": "application/pdf",
+      "sizeBytes": 182044,
+      "availability": "AVAILABLE",
+      "reviewStatus": "PENDING_REVIEW",
+      "uploadedAt": "2026-12-21T08:00:00.000Z",
+      "version": 1,
+      "etag": "\"1\""
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "hasMore": false
+   }
+  },
+  "DocumentDetail": {
+   "schema": "DocumentDetail",
+   "envelope": "data",
+   "value": {
+    "id": "ind_00000000-0000-4000-8000-000000000301",
+    "family": "INDIVIDUAL_KYC",
+    "subjectKind": "INDIVIDUAL",
+    "subjectId": "00000000-0000-4000-8000-000000000201",
+    "documentType": "PASSPORT",
+    "contentType": "application/pdf",
+    "sizeBytes": 182044,
+    "availability": "AVAILABLE",
+    "reviewStatus": "PENDING_REVIEW",
+    "uploadedAt": "2026-12-21T08:00:00.000Z",
+    "version": 1,
+    "etag": "\"1\"",
+    "sourceEntitlement": "GRANTED",
+    "myDownloadGrants": [
+     {
+      "grantId": "00000000-0000-4000-8000-000000000401",
+      "kind": "DOWNLOAD",
+      "state": "AWAITING_REDEMPTION",
+      "staffId": "00000000-0000-4000-8000-000000000101",
+      "approvalRequestId": "00000000-0000-4000-8000-000000000501",
+      "issuedAt": "2026-12-21T08:00:00.000Z",
+      "expiresAt": "2026-12-21T08:10:00.000Z",
+      "redeemedAt": null,
+      "urlExpiresAt": null
+     }
+    ],
+    "watermark": "NOT_APPLIED",
+    "retention": "NOT_CONFIGURED",
+    "availableActions": {
+     "view": {
+      "state": "AVAILABLE",
+      "requiredPermission": "documents.view",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     },
+     "requestDownload": {
+      "state": "AVAILABLE",
+      "requiredPermission": "documents.download.request",
+      "checkerPermission": "documents.download.approve",
+      "approvalRequestId": null,
+      "stepUp": {
+       "operation": "governance.request.DOCUMENT_DOWNLOAD",
+       "targetType": "document_download_request",
+       "targetId": "<client uuid>",
+       "targetVersion": 0
+      },
+      "blockers": []
+     }
+    }
+   }
+  },
+  "SignedDocumentUrl.view": {
+   "schema": "SignedDocumentUrl",
+   "envelope": "data",
+   "value": {
+    "grantId": "00000000-0000-4000-8000-000000000402",
+    "url": "https://objects.example.invalid/synthetic?X-Amz-Expires=60",
+    "expiresAt": "2026-12-21T08:00:45.000Z",
+    "expiresInSeconds": 45,
+    "disposition": "inline",
+    "watermark": "NOT_APPLIED"
+   }
+  },
+  "DocumentAccessHistoryPage": {
+   "schema": "DocumentAccessHistoryPage",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "grantId": "00000000-0000-4000-8000-000000000401",
+      "kind": "DOWNLOAD",
+      "state": "AWAITING_REDEMPTION",
+      "staffId": "00000000-0000-4000-8000-000000000101",
+      "approvalRequestId": "00000000-0000-4000-8000-000000000501",
+      "issuedAt": "2026-12-21T08:00:00.000Z",
+      "expiresAt": "2026-12-21T08:10:00.000Z",
+      "redeemedAt": null,
+      "urlExpiresAt": null
+     },
+     {
+      "grantId": "00000000-0000-4000-8000-000000000402",
+      "kind": "VIEW",
+      "state": "URL_ISSUED",
+      "staffId": "00000000-0000-4000-8000-000000000101",
+      "approvalRequestId": null,
+      "issuedAt": "2026-12-21T08:00:00.000Z",
+      "expiresAt": "2026-12-21T08:00:45.000Z",
+      "redeemedAt": null,
+      "urlExpiresAt": "2026-12-21T08:00:45.000Z"
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "hasMore": false
+   }
+  },
+  "SupportTicketPage": {
+   "schema": "SupportTicketPage",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "id": "00000000-0000-4000-8000-000000000701",
+      "reference": "SUP-7K2M9Q4X",
+      "status": "OPEN",
+      "category": null,
+      "slaStatus": "UNKNOWN",
+      "subject": "Synthetic ticket",
+      "investorUserId": "00000000-0000-4000-8000-000000000201",
+      "assigneeStaffId": null,
+      "escalationLevel": null,
+      "createdAt": "2026-12-21T08:00:00.000Z",
+      "updatedAt": "2026-12-21T08:00:00.000Z",
+      "lastMessageAt": "2026-12-21T08:00:00.000Z",
+      "version": 1,
+      "etag": "\"1\""
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "hasMore": false
+   }
+  },
+  "SupportTicketDetail": {
+   "schema": "SupportTicketDetail",
+   "envelope": "data",
+   "value": {
+    "id": "00000000-0000-4000-8000-000000000701",
+    "reference": "SUP-7K2M9Q4X",
+    "status": "OPEN",
+    "category": null,
+    "slaStatus": "UNKNOWN",
+    "subject": "Synthetic ticket",
+    "investorUserId": "00000000-0000-4000-8000-000000000201",
+    "assigneeStaffId": null,
+    "escalationLevel": null,
+    "createdAt": "2026-12-21T08:00:00.000Z",
+    "updatedAt": "2026-12-21T08:00:00.000Z",
+    "lastMessageAt": "2026-12-21T08:00:00.000Z",
+    "version": 1,
+    "etag": "\"1\"",
+    "messages": [
+     {
+      "id": "00000000-0000-4000-8000-000000000601",
+      "authorKind": "INVESTOR",
+      "authorStaffId": null,
+      "body": "Synthetic question about statement delivery.",
+      "createdAt": "2026-12-21T08:00:00.000Z"
+     }
+    ],
+    "events": [],
+    "availableActions": {
+     "respond": {
+      "state": "AVAILABLE",
+      "requiredPermission": "support.respond",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     },
+     "assign": {
+      "state": "AVAILABLE",
+      "requiredPermission": "support.assign",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     },
+     "escalate": {
+      "state": "AVAILABLE",
+      "requiredPermission": "support.escalate",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     },
+     "addInternalNote": {
+      "state": "DENIED",
+      "requiredPermission": "support.internal-notes.write",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     },
+     "readInternalNotes": {
+      "state": "AVAILABLE",
+      "requiredPermission": "support.internal-notes.read",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     }
+    }
+   }
+  },
+  "SupportResponseResult": {
+   "schema": "SupportResponseResult",
+   "envelope": "data",
+   "value": {
+    "message": {
+     "id": "00000000-0000-4000-8000-000000000602",
+     "authorKind": "STAFF",
+     "authorStaffId": "00000000-0000-4000-8000-000000000101",
+     "body": "Synthetic reply.",
+     "createdAt": "2026-12-21T08:00:00.000Z"
+    },
+    "ticket": {
+     "id": "00000000-0000-4000-8000-000000000701",
+     "reference": "SUP-7K2M9Q4X",
+     "status": "AWAITING_INVESTOR",
+     "category": null,
+     "slaStatus": "UNKNOWN",
+     "subject": "Synthetic ticket",
+     "investorUserId": "00000000-0000-4000-8000-000000000201",
+     "assigneeStaffId": null,
+     "escalationLevel": null,
+     "createdAt": "2026-12-21T08:00:00.000Z",
+     "updatedAt": "2026-12-21T08:00:00.000Z",
+     "lastMessageAt": "2026-12-21T08:00:00.000Z",
+     "version": 2,
+     "etag": "\"2\"",
+     "messages": [
+      {
+       "id": "00000000-0000-4000-8000-000000000601",
+       "authorKind": "INVESTOR",
+       "authorStaffId": null,
+       "body": "Synthetic question about statement delivery.",
+       "createdAt": "2026-12-21T08:00:00.000Z"
+      }
+     ],
+     "events": [],
+     "availableActions": {
+      "respond": {
+       "state": "AVAILABLE",
+       "requiredPermission": "support.respond",
+       "checkerPermission": null,
+       "approvalRequestId": null,
+       "stepUp": null,
+       "blockers": []
+      },
+      "assign": {
+       "state": "AVAILABLE",
+       "requiredPermission": "support.assign",
+       "checkerPermission": null,
+       "approvalRequestId": null,
+       "stepUp": null,
+       "blockers": []
+      },
+      "escalate": {
+       "state": "AVAILABLE",
+       "requiredPermission": "support.escalate",
+       "checkerPermission": null,
+       "approvalRequestId": null,
+       "stepUp": null,
+       "blockers": []
+      },
+      "addInternalNote": {
+       "state": "DENIED",
+       "requiredPermission": "support.internal-notes.write",
+       "checkerPermission": null,
+       "approvalRequestId": null,
+       "stepUp": null,
+       "blockers": []
+      },
+      "readInternalNotes": {
+       "state": "AVAILABLE",
+       "requiredPermission": "support.internal-notes.read",
+       "checkerPermission": null,
+       "approvalRequestId": null,
+       "stepUp": null,
+       "blockers": []
+      }
+     }
+    },
+    "notification": "TEMPLATE_NOT_APPROVED"
+   }
+  },
+  "SupportInternalNotePage": {
+   "schema": "SupportInternalNotePage",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "id": "00000000-0000-4000-8000-000000000901",
+      "ticketId": "00000000-0000-4000-8000-000000000701",
+      "authorStaffId": "00000000-0000-4000-8000-000000000101",
+      "body": "Synthetic note.",
+      "createdAt": "2026-12-21T08:00:00.000Z"
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "total": 1
+   }
+  },
+  "ReportCatalogue": {
+   "schema": "ReportCatalogue",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "reportKey": "STAFF_DIRECTORY",
+      "columns": [
+       "staffId",
+       "status",
+       "roles",
+       "mfaActive",
+       "createdAt",
+       "lastLoginAt"
+      ],
+      "maxRows": 5000,
+      "sourcePermission": "staff.read",
+      "available": true,
+      "parameters": {}
+     },
+     {
+      "reportKey": "APPROVAL_REQUESTS",
+      "columns": [
+       "approvalRequestId",
+       "action",
+       "targetType",
+       "status",
+       "makerStaffId",
+       "checkerStaffId",
+       "createdAt",
+       "decidedAt"
+      ],
+      "maxRows": 20000,
+      "sourcePermission": "approvals.read",
+      "available": false,
+      "parameters": {}
+     },
+     {
+      "reportKey": "INVESTMENT_ACCOUNT_REGISTER",
+      "columns": [
+       "accountReference",
+       "status",
+       "ownerKind",
+       "currency",
+       "activatedAt",
+       "closedAt"
+      ],
+      "maxRows": 20000,
+      "sourcePermission": "accounts.read",
+      "available": false,
+      "parameters": {}
+     },
+     {
+      "reportKey": "NOTIFICATION_DELIVERY_SUMMARY",
+      "columns": [
+       "day",
+       "channel",
+       "status",
+       "count"
+      ],
+      "maxRows": 5000,
+      "sourcePermission": "notifications.read",
+      "available": false,
+      "parameters": {}
+     }
+    ],
+    "rangeDaysMax": 31,
+    "retentionHours": 24,
+    "retrievalsMax": 3,
+    "formulaInjection": "ESCAPED"
+   }
+  },
+  "ExportJob.ready": {
+   "schema": "ExportJob",
+   "envelope": "data",
+   "value": {
+    "id": "00000000-0000-4000-8000-000000000801",
+    "kind": "REPORT",
+    "reportKey": "STAFF_DIRECTORY",
+    "parameters": {},
+    "status": "READY",
+    "requestedByStaffId": "00000000-0000-4000-8000-000000000101",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000502",
+    "approvedByStaffId": "00000000-0000-4000-8000-000000000102",
+    "attempts": 1,
+    "rowCount": 12,
+    "byteCount": 1450,
+    "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "failureCode": null,
+    "createdAt": "2026-12-21T08:00:00.000Z",
+    "completedAt": "2026-12-21T08:00:45.000Z",
+    "expiresAt": "2026-12-22T08:00:45.000Z",
+    "retrievalsRemaining": 3,
+    "availableActions": {
+     "retrieve": {
+      "state": "AVAILABLE",
+      "requiredPermission": "reports.export.request",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     }
+    }
+   }
+  },
+  "ExportJob.queued_audit": {
+   "schema": "ExportJob",
+   "envelope": "data",
+   "value": {
+    "id": "00000000-0000-4000-8000-000000000801",
+    "kind": "AUDIT",
+    "reportKey": null,
+    "parameters": {
+     "from": "2026-12-01",
+     "to": "2026-12-15"
+    },
+    "status": "QUEUED",
+    "requestedByStaffId": "00000000-0000-4000-8000-000000000101",
+    "approvalRequestId": "00000000-0000-4000-8000-000000000502",
+    "approvedByStaffId": "00000000-0000-4000-8000-000000000102",
+    "attempts": 0,
+    "rowCount": null,
+    "byteCount": null,
+    "contentSha256": null,
+    "failureCode": null,
+    "createdAt": "2026-12-21T08:00:00.000Z",
+    "completedAt": null,
+    "expiresAt": null,
+    "retrievalsRemaining": 3,
+    "availableActions": {
+     "retrieve": {
+      "state": "BLOCKED",
+      "requiredPermission": "audit.export.request",
+      "checkerPermission": null,
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": [
+       "EXPORT_NOT_READY"
+      ]
+     }
+    }
+   }
+  },
+  "AuditEventPage": {
+   "schema": "AuditEventPage",
+   "envelope": "data",
+   "value": {
+    "items": [
+     {
+      "sequence": "1042",
+      "occurredAt": "2026-12-21T08:00:00.000Z",
+      "actorKind": "STAFF",
+      "actorStaffId": "00000000-0000-4000-8000-000000000101",
+      "action": "STAFF_LOGIN_SUCCEEDED",
+      "targetType": "staff_account",
+      "targetId": "00000000-0000-4000-8000-000000000101",
+      "outcome": "SUCCESS",
+      "reasonCode": null,
+      "details": null
+     }
+    ],
+    "page": 1,
+    "pageSize": 25,
+    "total": 1
+   }
+  },
+  "AuditChainStatus": {
+   "schema": "AuditChainStatus",
+   "envelope": "data",
+   "value": {
+    "status": "INTACT",
+    "firstBrokenSequence": null,
+    "checkedAt": "2026-12-21T08:00:00.000Z"
+   }
+  },
+  "DashboardSummary": {
+   "schema": "DashboardSummary",
+   "envelope": "data",
+   "value": {
+    "generatedAt": "2026-12-21T08:00:00.000Z",
+    "tiles": [
+     {
+      "key": "pendingApprovals",
+      "status": "AVAILABLE",
+      "value": "3",
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": "2026-12-21T08:00:00.000Z",
+      "reason": null
+     },
+     {
+      "key": "activeStaff",
+      "status": "AVAILABLE",
+      "value": "0",
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": "2026-12-21T08:00:00.000Z",
+      "reason": null
+     },
+     {
+      "key": "securityEvents24h",
+      "status": "UNAVAILABLE",
+      "value": null,
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": null,
+      "reason": "PERMISSION_REQUIRED"
+     },
+     {
+      "key": "investmentAccountsActive",
+      "status": "UNAVAILABLE",
+      "value": null,
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": null,
+      "reason": "FEATURE_OFF"
+     },
+     {
+      "key": "openSupportTickets",
+      "status": "UNAVAILABLE",
+      "value": null,
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": null,
+      "reason": "FEATURE_OFF"
+     },
+     {
+      "key": "downloadRequestsPending",
+      "status": "UNKNOWN",
+      "value": null,
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": null,
+      "reason": "QUERY_TIMEOUT"
+     },
+     {
+      "key": "exportJobsQueued",
+      "status": "AVAILABLE",
+      "value": "1",
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": "2026-12-21T08:00:00.000Z",
+      "reason": null
+     },
+     {
+      "key": "financialPositions",
+      "status": "UNAVAILABLE",
+      "value": null,
+      "unit": "COUNT",
+      "currency": null,
+      "asOf": null,
+      "reason": "NOT_RELEASED"
+     }
+    ]
+   }
+  },
+  "SettingsView": {
+   "schema": "SettingsView",
+   "envelope": "data",
+   "value": {
+    "general": {
+     "versionNo": 0,
+     "etag": "\"0\"",
+     "settings": {
+      "schemaVersion": 1,
+      "downloadWindowMinutes": 10,
+      "exportRetentionHours": 24,
+      "auditExportMaxRangeDays": 31
+     },
+     "approvalRequestId": null,
+     "updatedAt": null,
+     "pendingApprovalRequestId": null
+    },
+    "security": {
+     "versionNo": 1,
+     "etag": "\"1\"",
+     "settings": {
+      "schemaVersion": 1,
+      "idleTimeoutMinutes": 10,
+      "absoluteTimeoutHours": 8
+     },
+     "approvalRequestId": "00000000-0000-4000-8000-000000000503",
+     "updatedAt": "2026-12-21T08:00:00.000Z",
+     "pendingApprovalRequestId": null
+    },
+    "floors": {
+     "mfaRequired": true,
+     "idleTimeoutMinutesMax": 15,
+     "absoluteTimeoutHoursMax": 8,
+     "maxConcurrentSessions": 1
+    },
+    "availableActions": {
+     "changeGeneral": {
+      "state": "AVAILABLE",
+      "requiredPermission": "settings.general.manage",
+      "checkerPermission": "settings.change.approve",
+      "approvalRequestId": null,
+      "stepUp": {
+       "operation": "governance.request.SETTINGS_GENERAL_CHANGE",
+       "targetType": "admin_settings",
+       "targetId": "general",
+       "targetVersion": 0
+      },
+      "blockers": []
+     },
+     "changeSecurity": {
+      "state": "DENIED",
+      "requiredPermission": "settings.security.manage",
+      "checkerPermission": "settings.change.approve",
+      "approvalRequestId": null,
+      "stepUp": null,
+      "blockers": []
+     }
+    }
+   }
+  },
+  "IntegrationStatus": {
+   "schema": "IntegrationStatus",
+   "envelope": "data",
+   "value": {
+    "items": {
+     "documentStorage": "NOT_CONFIGURED",
+     "exportStorage": "CONFIGURED",
+     "exportWorker": "DISABLED",
+     "email": "DISABLED",
+     "kycStaffEntitlement": "NOT_INTEGRATED",
+     "supportIntake": "NOT_INTEGRATED"
+    },
+    "checkedAt": "2026-12-21T08:00:00.000Z"
+   }
+  },
+  "Error.feature_off": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "FEATURE_UNAVAILABLE",
+     "message": "This feature is not available.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "feature": "DOCUMENTS"
+     }
+    }
+   }
+  },
+  "Error.manual_intake": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "FEATURE_UNAVAILABLE",
+     "message": "This feature is not available.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "feature": "SUPPORT_MANUAL_INTAKE",
+      "blockers": [
+       "D35_INTAKE_NOT_APPROVED"
+      ]
+     }
+    }
+   }
+  },
+  "Error.storage": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "FEATURE_UNAVAILABLE",
+     "message": "Document storage is not configured.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "feature": "DOCUMENTS",
+      "blockers": [
+       "DOCUMENT_STORAGE_UNAVAILABLE"
+      ]
+     }
+    }
+   }
+  },
+  "Error.grant_redeemed": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "CONFLICT",
+     "message": "This download grant was already redeemed.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "blockers": [
+       "GRANT_ALREADY_REDEEMED"
+      ]
+     }
+    }
+   }
+  },
+  "Error.source_permission": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "ACTION_BLOCKED",
+     "message": "You need the report source permission.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "blockers": [
+       "SOURCE_PERMISSION_REQUIRED"
+      ]
+     }
+    }
+   }
+  },
+  "Error.super_admin_checker": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "FORBIDDEN",
+     "message": "A different active Super Admin must approve settings changes.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "blockers": [
+       "SUPER_ADMIN_CHECKER_REQUIRED"
+      ]
+     }
+    }
+   }
+  },
+  "Error.forbidden": {
+   "schema": "Error",
+   "envelope": "error",
+   "value": {
+    "error": {
+     "code": "FORBIDDEN",
+     "message": "You do not have permission for this action.",
+     "requestId": "req-synthetic-0001",
+     "context": {
+      "requiredPermission": "documents.download.request"
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,7 @@
+/** Closed staff-only A7 draft writes. No dispatch, approval, cancellation or publication. */
+import {A67_CONTRACT_ROUTE_MATRIX} from "./operations-a67-contract";
+const ids=["createNotificationRequest","updateNotificationRequest","createCampaign","updateCampaign","cancelNotificationRequest","cancelCampaign"] as const;
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+export function getA7Draft(id:string){return A67_CONTRACT_ROUTE_MATRIX.find(x=>ids.some(k=>id===`a7draft.${k}`)&&id===`a7draft.${x.operationId}`)}
+export function a7DraftPath(id:string,params:Record<string,string|undefined>){const op=getA7Draft(id);if(!op)return null;let p:string=op.path.slice("/admin".length);const keys=[...p.matchAll(/\{(\w+)\}/g)].map(m=>m[1]);if(Object.keys(params).some(k=>!keys.includes(k)))return null;for(const k of keys){const v=params[k];if(!v||!uuid.test(v))return null;p=p.replace(`{${k}}`,v.toLowerCase())}return p}
+export function matchA7Draft(method:string,segments:readonly string[]){for(const op of A67_CONTRACT_ROUTE_MATRIX.filter(x=>ids.some(k=>x.operationId===k))){if(op.method!==method)continue;const parts=op.path.slice("/admin/".length).split("/"),params:Record<string,string>={};if(parts.length===segments.length&&parts.every((p,i)=>{if(!p.startsWith("{"))return p===segments[i];if(!uuid.test(segments[i]))return false;params[p.slice(1,-1)]=segments[i].toLowerCase();return true}))return {operation:op,params}}return null}
