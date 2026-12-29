@@ -353,6 +353,9 @@ def a2_approval_request():
     out['properties']['action'] = enum(*ACTIONS.keys())
     out['properties']['status'] = copy.deepcopy(sch['ApprovalStatus'])
     out['properties']['decisionMode'] = copy.deepcopy(sch['DecisionMode'])
+    # Keep the standalone contract self-contained as A2 gains authorization metadata.
+    out['properties']['authorizationMode'] = copy.deepcopy(sch['AuthorizationMode'])
+    out['properties']['authorizationPolicy']['oneOf'][0] = copy.deepcopy(sch['AuthorizationPolicy'])
     out['properties']['details'] = ref('A7ApprovalDetails')
     br = out['properties'].get('viewer', {}).get('properties', {}).get('blockedReason')
     if br and 'enum' in br and 'INDEPENDENT_ACTOR_REQUIRED' not in br['enum']:

@@ -537,21 +537,29 @@ BEGIN
 END;
 $$;
 
--- 1g5. money_flow_verifications (0.5.0, insert-only): recorded by a signed-in, MFA-verified, ACTIVE staff member in their own
---      session (the permission money-flows.verify, the step-up and the third-person rule are checked by the verifier before it
---      mints the evidence, and the third-person rule again by the migration's integrity triggers at approval).
+-- 1g5. money_flow_verifications (insert-only): the verifier has a signed-in, MFA-verified, ACTIVE staff session and
+--      the request's exact, consumed step-up grant. STANDARD requests retain a distinct verifier; the signed single-actor
+--      mode permits only the same ACTIVE, unrestricted Super Admin maker/verifier.
 CREATE OR REPLACE FUNCTION "admin_authz"."guard_money_flow_verifications"() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   claim JSONB;
+  req RECORD;
 BEGIN
   claim := "admin_authz"."accept_evidence"(TG_TABLE_NAME, 'I', NEW."id"::text, to_jsonb(NEW),
     ARRAY['approvalRequestId', 'action', 'requestVersion', 'requestPayloadHash', 'makerStaffId', 'verifierStaffId', 'verifierSessionId', 'reason', 'verifiedAt'],
     ARRAY['verifiedAt'], ARRAY[]::TEXT[], NEW."authzEvidence");
-  IF NOT "admin_authz"."a4a5_live_staff"(claim -> 'x' ->> 'session', NEW."verifierStaffId"::text)
+  SELECT r."authorizationMode", r."makerStaffId" INTO req
+    FROM public."admin_approval_requests" r WHERE r."id" = NEW."approvalRequestId";
+  IF req."makerStaffId" IS NULL
+     OR req."makerStaffId" IS DISTINCT FROM NEW."makerStaffId"
+     OR NOT "admin_authz"."a4a5_live_staff"(claim -> 'x' ->> 'session', NEW."verifierStaffId"::text)
      OR lower(claim -> 'x' ->> 'session') IS DISTINCT FROM NEW."verifierSessionId"::text
-     OR NEW."verifierStaffId" = NEW."makerStaffId" THEN
-    PERFORM "admin_authz"."a4a5_refuse"('a money-flow verification is recorded only by a signed-in, active staff member other than the initiator, in their own session');
+     OR (req."authorizationMode" = 'SUPER_ADMIN_SINGLE_ACTOR_V1' AND
+         (NEW."verifierStaffId" IS DISTINCT FROM req."makerStaffId"
+          OR NOT public."admin_is_super_admin_single_actor_request"(NEW."approvalRequestId", NEW."verifierStaffId")))
+     OR (req."authorizationMode" <> 'SUPER_ADMIN_SINGLE_ACTOR_V1' AND NEW."verifierStaffId" = NEW."makerStaffId") THEN
+    PERFORM "admin_authz"."a4a5_refuse"('a money-flow verification requires its signed-in verifier, own live MFA session, and either the independent standard role or the approved single-actor Super Admin policy');
   END IF;
   RETURN NEW;
 END;
@@ -568,6 +576,7 @@ DECLARE
   act TEXT;
   want TEXT;
   rec TEXT;
+  approval RECORD;
   cols TEXT[] := ARRAY['batchReference', 'currency', 'authorityCode', 'periodStart', 'periodEnd', 'amountMinor', 'allocationCount', 'scheduleHash',
                        'whtPolicyCode', 'policyBasis', 'releaseDecisionId', 'clearingAccountCode', 'status', 'version', 'preparedByStaffId',
                        'preparedSessionId', 'authorizeApprovalId', 'settleApprovalId', 'failureCode', 'statementLineId', 'referenceKeyId',
@@ -594,6 +603,13 @@ BEGIN
   SELECT l."action" INTO act FROM "admin_authz"."a4a5_live_approval"(appr, ARRAY[coalesce(want, '-')], 'wht_remittance_batch', NEW."id"::text, OLD."version") l;
   IF act IS NULL OR rec IS DISTINCT FROM lower(appr) THEN
     PERFORM "admin_authz"."a4a5_refuse"(format('WHT remittance batch %s changes only by the approved request of its own action for this batch and version', OLD."id"));
+  END IF;
+  SELECT * INTO approval FROM public."admin_approval_requests" r WHERE r."id"::text = lower(appr);
+  IF approval."authorizationMode" = 'SUPER_ADMIN_SINGLE_ACTOR_V1'
+     AND (approval."makerStaffId" IS DISTINCT FROM OLD."preparedByStaffId"
+          OR approval."checkerStaffId" IS DISTINCT FROM OLD."preparedByStaffId"
+          OR NOT public."admin_is_super_admin_single_actor_request"(approval."id", OLD."preparedByStaffId")) THEN
+    PERFORM "admin_authz"."a4a5_refuse"('a WHT single-actor workflow binds preparation, request, verifier and approval to the same active Super Admin');
   END IF;
   RETURN NEW;
 END;

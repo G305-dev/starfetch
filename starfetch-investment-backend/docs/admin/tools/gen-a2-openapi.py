@@ -39,9 +39,11 @@ def get(tag, summary, perm, data, params=(), extra_desc=''):
 def maker(tag, summary, perm, action, req_schema, params=(), ifmatch=True, extra=''):
     p = list(params) + [H['csrf'], H['idem']] + ([H['ifm']] if ifmatch else []) + [H['stepup']]
     return {'tags': [tag], 'summary': summary, 'operationId': None,
-            'description': (f'Maker request for `{action}` (requires `{perm}`; an independent checker needs '
-                            f'the action\'s checker permission). Creates a PENDING approval request and returns **202**; nothing '
-                            f'changes until a different eligible staff member approves. Step-up operation '
+            'description': (f'Maker request for `{action}` (requires `{perm}`; the action has a separate checker permission). '
+                            f'Creates a PENDING approval request and returns **202**. Under the management-approved '
+                            f'SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super Admin request is signed as '
+                            f'`SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible '
+                            f'independent checker with the action\'s checker permission is required. Step-up operation '
                             f'`governance.request.{action}`, bound to the target, its version and the SHA-256 of these exact body '
                             f'bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body → '
                             f'422 IDEMPOTENCY_KEY_REUSED. ' + extra),
@@ -55,8 +57,8 @@ def decide(summary, kind):
     stepup = kind in ('approve', 'reject')
     p = [H['approvalId'], H['csrf']] + ([H['idem']] if stepup else []) + [H['ifm']] + ([H['stepup']] if stepup else [])
     desc = {
-        'approve': 'Checker approval. Requires the action\'s checker permission (see `requiredCheckerPermission`); the caller must not be the maker or the affected staff member, and (for ROLE_DEFINITION_CHANGE that adds permissions) must not hold the role being widened. Step-up operation `governance.approve` bound to the request id and version. The effect is executed in the same transaction; a target whose version moved since the request was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API (only by an offline recovery authority via the operator CLI).',
-        'reject': 'Checker rejection (same eligibility as approve, step-up `governance.reject`).',
+        'approve': 'Approval requires the action\'s checker permission (see `requiredCheckerPermission`) and must not decide a request affecting the caller. Standard requests require a checker other than the maker; only a request explicitly signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` may be decided by its same eligible ACTIVE Super Admin maker while SA-FULL-AUTHORITY-V1 is released. For ROLE_DEFINITION_CHANGE that adds permissions, the checker must not hold the role being widened, except for the built-in SUPER_ADMIN authority path. Step-up operation `governance.approve` is bound to the request id and version. The effect is executed in the same transaction; a target whose version moved since the request was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API (only by an offline recovery authority via the operator CLI).',
+        'reject': 'Rejection uses the same actor eligibility as approval, with step-up `governance.reject`.',
         'cancel': 'The maker withdraws their own PENDING request. No step-up or Idempotency-Key required (cancelling reduces risk). The reason is optional; send an empty JSON object if omitted. Repeating a closed cancellation returns 409 APPROVAL_NOT_PENDING; refetch rather than blindly retry.',
     }[kind]
     return {'tags': ['Approval Center'], 'summary': summary, 'operationId': None,
@@ -82,7 +84,7 @@ paths = {
     '/staff/{staffId}': {'get': get('Staff directory', 'Staff record with available governance actions', 'staff.read', 'StaffRecord', params=[H['staffId']])},
     '/staff/{staffId}/sessions': {'get': get('Staff directory', 'Live sessions of a staff member (no tokens)', 'staff.sessions.read', 'StaffSessions', params=[H['staffId'], H['page'], H['pageSize']])},
     '/staff/{staffId}/history': {'get': get('Staff directory', 'Governance and security history of a staff member', 'staff.read', 'AuditPage', params=[H['staffId'], H['page'], H['pageSize']])},
-    '/staff/{staffId}/effective-permissions': {'get': get('Staff directory', 'Effective permissions resolved from ACTIVE assignments of APPROVED role definitions', 'staff.read', 'EffectivePermissions', params=[H['staffId']])},
+    '/staff/{staffId}/effective-permissions': {'get': get('Staff directory', 'Effective permissions from active role assignments and approved definitions (with the released Super Admin built-in authority policy)', 'staff.read', 'EffectivePermissions', params=[H['staffId']])},
     '/staff/invitations': {'post': maker('Staff requests', 'Request a staff invitation', 'staff.invite', 'STAFF_INVITE', 'InviteBody', ifmatch=False,
         extra='No If-Match (new target; step-up targetType `staff_directory`, targetId `invite`, version 0). On approval a credential TICKET is opened; the invitation link and enrolment PIN are delivered out-of-band by the operator CLI (`staff-credentials-issue`), never through this API.')},
     '/staff/{staffId}/invitation/reissue': {'post': maker('Staff requests', 'Request a new invitation for an INVITED staff member', 'staff.invite', 'STAFF_INVITATION_REISSUE', 'ReasonBody', [H['staffId']])},
@@ -94,7 +96,7 @@ paths = {
     '/staff/{staffId}/mfa-reset': {'post': maker('Staff requests', 'Request an MFA reset (full re-enrolment)', 'staff.mfa.reset.request', 'STAFF_MFA_RESET', 'MfaResetBody', [H['staffId']],
         extra='On approval: factors, recovery codes and sessions are revoked, the account returns to INVITED and a RECOVERY credential ticket is opened; the staff member must set a NEW password and enrol a NEW factor.')},
     '/staff/{staffId}/recovery-review': {'post': maker('Recovery', 'Request completion of a recovery review (recovery-restricted staff)', 'staff.mfa.reset.request', 'STAFF_RECOVERY_COMPLETE', 'RecoveryReviewBody', [H['staffId']],
-        extra='Two-person route (unchanged). 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery` = AVAILABLE|DISABLED (is the emergency path configured), and (A2-IR, additive) `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers` (count of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true` is accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise 503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers or context.independentAuthorizers); the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.')},
+        extra='Standard requests use the existing independent checker; under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor. The separate A2-IR path remains available: 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery` = AVAILABLE|DISABLED (is the emergency path configured), and `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers` (count of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true` is accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise 503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers or context.independentAuthorizers); the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.')},
     '/staff/{staffId}/recovery-authorization': {'post': {
         'tags': ['Recovery'], 'summary': 'Independently authorize the recovery of another recovery-restricted staff member (A2-IR, single authorizer)',
         'operationId': None,
@@ -126,7 +128,7 @@ paths = {
     '/roles': {'get': get('Roles and permissions', 'Role catalogue with the current APPROVED definition and any pending change', 'staff.read', 'RoleList')},
     '/roles/{roleKey}': {'get': get('Roles and permissions', 'Role definition history', 'staff.read', 'RoleDetail', params=[H['roleKey']])},
     '/roles/{roleKey}/definition-changes': {'post': maker('Roles and permissions', 'Request a role-definition change (full permission list)', 'staff.role.assign.request', 'ROLE_DEFINITION_CHANGE', 'RoleDefinitionBody', [H['roleKey']],
-        extra='If-Match = latest definition version (`etag` of GET /roles/{roleKey}). SUPER_ADMIN can never receive the forbidden finance/compliance decision permissions; AUDITOR stays read-only. '
+        extra='If-Match = latest definition version (`etag` of GET /roles/{roleKey}). Editable SUPER_ADMIN role definitions remain subject to the database-enforced deny-list; when SA-FULL-AUTHORITY-V1 is released, effective authority for active SUPER_ADMIN assignments comes directly from the built-in resolver, not an editable role definition. AUDITOR stays read-only. '
               '**Effective-version binding (1.2.0, additive):** send `expectedEffectiveVersion` = the `effectiveVersion` of the GET /roles/{roleKey} read the list was edited from '
               '(null when the role has no effective definition) and build `permissions` from that read\'s `effectivePermissions`. It is REQUIRED when the list removes any currently '
               'effective permission (428 PRECONDITION_REQUIRED, context `{field: expectedEffectiveVersion, reasonCode: REMOVES_EFFECTIVE_PERMISSIONS, currentEffectiveVersion, latestVersion}`) '
@@ -141,10 +143,10 @@ paths = {
         {'name': 'action', 'in': 'query', 'schema': {'$ref': '#/components/schemas/ApprovalAction'}},
         {'name': 'targetStaffId', 'in': 'query', 'schema': {'type': 'string', 'format': 'uuid'}},
         {'name': 'mine', 'in': 'query', 'description': '`decided` = requests the caller decided as checker; independent authorizations have no checker and appear under `made` for their authorizer.', 'schema': {'type': 'string', 'enum': ['made', 'decided']}},
-        {'name': 'decisionMode', 'in': 'query', 'description': 'A2-IR: MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.', 'schema': {'$ref': '#/components/schemas/DecisionMode'}}, H['page'], H['pageSize']])},
+        {'name': 'decisionMode', 'in': 'query', 'description': 'MAKER_CHECKER, SUPER_ADMIN_SINGLE_ACTOR, or the A2-IR INDEPENDENT_AUTHORIZATION recovery path.', 'schema': {'$ref': '#/components/schemas/DecisionMode'}}, H['page'], H['pageSize']])},
     '/approvals/{id}': {'get': get('Approval Center', 'Approval request with viewer state and history', 'approvals.read', 'ApprovalRequestDetail', params=[H['approvalId']])},
-    '/approvals/{id}/approve': {'post': decide('Approve a request (independent checker)', 'approve')},
-    '/approvals/{id}/reject': {'post': decide('Reject a request (independent checker)', 'reject')},
+    '/approvals/{id}/approve': {'post': decide('Approve a request (eligible checker or released single-actor Super Admin)', 'approve')},
+    '/approvals/{id}/reject': {'post': decide('Reject a request (eligible checker or released single-actor Super Admin)', 'reject')},
     '/approvals/{id}/cancel': {'post': decide('Cancel own pending request (maker)', 'cancel')},
     '/security/events': {'get': get('Security monitoring', 'Security events (allow-listed details only)', 'security.monitor.read', 'SecurityEventPage', params=[
         {'name': 'category', 'in': 'query', 'schema': {'type': 'string', 'enum': ['FAILED_AUTH', 'MFA_RESETS', 'RECOVERY', 'SESSION_REVOCATIONS', 'PERMISSION_CHANGES', 'INVITATIONS', 'STATUS_CHANGES', 'MAKER_CHECKER']}},
@@ -184,7 +186,9 @@ schemas = {
         'AFFECTED_PARTY_FORBIDDEN', 'APPROVAL_NOT_PENDING', 'APPROVAL_EXPIRED', 'APPROVAL_ALREADY_PENDING', 'IDEMPOTENCY_KEY_REUSED',
         'IDEMPOTENCY_KEY_REQUIRED', 'PRECONDITION_REQUIRED', 'INVALID_STATE', 'LAST_SUPER_ADMIN_PROTECTED', 'ROLE_CONFLICT', 'NOT_FOUND', 'NO_ELIGIBLE_CHECKER',
         'RECOVERY_AUTHORIZER_INELIGIBLE', 'RECOVERY_ALREADY_AUTHORIZED', 'ROLE_EFFECTIVE_VERSION_STALE']},
-    'DecisionMode': {'type': 'string', 'enum': ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION'], 'description': 'A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else.'},
+    'DecisionMode': {'type': 'string', 'enum': ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION', 'SUPER_ADMIN_SINGLE_ACTOR'], 'description': 'INDEPENDENT_AUTHORIZATION is the separate A2-IR recovery path (one eligible Super Admin, no checker, never pending). SUPER_ADMIN_SINGLE_ACTOR is the same active Super Admin maker/checker under the management-approved SA-FULL-AUTHORITY-V1 policy. MAKER_CHECKER is the standard independent workflow.'},
+    'AuthorizationMode': {'type': 'string', 'enum': ['STANDARD_MAKER_CHECKER_V1', 'SUPER_ADMIN_SINGLE_ACTOR_V1']},
+    'AuthorizationPolicy': {'type': 'string', 'enum': ['SA-FULL-AUTHORITY-V1']},
     'RoleKey': {'type': 'string', 'enum': roles},
     'ApprovalAction': {'type': 'string', 'enum': actions},
     'ApprovalStatus': {'type': 'string', 'enum': ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'STALE']},
@@ -257,6 +261,8 @@ schemas = {
     'ApprovalRequest': {'type': 'object', 'required': ['id', 'action', 'status', 'version', 'etag', 'viewer'], 'properties': {
         'id': uuid, 'action': {'$ref': '#/components/schemas/ApprovalAction'}, 'status': {'$ref': '#/components/schemas/ApprovalStatus'},
         'version': {'type': 'integer'}, 'etag': str_, 'emergency': {'type': 'boolean'},
+        'authorizationMode': {'$ref': '#/components/schemas/AuthorizationMode'},
+        'authorizationPolicy': {'oneOf': [{'$ref': '#/components/schemas/AuthorizationPolicy'}, {'type': 'null'}], 'description': 'SA-FULL-AUTHORITY-V1 identifies the management-approved same-active-Super-Admin path; null for standard/recovery requests.'},
         'decisionMode': {'$ref': '#/components/schemas/DecisionMode'},
         'authorization': {'type': 'string', 'enum': ['INDEPENDENT'], 'description': 'Only on the POST /staff/{staffId}/recovery-authorization response.'},
         'idempotentReplay': {'type': 'boolean'},
@@ -269,13 +275,13 @@ schemas = {
         'staleReason': {'type': ['string', 'null']}, 'details': open_obj, 'authorityNotBefore': nts, 'createdAt': ts, 'expiresAt': ts,
         'decidedAt': nts, 'executedAt': nts, 'executionResult': {'type': ['object', 'null']},
         'viewer': {'type': 'object', 'properties': {'canApprove': {'type': 'boolean'}, 'canReject': {'type': 'boolean'}, 'canCancel': {'type': 'boolean'},
-            'blockedReason': {'type': ['string', 'null'], 'enum': [None, 'NOT_PENDING', 'SELF_APPROVAL', 'AFFECTED_PARTY', 'MISSING_PERMISSION', 'EMERGENCY_AUTHORITY_REQUIRED', 'ROLE_CO_BENEFICIARY']},
+            'blockedReason': {'type': ['string', 'null'], 'enum': [None, 'NOT_PENDING', 'SELF_APPROVAL', 'AFFECTED_PARTY', 'MISSING_PERMISSION', 'EMERGENCY_AUTHORITY_REQUIRED', 'ROLE_CO_BENEFICIARY', 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED', 'INDEPENDENT_ACTOR_REQUIRED']},
             'stepUp': open_obj}}}},
     'ApprovalRequestDetail': {'allOf': [{'$ref': '#/components/schemas/ApprovalRequest'}, {'type': 'object', 'properties': {'history': {'type': 'array', 'items': open_obj}}}]},
     'ApprovalPage': page_of('ApprovalRequest'),
 }
 err_desc = {400: 'VALIDATION_FAILED / IDEMPOTENCY_KEY_REQUIRED', 401: 'UNAUTHENTICATED (no/expired session)',
-            403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE',
+            403: 'FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / SUPER_ADMIN_SINGLE_ACTOR_REQUIRED / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE',
             404: 'NOT_FOUND (also the generic unknown-route 404 for unsigned/invalid BFF calls or disabled admin API)',
             409: 'CONFLICT / RESOURCE_VERSION_STALE (including stale If-Match; context.currentVersion, or context.status=STALE if approval closed) / ROLE_EFFECTIVE_VERSION_STALE (role definition change bound to an outdated effective version) / APPROVAL_NOT_PENDING / APPROVAL_ALREADY_PENDING / APPROVAL_EXPIRED (approve/reject closes due PENDING request as EXPIRED) / LAST_SUPER_ADMIN_PROTECTED / NO_ELIGIBLE_CHECKER / RECOVERY_ALREADY_AUTHORIZED / MFA_NOT_ENROLLED',
             422: 'IDEMPOTENCY_KEY_REUSED / INVALID_STATE / ROLE_CONFLICT (incompatible role combinations)', 428: 'PRECONDITION_REQUIRED (required If-Match missing or unparsable; or, on role definition changes, a required expectedEffectiveVersion missing — context.field)', 429: 'RATE_LIMITED',

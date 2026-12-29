@@ -26,6 +26,7 @@ import {
 } from './governance.constants';
 import { independentAuthorizerGap } from './independent-recovery';
 import { NotificationOutboxService } from '../a7/notification-outbox.service';
+import { SUPER_ADMIN_AUTHORIZATION_MODE, isSuperAdminSingleActorRequest } from './super-admin-authority';
 
 type Tx = Prisma.TransactionClient;
 type RequestRow = Prisma.AdminApprovalRequestGetPayload<object>;
@@ -186,6 +187,7 @@ export class ApprovalService {
     makerSessionId: string;
     makerPermission: string;
     checkerPermission: string;
+    authorizationMode: string;
     emergency: boolean;
     expiresAt: Date;
   }, makerGrant: string): string {
@@ -203,6 +205,7 @@ export class ApprovalService {
       makerSignatureHash: null,
       makerPermission: row.makerPermission,
       checkerPermission: row.checkerPermission,
+      authorizationMode: row.authorizationMode,
       emergency: row.emergency,
       expiresAt: ts(row.expiresAt),
     }, { makerGrant });
@@ -264,6 +267,9 @@ export class ApprovalService {
         if (!maker || maker.status !== 'ACTIVE' || maker.recoveryReviewRequiredAt !== null) throw forbidden();
         const perms = await this.resolver.resolve(call.session.staffId, tx);
         if (!perms.permissions.includes(spec.maker)) throw forbidden();
+        const authorizationMode = this.config.superAdminFullAuthorityEnabled && perms.roles.includes('SUPER_ADMIN') && draft.emergency !== true
+          ? SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR
+          : SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD;
         if (draft.targetStaffId && !target) throw notFound('The staff member');
 
         // Binding: target identity + version.
@@ -340,6 +346,7 @@ export class ApprovalService {
             makerSessionId: call.session.sessionId,
             makerPermission: spec.maker,
             checkerPermission: spec.checker,
+            authorizationMode,
             idempotencyKey: key,
             emergency,
             authorityNotBefore: emergency ? addSeconds(now, coolOff) : null,
@@ -358,6 +365,7 @@ export class ApprovalService {
                 makerSessionId: call.session.sessionId,
                 makerPermission: spec.maker,
                 checkerPermission: spec.checker,
+                authorizationMode,
                 emergency,
                 expiresAt,
               },
@@ -374,7 +382,13 @@ export class ApprovalService {
           targetId,
           outcome: 'SUCCESS',
           requestId: call.meta.requestId,
-          details: { approvalRequestId: row.id, action: draft.action, targetVersion, emergency },
+          details: {
+            approvalRequestId: row.id,
+            action: draft.action,
+            targetVersion,
+            emergency,
+            decisionMode: authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER',
+          },
         });
         if (!emergency) await this.outbox.approvalRequested(tx, row, now);
         return row;
@@ -504,6 +518,9 @@ export class ApprovalService {
         if (!maker || maker.status !== 'ACTIVE' || maker.recoveryReviewRequiredAt !== null) throw forbidden();
         const perms = await this.resolver.resolve(call.session.staffId, tx);
         if (!perms.permissions.includes(spec.maker)) throw forbidden('You do not have permission for this action.', { requiredPermission: spec.maker });
+        const authorizationMode = this.config.superAdminFullAuthorityEnabled && perms.roles.includes('SUPER_ADMIN')
+          ? SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR
+          : SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD;
         const targetVersion = await handler.lock(tx, draft.action, draft.targetId);
         if (targetVersion === null) throw notFound('The target');
         if (ifMatch !== targetVersion) throw resourceVersionStale(targetVersion);
@@ -543,6 +560,7 @@ export class ApprovalService {
             makerSessionId: call.session.sessionId,
             makerPermission: spec.maker,
             checkerPermission: spec.checker,
+            authorizationMode,
             idempotencyKey: key,
             emergency: false,
             authorityNotBefore: null,
@@ -561,6 +579,7 @@ export class ApprovalService {
                 makerSessionId: call.session.sessionId,
                 makerPermission: spec.maker,
                 checkerPermission: spec.checker,
+                authorizationMode,
                 emergency: false,
                 expiresAt,
               },
@@ -577,7 +596,13 @@ export class ApprovalService {
           targetId: draft.targetId,
           outcome: 'SUCCESS',
           requestId: call.meta.requestId,
-          details: { approvalRequestId: id, action: draft.action, targetVersion, emergency: false },
+          details: {
+            approvalRequestId: id,
+            action: draft.action,
+            targetVersion,
+            emergency: false,
+            decisionMode: authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER',
+          },
         });
         await this.outbox.approvalRequested(tx, row, now);
         return row;
@@ -708,6 +733,7 @@ export class ApprovalService {
             makerSessionId: call.session.sessionId,
             makerPermission: spec.maker,
             checkerPermission: spec.checker,
+            authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
             idempotencyKey: key,
             emergency: false,
             authorityNotBefore: null,
@@ -726,6 +752,7 @@ export class ApprovalService {
                 makerSessionId: call.session.sessionId,
                 makerPermission: spec.maker,
                 checkerPermission: spec.checker,
+                authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
                 emergency: false,
                 expiresAt,
               },
@@ -759,6 +786,7 @@ export class ApprovalService {
                 checkerKind: INDEPENDENT_RECOVERY.checkerKind,
                 checkerStaffId: null,
                 checkerSessionId: null,
+                authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
                 authorityKeyId: null,
                 authoritySignatureHash: null,
                 decidedAt: ts(now),
@@ -869,8 +897,11 @@ export class ApprovalService {
         if (req.expiresAt <= now) return new CommitThenThrow(await this.close(tx, req, 'EXPIRED', now, call, 'EXPIRED'));
         if (ifMatch !== req.version) throw resourceVersionStale(req.version);
 
-        // Independence (A0 §4.7). Audited as denials after the rollback.
-        if (req.makerStaffId === call.session.staffId) {
+        // Single-actor exception is narrowly bound to this request's signed authorization mode, the actual maker/checker
+        // identity and the caller's currently active SUPER_ADMIN role. No other role or request can self-decide.
+        // Preserve the standard maker-checker denial before checking checker permissions. A missing checker permission
+        // must not mask the established self-approval error; a single-actor request still passes every check below.
+        if (req.authorizationMode !== SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && req.makerStaffId === call.session.staffId) {
           denial = { code: ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, reasonCode: 'SELF_APPROVAL' };
           throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, 'You cannot decide a request you made.');
         }
@@ -887,6 +918,15 @@ export class ApprovalService {
           denial = { code: ADMIN_ERROR.FORBIDDEN, reasonCode: 'MISSING_CHECKER_PERMISSION' };
           throw forbidden('You do not have permission to decide this request.', { requiredPermission: req.checkerPermission });
         }
+        const selfSingleActor = isSuperAdminSingleActorRequest(req, call.session.staffId, checkerPerms.roles, this.config.superAdminFullAuthorityEnabled);
+        if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !selfSingleActor) {
+          denial = { code: 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED', reasonCode: 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED' };
+          throw forbidden('This request is bound to its active Super Admin maker under the management-approved single-actor policy.');
+        }
+        if (req.makerStaffId === call.session.staffId && !selfSingleActor) {
+          denial = { code: ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, reasonCode: 'SELF_APPROVAL' };
+          throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, 'You cannot decide a request you made.');
+        }
         // Phase A4/A5 (D-03): extra independence on APPROVE only (a rejection changes nothing). The request stays PENDING.
         const independentHandler = this.handlers.get(req.action);
         if (decision === 'APPROVE' && independentHandler?.checkerBlock) {
@@ -901,7 +941,8 @@ export class ApprovalService {
         // A2-10: approving an EXPANSION of a role you hold makes you a co-beneficiary.
         if (decision === 'APPROVE' && req.action === 'ROLE_DEFINITION_CHANGE') {
           const added = ((req.payload as Record<string, unknown>).added as string[] | undefined) ?? [];
-          if (added.length > 0 && checkerPerms.roles.includes(req.targetId)) {
+          const builtInSuperAdminRole = selfSingleActor && req.targetId === 'SUPER_ADMIN';
+          if (added.length > 0 && checkerPerms.roles.includes(req.targetId) && !builtInSuperAdminRole) {
             denial = { code: ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, reasonCode: 'ROLE_CO_BENEFICIARY' };
             throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.AFFECTED_PARTY_FORBIDDEN, 'You hold this role, so you cannot approve adding permissions to it.');
           }
@@ -923,7 +964,15 @@ export class ApprovalService {
           payloadHash: call.contentSha256,
         });
 
-        const decisionDetails = { requestDigest: keyDigest, bodyDigest: call.contentSha256, identityVerified: body.identityVerified === true };
+        const decisionDetails = {
+          requestDigest: keyDigest,
+          bodyDigest: call.contentSha256,
+          identityVerified: body.identityVerified === true,
+          authorizationMode: req.authorizationMode,
+          decisionMode: selfSingleActor ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER',
+          selfApproval: selfSingleActor,
+          policy: selfSingleActor ? 'SA-FULL-AUTHORITY-V1' : null,
+        };
         if (decision === 'REJECT') {
           const closed = await tx.adminApprovalRequest.update({
             where: { id: req.id },
@@ -947,8 +996,21 @@ export class ApprovalService {
             targetId: req.targetId,
             outcome: 'SUCCESS',
             requestId: call.meta.requestId,
-            details: { approvalRequestId: req.id, action: req.action },
+            details: { approvalRequestId: req.id, action: req.action, decisionMode: selfSingleActor ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER' },
           });
+          if (selfSingleActor) {
+            await this.audit.record(tx, {
+              actorKind: 'STAFF',
+              actorStaffId: call.session.staffId,
+              sessionId: call.session.sessionId,
+              action: 'STAFF_APPROVAL_SELF_REJECTED',
+              targetType: req.targetType,
+              targetId: req.targetId,
+              outcome: 'SUCCESS',
+              requestId: call.meta.requestId,
+              details: { approvalRequestId: req.id, action: req.action, decisionMode: 'SUPER_ADMIN_SINGLE_ACTOR' },
+            });
+          }
           await this.outbox.approvalDecided(tx, closed, 'REJECTED', now);
           return closed;
         }
@@ -1013,6 +1075,7 @@ export class ApprovalService {
                 checkerKind: 'STAFF',
                 checkerStaffId: call.session.staffId,
                 checkerSessionId: call.session.sessionId,
+                authorizationMode: req.authorizationMode,
                 authorityKeyId: null,
                 authoritySignatureHash: null,
                 decidedAt: ts(now),
@@ -1030,8 +1093,21 @@ export class ApprovalService {
           targetId: req.targetId,
           outcome: 'SUCCESS',
           requestId: call.meta.requestId,
-          details: { approvalRequestId: req.id, action: req.action, checkerKind: 'STAFF' },
+          details: { approvalRequestId: req.id, action: req.action, checkerKind: 'STAFF', decisionMode: selfSingleActor ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER' },
         });
+        if (selfSingleActor) {
+          await this.audit.record(tx, {
+            actorKind: 'STAFF',
+            actorStaffId: call.session.staffId,
+            sessionId: call.session.sessionId,
+            action: 'STAFF_APPROVAL_SELF_APPROVED',
+            targetType: req.targetType,
+            targetId: req.targetId,
+            outcome: 'SUCCESS',
+            requestId: call.meta.requestId,
+            details: { approvalRequestId: req.id, action: req.action, decisionMode: 'SUPER_ADMIN_SINGLE_ACTOR' },
+          });
+        }
         const result = handler
           ? await handler.execute(tx, req, { staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now)
           : await this.executor.execute(tx, req, target, { kind: 'STAFF', staffId: call.session.staffId, sessionId: call.session.sessionId, requestId: call.meta.requestId }, now);
@@ -1157,9 +1233,13 @@ export class ApprovalService {
       ...(q.targetStaffId ? { targetStaffId: q.targetStaffId } : {}),
       ...(q.mine === 'made' ? { makerStaffId: viewerId } : {}),
       ...(q.mine === 'decided' ? { checkerStaffId: viewerId } : {}),
-      // A2-IR: independent authorizations have no checker; they appear under mine=made for their authorizer.
+      // A2-IR recovery authorizations remain separate; the release-gated Super Admin mode is a third, explicit filter.
       ...(q.decisionMode === 'INDEPENDENT_AUTHORIZATION' ? { checkerKind: INDEPENDENT_RECOVERY.checkerKind } : {}),
-      ...(q.decisionMode === 'MAKER_CHECKER' ? { OR: [{ checkerKind: null }, { checkerKind: { not: INDEPENDENT_RECOVERY.checkerKind } }] } : {}),
+      ...(q.decisionMode === 'SUPER_ADMIN_SINGLE_ACTOR' ? { authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR } : {}),
+      ...(q.decisionMode === 'MAKER_CHECKER' ? {
+        authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
+        OR: [{ checkerKind: null }, { checkerKind: { not: INDEPENDENT_RECOVERY.checkerKind } }],
+      } : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.adminApprovalRequest.count({ where }),
@@ -1219,10 +1299,17 @@ export class ApprovalService {
     const payload = (r.payload ?? {}) as Record<string, unknown>;
     const status = r.status as ApprovalStatus;
     const independent = r.checkerKind === INDEPENDENT_RECOVERY.checkerKind;
-    const decisionMode: DecisionMode = independent ? 'INDEPENDENT_AUTHORIZATION' : 'MAKER_CHECKER';
+    const selfSingleActor = isSuperAdminSingleActorRequest(r, viewerId, viewerRoles, this.config.superAdminFullAuthorityEnabled);
+    const singleActorMode = r.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR;
+    const decisionMode: DecisionMode = independent
+      ? 'INDEPENDENT_AUTHORIZATION'
+      : singleActorMode
+        ? 'SUPER_ADMIN_SINGLE_ACTOR'
+        : 'MAKER_CHECKER';
     let blockedReason: string | null = null;
     if (status !== 'PENDING') blockedReason = 'NOT_PENDING';
-    else if (r.makerStaffId === viewerId) blockedReason = 'SELF_APPROVAL';
+    else if (singleActorMode && !selfSingleActor) blockedReason = 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED';
+    else if (r.makerStaffId === viewerId && !selfSingleActor) blockedReason = 'SELF_APPROVAL';
     else if (r.targetStaffId === viewerId) blockedReason = 'AFFECTED_PARTY';
     else if (!viewerPermissions.includes(r.checkerPermission)) blockedReason = 'MISSING_PERMISSION';
     // Phase A4/A5 (D-03): approve-only independence — the viewer may still reject.
@@ -1233,7 +1320,9 @@ export class ApprovalService {
     }
     let canApprove = blockedReason === null && approveBlock === null;
     if (canApprove && r.emergency) canApprove = false;
-    if (canApprove && r.action === 'ROLE_DEFINITION_CHANGE' && ((payload.added as string[] | undefined) ?? []).length > 0 && viewerRoles.includes(r.targetId)) canApprove = false;
+    const roleExpansion = r.action === 'ROLE_DEFINITION_CHANGE' && ((payload.added as string[] | undefined) ?? []).length > 0;
+    const builtInSuperAdminRole = selfSingleActor && r.targetId === 'SUPER_ADMIN';
+    if (canApprove && roleExpansion && viewerRoles.includes(r.targetId) && !builtInSuperAdminRole) canApprove = false;
     return {
       id: r.id,
       action: r.action,
@@ -1241,8 +1330,10 @@ export class ApprovalService {
       version: r.version,
       etag: `"${r.version}"`,
       emergency: r.emergency,
-      // A2-IR: INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed it (no checker, never
-      // pending); MAKER_CHECKER = a request that needs (or had) an independent checker or recovery authority.
+      authorizationMode: r.authorizationMode,
+      authorizationPolicy: singleActorMode ? 'SA-FULL-AUTHORITY-V1' : null,
+      // SA-FULL-AUTHORITY-V1 = the recorded, management-approved single-actor path for this active Super Admin;
+      // A2-IR remains a separate recovery-only authorization path.
       decisionMode,
       authorizer: independent ? { kind: 'STAFF', staffId: r.makerStaffId, displayName: name(r.makerStaffId) } : null,
       target: {

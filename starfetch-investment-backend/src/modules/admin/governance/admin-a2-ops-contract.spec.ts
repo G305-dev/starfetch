@@ -7,7 +7,7 @@ import { ADMIN_ERROR } from '../core/admin-errors';
  * Runtime behaviour: test/admin-a4a5-ops-governance.e2e-spec.ts (OPS-C1 … OPS-C4).
  */
 const ROOT = join(__dirname, '..', '..', '..', '..');
-const YAML = readFileSync(join(ROOT, 'docs', 'admin', 'ADMIN_A2_GOVERNANCE_OPENAPI.yaml'), 'utf8');
+const YAML = readFileSync(join(ROOT, 'docs', 'admin', 'ADMIN_A2_GOVERNANCE_OPENAPI.yaml'), 'utf8').replace(/\r\n/g, '\n');
 const HANDOFF = readFileSync(join(ROOT, 'docs', 'admin', 'EMMANUEL_ADMIN_A2_FRONTEND_HANDOFF.md'), 'utf8').replace(/\r\n/g, '\n');
 const SRC = (f: string) => readFileSync(join(__dirname, f), 'utf8').replace(/\r\n/g, '\n');
 

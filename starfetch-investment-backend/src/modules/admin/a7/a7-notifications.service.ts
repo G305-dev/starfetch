@@ -10,6 +10,7 @@ import { ADMIN_CLOCK, AdminClock } from '../core/admin-clock';
 import { ADMIN_ERROR, adminError, forbidden, notFound, resourceVersionStale, validationFailed } from '../core/admin-errors';
 import { lockStaffSet } from '../core/staff-locks';
 import { ApprovalService, GovernanceCall, parseIfMatch, requireReason } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { findDirectReplay, keyDigest, lockIdempotencyKey } from '../a4a5/a4a5-service-kit';
 import { requireIdempotencyKey, onlyKeys, uuidOf } from '../a4a5/a4a5-common';
@@ -405,9 +406,24 @@ export class A7NotificationsService {
       r.currentVersionId ? this.prisma.notificationRequestVersion.findUnique({ where: { id: r.currentVersionId } }) : null,
       r.approvedVersionId ? this.prisma.notificationRequestVersion.findUnique({ where: { id: r.approvedVersionId } }) : null,
     ]);
-    const perms = (await this.resolver.resolve(viewerId)).permissions;
+    const resolved = await this.resolver.resolve(viewerId);
+    const perms = resolved.permissions;
     const action = kind === 'CAMPAIGN' ? 'CAMPAIGN_APPROVE' : 'NOTIFICATION_SEND';
-    const pending = await this.prisma.adminApprovalRequest.findFirst({ where: { status: 'PENDING', action, targetId: id }, select: { id: true } });
+    const [pending, approval] = await Promise.all([
+      this.prisma.adminApprovalRequest.findFirst({ where: { status: 'PENDING', action, targetId: id }, select: { id: true } }),
+      r.approvalRequestId
+        ? this.prisma.adminApprovalRequest.findUnique({
+            where: { id: r.approvalRequestId },
+            select: { makerStaffId: true, checkerStaffId: true, authorizationMode: true, action: true, targetType: true, targetId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const singleActorPublish = !!approval && approval.checkerStaffId === viewerId && approval.action === 'CAMPAIGN_APPROVE' &&
+      approval.targetType === 'notification_request' && approval.targetId === id &&
+      approval.makerStaffId === r.createdByStaffId && appr?.createdByStaffId === r.createdByStaffId &&
+      isSuperAdminSingleActorRequest(approval, viewerId, resolved.roles, this.config.superAdminFullAuthorityEnabled);
+    const publisherActorBlocked = (approval?.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActorPublish) ||
+      (r.createdByStaffId === viewerId && !singleActorPublish);
     const editPerm = kind === 'CAMPAIGN' ? A7_PERMISSIONS.campaignsDraft : A7_PERMISSIONS.compose;
     const cancelPerm = kind === 'CAMPAIGN' ? A7_PERMISSIONS.campaignsPublish : A7_PERMISSIONS.schedule;
     const cancelOp = kind === 'CAMPAIGN' ? A7_STEP_UP.campaignCancel : A7_STEP_UP.cancel;
@@ -436,10 +452,10 @@ export class A7NotificationsService {
         ...(kind === 'CAMPAIGN'
           ? {
               publish: {
-                state: r.status !== 'APPROVED' ? 'UNAVAILABLE' : !perms.includes(A7_PERMISSIONS.campaignsPublish) ? 'DENIED' : marketingBlocked ? 'BLOCKED' : r.createdByStaffId === viewerId ? 'BLOCKED' : 'AVAILABLE',
+                state: r.status !== 'APPROVED' ? 'UNAVAILABLE' : !perms.includes(A7_PERMISSIONS.campaignsPublish) ? 'DENIED' : marketingBlocked || publisherActorBlocked ? 'BLOCKED' : 'AVAILABLE',
                 requiredPermission: A7_PERMISSIONS.campaignsPublish,
                 stepUp: r.status === 'APPROVED' ? { operation: A7_STEP_UP.publish.operation, targetType: 'notification_request', targetId: id, targetVersion: r.version } : null,
-                blockers: [...(marketingBlocked ? [A7_BLOCKERS.MARKETING_DELIVERY_BLOCKED] : []), ...(r.createdByStaffId === viewerId ? [A7_BLOCKERS.PUBLISHER_NOT_INDEPENDENT] : [])],
+                blockers: [...(marketingBlocked ? [A7_BLOCKERS.MARKETING_DELIVERY_BLOCKED] : []), ...(publisherActorBlocked ? [A7_BLOCKERS.PUBLISHER_NOT_INDEPENDENT] : [])],
               },
             }
           : {}),
@@ -764,7 +780,26 @@ export class A7NotificationsService {
         if (r.kind !== 'CAMPAIGN') throw notFound('The campaign');
         if (r.version !== ifMatch) throw resourceVersionStale(r.version);
         if (r.status !== 'APPROVED') throw a7BlockedError([A7_BLOCKERS.REQUEST_NOT_APPROVED]);
-        if (r.createdByStaffId === call.session.staffId) throw a7BlockedError([A7_BLOCKERS.PUBLISHER_NOT_INDEPENDENT], 'A campaign is published by a person other than its author.');
+        const [approval, actorPermissions, approvedVersion] = await Promise.all([
+          r.approvalRequestId
+            ? tx.adminApprovalRequest.findUnique({
+                where: { id: r.approvalRequestId },
+                select: { makerStaffId: true, checkerStaffId: true, authorizationMode: true, action: true, targetType: true, targetId: true },
+              })
+            : Promise.resolve(null),
+          this.resolver.resolve(call.session.staffId, tx),
+          r.approvedVersionId
+            ? tx.notificationRequestVersion.findUnique({ where: { id: r.approvedVersionId }, select: { createdByStaffId: true } })
+            : Promise.resolve(null),
+        ]);
+        const singleActor = !!approval && approval.checkerStaffId === call.session.staffId && approval.action === 'CAMPAIGN_APPROVE' &&
+          approval.targetType === 'notification_request' && approval.targetId === id &&
+          approval.makerStaffId === r.createdByStaffId && approvedVersion?.createdByStaffId === r.createdByStaffId &&
+          isSuperAdminSingleActorRequest(approval, call.session.staffId, actorPermissions.roles, this.config.superAdminFullAuthorityEnabled);
+        if (approval?.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor) {
+          throw a7BlockedError([A7_BLOCKERS.PUBLISHER_NOT_INDEPENDENT], 'This campaign is bound to one active Super Admin across draft authoring, approval and publication.');
+        }
+        if (r.createdByStaffId === call.session.staffId && !singleActor) throw a7BlockedError([A7_BLOCKERS.PUBLISHER_NOT_INDEPENDENT], 'A campaign is published by a person other than its author unless the signed Super Admin single-actor policy applies.');
         const now = new Date(Math.floor(this.clock.now().getTime()));
         if (r.scheduledFor && r.scheduledFor.getTime() <= now.getTime()) throw a7BlockedError([A7_BLOCKERS.SCHEDULE_IN_PAST]);
         await this.stepUp.consumeGrant(tx, call.session, call.stepUp, { operation: A7_STEP_UP.publish.operation, targetType: A7_STEP_UP.publish.targetType, targetId: id, targetVersion: r.version, payloadHash: call.contentSha256 });
@@ -782,7 +817,15 @@ export class A7NotificationsService {
           targetId: id,
           outcome: 'SUCCESS',
           requestId: call.meta.requestId ?? null,
-          details: { fromStatus: 'APPROVED', toStatus: 'SCHEDULED', version: next.version, requestDigest: keyDigest(key), bodyDigest: call.contentSha256 },
+          details: {
+            fromStatus: 'APPROVED',
+            toStatus: 'SCHEDULED',
+            version: next.version,
+            requestDigest: keyDigest(key),
+            bodyDigest: call.contentSha256,
+            approvalRequestId: r.approvalRequestId,
+            decisionMode: singleActor ? 'SUPER_ADMIN_SINGLE_ACTOR' : 'MAKER_CHECKER',
+          },
         });
       });
     } catch (e) {

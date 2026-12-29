@@ -1983,6 +1983,8 @@ model AdminApprovalRequest {
   checkerPermission      String    @db.VarChar(128)
   idempotencyKey         String    @db.VarChar(64)
   status                 String    @default("PENDING") @db.VarChar(16)
+  /// A2/a4-A9 authorization basis; SUPER_ADMIN_SINGLE_ACTOR_V1 is set only for requests made by an active Super Admin while the release gate is on.
+  authorizationMode      String    @default("STANDARD_MAKER_CHECKER_V1") @db.VarChar(48)
   version                Int       @default(1)
   emergency              Boolean   @default(false)
   authorityNotBefore     DateTime? @db.Timestamptz(3)

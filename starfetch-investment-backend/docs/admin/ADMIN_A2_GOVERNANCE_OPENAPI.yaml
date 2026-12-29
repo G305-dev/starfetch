@@ -342,7 +342,7 @@ paths:
     get:
       tags:
       - Staff directory
-      summary: Effective permissions resolved from ACTIVE assignments of APPROVED role definitions
+      summary: Effective permissions from active role assignments and approved definitions (with the released Super Admin built-in authority policy)
       operationId: a2GetStaffStaffidEffectivePermissions
       description: Requires permission `staff.read`.
       security:
@@ -385,12 +385,14 @@ paths:
       - Staff requests
       summary: Request a staff invitation
       operationId: a2PostStaffInvitations
-      description: Maker request for `STAFF_INVITE` (requires `staff.invite`; an independent checker needs the action's checker permission). Creates
-        a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves. Step-up operation `governance.request.STAFF_INVITE`,
-        bound to the target, its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original
-        request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. No If-Match (new target; step-up targetType `staff_directory`, targetId `invite`,
-        version 0). On approval a credential TICKET is opened; the invitation link and enrolment PIN are delivered out-of-band by the operator
-        CLI (`staff-credentials-issue`), never through this API.
+      description: Maker request for `STAFF_INVITE` (requires `staff.invite`; the action has a separate checker permission). Creates a PENDING
+        approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super Admin
+        request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker with
+        the action's checker permission is required. Step-up operation `governance.request.STAFF_INVITE`, bound to the target, its version and
+        the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body → 422
+        IDEMPOTENCY_KEY_REUSED. No If-Match (new target; step-up targetType `staff_directory`, targetId `invite`, version 0). On approval a credential
+        TICKET is opened; the invitation link and enrolment PIN are delivered out-of-band by the operator CLI (`staff-credentials-issue`), never
+        through this API.
       security:
       - bffSignature: []
         bffKeyId: []
@@ -444,10 +446,12 @@ paths:
       - Staff requests
       summary: Request a new invitation for an INVITED staff member
       operationId: a2PostStaffStaffidInvitationReissue
-      description: 'Maker request for `STAFF_INVITATION_REISSUE` (requires `staff.invite`; an independent checker needs the action''s checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_INVITATION_REISSUE`, bound to the target, its version and the SHA-256 of these exact body
-        bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_INVITATION_REISSUE` (requires `staff.invite`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_INVITATION_REISSUE`, bound to the target,
+        its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different
+        body → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -503,10 +507,12 @@ paths:
       - Staff requests
       summary: Request revocation of an outstanding invitation
       operationId: a2PostStaffStaffidInvitationRevoke
-      description: 'Maker request for `STAFF_INVITATION_REVOKE` (requires `staff.invite`; an independent checker needs the action''s checker permission).
-        Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves. Step-up operation
-        `governance.request.STAFF_INVITATION_REVOKE`, bound to the target, its version and the SHA-256 of these exact body bytes. Same maker +
-        same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_INVITATION_REVOKE` (requires `staff.invite`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_INVITATION_REVOKE`, bound to the target,
+        its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different
+        body → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -562,10 +568,12 @@ paths:
       - Staff requests
       summary: Request suspension
       operationId: a2PostStaffStaffidSuspend
-      description: 'Maker request for `STAFF_SUSPEND` (requires `staff.suspend.request`; an independent checker needs the action''s checker permission).
-        Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves. Step-up operation
-        `governance.request.STAFF_SUSPEND`, bound to the target, its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key
-        + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_SUSPEND` (requires `staff.suspend.request`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_SUSPEND`, bound to the target, its version
+        and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body
+        → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -621,10 +629,12 @@ paths:
       - Staff requests
       summary: Request reinstatement
       operationId: a2PostStaffStaffidReinstate
-      description: 'Maker request for `STAFF_REINSTATE` (requires `staff.reinstate.request`; an independent checker needs the action''s checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_REINSTATE`, bound to the target, its version and the SHA-256 of these exact body bytes. Same
-        maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_REINSTATE` (requires `staff.reinstate.request`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_REINSTATE`, bound to the target, its version
+        and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body
+        → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -680,10 +690,12 @@ paths:
       - Staff requests
       summary: Request offboarding (final)
       operationId: a2PostStaffStaffidOffboard
-      description: 'Maker request for `STAFF_OFFBOARD` (requires `staff.offboard.request`; an independent checker needs the action''s checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_OFFBOARD`, bound to the target, its version and the SHA-256 of these exact body bytes. Same
-        maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_OFFBOARD` (requires `staff.offboard.request`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_OFFBOARD`, bound to the target, its version
+        and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body
+        → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -739,10 +751,12 @@ paths:
       - Staff requests
       summary: Request revocation of all sessions
       operationId: a2PostStaffStaffidSessionsRevoke
-      description: 'Maker request for `STAFF_SESSIONS_REVOKE` (requires `staff.sessions.revoke.request`; an independent checker needs the action''s
-        checker permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_SESSIONS_REVOKE`, bound to the target, its version and the SHA-256 of these exact body bytes.
-        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. '
+      description: 'Maker request for `STAFF_SESSIONS_REVOKE` (requires `staff.sessions.revoke.request`; the action has a separate checker permission).
+        Creates a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE
+        Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent
+        checker with the action''s checker permission is required. Step-up operation `governance.request.STAFF_SESSIONS_REVOKE`, bound to the
+        target, its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202);
+        different body → 422 IDEMPOTENCY_KEY_REUSED. '
       security:
       - bffSignature: []
         bffKeyId: []
@@ -798,12 +812,13 @@ paths:
       - Staff requests
       summary: Request an MFA reset (full re-enrolment)
       operationId: a2PostStaffStaffidMfaReset
-      description: 'Maker request for `STAFF_MFA_RESET` (requires `staff.mfa.reset.request`; an independent checker needs the action''s checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_MFA_RESET`, bound to the target, its version and the SHA-256 of these exact body bytes. Same
-        maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. On approval: factors,
-        recovery codes and sessions are revoked, the account returns to INVITED and a RECOVERY credential ticket is opened; the staff member must
-        set a NEW password and enrol a NEW factor.'
+      description: 'Maker request for `STAFF_MFA_RESET` (requires `staff.mfa.reset.request`; the action has a separate checker permission). Creates
+        a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE Super
+        Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent checker
+        with the action''s checker permission is required. Step-up operation `governance.request.STAFF_MFA_RESET`, bound to the target, its version
+        and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different body
+        → 422 IDEMPOTENCY_KEY_REUSED. On approval: factors, recovery codes and sessions are revoked, the account returns to INVITED and a RECOVERY
+        credential ticket is opened; the staff member must set a NEW password and enrol a NEW factor.'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -859,14 +874,17 @@ paths:
       - Recovery
       summary: Request completion of a recovery review (recovery-restricted staff)
       operationId: a2PostStaffStaffidRecoveryReview
-      description: 'Maker request for `STAFF_RECOVERY_COMPLETE` (requires `staff.mfa.reset.request`; an independent checker needs the action''s
-        checker permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_RECOVERY_COMPLETE`, bound to the target, its version and the SHA-256 of these exact body bytes.
-        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Two-person route
-        (unchanged). 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery` = AVAILABLE|DISABLED (is the
-        emergency path configured), and (A2-IR, additive) `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers` (count
-        of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true` is
-        accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise
+      description: 'Maker request for `STAFF_RECOVERY_COMPLETE` (requires `staff.mfa.reset.request`; the action has a separate checker permission).
+        Creates a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE
+        Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent
+        checker with the action''s checker permission is required. Step-up operation `governance.request.STAFF_RECOVERY_COMPLETE`, bound to the
+        target, its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202);
+        different body → 422 IDEMPOTENCY_KEY_REUSED. Standard requests use the existing independent checker; under the management-approved SA-FULL-AUTHORITY-V1
+        release gate, an eligible ACTIVE Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor.
+        The separate A2-IR path remains available: 409 NO_ELIGIBLE_CHECKER when no independent staff checker exists; context: `emergencyRecovery`
+        = AVAILABLE|DISABLED (is the emergency path configured), and `independentAuthorization` = AVAILABLE|UNAVAILABLE with `independentAuthorizers`
+        (count of eligible Super Admins, the caller included) — when AVAILABLE use POST /staff/{staffId}/recovery-authorization. `emergency: true`
+        is accepted only when emergency recovery is ENABLED, no independent checker exists AND no eligible independent authorizer exists (otherwise
         503 FEATURE_UNAVAILABLE {feature: EMERGENCY_RECOVERY}, or 422 INVALID_STATE with context.eligibleCheckers or context.independentAuthorizers);
         the request then waits for the cool-off (`authorityNotBefore`) and an offline recovery-authority signature applied by the operator CLI.'
       security:
@@ -994,11 +1012,12 @@ paths:
       - Staff requests
       summary: Request a role grant
       operationId: a2PostStaffStaffidRolesGrant
-      description: Maker request for `STAFF_ROLE_GRANT` (requires `staff.role.assign.request`; an independent checker needs the action's checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_ROLE_GRANT`, bound to the target, its version and the SHA-256 of these exact body bytes. Same
-        maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Incompatible combinations
-        (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 422 ROLE_CONFLICT.
+      description: Maker request for `STAFF_ROLE_GRANT` (requires `staff.role.assign.request`; the action has a separate checker permission).
+        Creates a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE
+        Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent
+        checker with the action's checker permission is required. Step-up operation `governance.request.STAFF_ROLE_GRANT`, bound to the target,
+        its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different
+        body → 422 IDEMPOTENCY_KEY_REUSED. Incompatible combinations (SUPER_ADMIN+FINANCE, SUPER_ADMIN+COMPLIANCE, AUDITOR+any) → 422 ROLE_CONFLICT.
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1054,11 +1073,12 @@ paths:
       - Staff requests
       summary: Request a role revocation
       operationId: a2PostStaffStaffidRolesRevoke
-      description: Maker request for `STAFF_ROLE_REVOKE` (requires `staff.role.assign.request`; an independent checker needs the action's checker
-        permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.STAFF_ROLE_REVOKE`, bound to the target, its version and the SHA-256 of these exact body bytes.
-        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. Removing the
-        last usable SUPER_ADMIN → 409 LAST_SUPER_ADMIN_PROTECTED.
+      description: Maker request for `STAFF_ROLE_REVOKE` (requires `staff.role.assign.request`; the action has a separate checker permission).
+        Creates a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE
+        Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent
+        checker with the action's checker permission is required. Step-up operation `governance.request.STAFF_ROLE_REVOKE`, bound to the target,
+        its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202); different
+        body → 422 IDEMPOTENCY_KEY_REUSED. Removing the last usable SUPER_ADMIN → 409 LAST_SUPER_ADMIN_PROTECTED.
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1195,21 +1215,23 @@ paths:
       - Roles and permissions
       summary: Request a role-definition change (full permission list)
       operationId: a2PostRolesRolekeyDefinitionChanges
-      description: 'Maker request for `ROLE_DEFINITION_CHANGE` (requires `staff.role.assign.request`; an independent checker needs the action''s
-        checker permission). Creates a PENDING approval request and returns **202**; nothing changes until a different eligible staff member approves.
-        Step-up operation `governance.request.ROLE_DEFINITION_CHANGE`, bound to the target, its version and the SHA-256 of these exact body bytes.
-        Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. If-Match = latest
-        definition version (`etag` of GET /roles/{roleKey}). SUPER_ADMIN can never receive the forbidden finance/compliance decision permissions;
-        AUDITOR stays read-only. **Effective-version binding (1.2.0, additive):** send `expectedEffectiveVersion` = the `effectiveVersion` of
-        the GET /roles/{roleKey} read the list was edited from (null when the role has no effective definition) and build `permissions` from that
-        read''s `effectivePermissions`. It is REQUIRED when the list removes any currently effective permission (428 PRECONDITION_REQUIRED, context
-        `{field: expectedEffectiveVersion, reasonCode: REMOVES_EFFECTIVE_PERMISSIONS, currentEffectiveVersion, latestVersion}`) and for a role''s
-        initial definition (428, reasonCode INITIAL_DEFINITION); a value that differs from the current effective version → 409 ROLE_EFFECTIVE_VERSION_STALE
-        `{currentEffectiveVersion, expectedEffectiveVersion, latestVersion}` (reload and re-apply the edit; never auto-retry). An empty initial
-        definition → 422 INVALID_STATE (reasonCode EMPTY_INITIAL_DEFINITION). These refusals are audited (STAFF_APPROVAL_REQUEST_DENIED). Pure
-        additions without the field remain accepted (`details.effectiveVersionBinding` = NOT_REQUIRED; BOUND when supplied). `details.added` /
-        `removed` / `baseVersion` are recomputed under lock from the effective definition; if it changes before approval, approval closes the
-        request as STALE (staleReason EFFECTIVE_VERSION_CHANGED, 409).'
+      description: 'Maker request for `ROLE_DEFINITION_CHANGE` (requires `staff.role.assign.request`; the action has a separate checker permission).
+        Creates a PENDING approval request and returns **202**. Under the management-approved SA-FULL-AUTHORITY-V1 release gate, an eligible ACTIVE
+        Super Admin request is signed as `SUPER_ADMIN_SINGLE_ACTOR_V1` and may be decided by that same actor; otherwise an eligible independent
+        checker with the action''s checker permission is required. Step-up operation `governance.request.ROLE_DEFINITION_CHANGE`, bound to the
+        target, its version and the SHA-256 of these exact body bytes. Same maker + same Idempotency-Key + same body → the original request (202);
+        different body → 422 IDEMPOTENCY_KEY_REUSED. If-Match = latest definition version (`etag` of GET /roles/{roleKey}). Editable SUPER_ADMIN
+        role definitions remain subject to the database-enforced deny-list; when SA-FULL-AUTHORITY-V1 is released, effective authority for active
+        SUPER_ADMIN assignments comes directly from the built-in resolver, not an editable role definition. AUDITOR stays read-only. **Effective-version
+        binding (1.2.0, additive):** send `expectedEffectiveVersion` = the `effectiveVersion` of the GET /roles/{roleKey} read the list was edited
+        from (null when the role has no effective definition) and build `permissions` from that read''s `effectivePermissions`. It is REQUIRED
+        when the list removes any currently effective permission (428 PRECONDITION_REQUIRED, context `{field: expectedEffectiveVersion, reasonCode:
+        REMOVES_EFFECTIVE_PERMISSIONS, currentEffectiveVersion, latestVersion}`) and for a role''s initial definition (428, reasonCode INITIAL_DEFINITION);
+        a value that differs from the current effective version → 409 ROLE_EFFECTIVE_VERSION_STALE `{currentEffectiveVersion, expectedEffectiveVersion,
+        latestVersion}` (reload and re-apply the edit; never auto-retry). An empty initial definition → 422 INVALID_STATE (reasonCode EMPTY_INITIAL_DEFINITION).
+        These refusals are audited (STAFF_APPROVAL_REQUEST_DENIED). Pure additions without the field remain accepted (`details.effectiveVersionBinding`
+        = NOT_REQUIRED; BOUND when supplied). `details.added` / `removed` / `baseVersion` are recomputed under lock from the effective definition;
+        if it changes before approval, approval closes the request as STALE (staleReason EFFECTIVE_VERSION_CHANGED, 409).'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1336,7 +1358,7 @@ paths:
           - decided
       - name: decisionMode
         in: query
-        description: 'A2-IR: MAKER_CHECKER or INDEPENDENT_AUTHORIZATION.'
+        description: MAKER_CHECKER, SUPER_ADMIN_SINGLE_ACTOR, or the A2-IR INDEPENDENT_AUTHORIZATION recovery path.
         schema:
           $ref: '#/components/schemas/DecisionMode'
       - $ref: '#/components/parameters/Page'
@@ -1413,16 +1435,18 @@ paths:
     post:
       tags:
       - Approval Center
-      summary: Approve a request (independent checker)
+      summary: Approve a request (eligible checker or released single-actor Super Admin)
       operationId: a2PostApprovalsIdApprove
-      description: Checker approval. Requires the action's checker permission (see `requiredCheckerPermission`); the caller must not be the maker
-        or the affected staff member, and (for ROLE_DEFINITION_CHANGE that adds permissions) must not hold the role being widened. Step-up operation
-        `governance.approve` bound to the request id and version. The effect is executed in the same transaction; a target whose version moved
-        since the request was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API
-        (only by an offline recovery authority via the operator CLI). Requires `approvals.read`; If-Match = the request version (`etag`). Stale
-        request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED. If a still-PENDING
-        request has expired, it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409 APPROVAL_NOT_PENDING
-        (except exact decision replay).
+      description: Approval requires the action's checker permission (see `requiredCheckerPermission`) and must not decide a request affecting
+        the caller. Standard requests require a checker other than the maker; only a request explicitly signed as `SUPER_ADMIN_SINGLE_ACTOR_V1`
+        may be decided by its same eligible ACTIVE Super Admin maker while SA-FULL-AUTHORITY-V1 is released. For ROLE_DEFINITION_CHANGE that adds
+        permissions, the checker must not hold the role being widened, except for the built-in SUPER_ADMIN authority path. Step-up operation `governance.approve`
+        is bound to the request id and version. The effect is executed in the same transaction; a target whose version moved since the request
+        was made turns the request STALE (409 RESOURCE_VERSION_STALE). Emergency requests cannot be approved through the API (only by an offline
+        recovery authority via the operator CLI). Requires `approvals.read`; If-Match = the request version (`etag`). Stale request version returns
+        409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED. If a still-PENDING request has expired,
+        it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409 APPROVAL_NOT_PENDING (except exact decision
+        replay).
       security:
       - bffSignature: []
         bffKeyId: []
@@ -1475,10 +1499,10 @@ paths:
     post:
       tags:
       - Approval Center
-      summary: Reject a request (independent checker)
+      summary: Reject a request (eligible checker or released single-actor Super Admin)
       operationId: a2PostApprovalsIdReject
-      description: Checker rejection (same eligibility as approve, step-up `governance.reject`). Requires `approvals.read`; If-Match = the request
-        version (`etag`). Stale request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED.
+      description: Rejection uses the same actor eligibility as approval, with step-up `governance.reject`. Requires `approvals.read`; If-Match
+        = the request version (`etag`). Stale request version returns 409 RESOURCE_VERSION_STALE; missing or unparsable If-Match returns 428 PRECONDITION_REQUIRED.
         If a still-PENDING request has expired, it is closed as EXPIRED and returns 409 APPROVAL_EXPIRED; an already closed request returns 409
         APPROVAL_NOT_PENDING (except exact decision replay).
       security:
@@ -1799,8 +1823,8 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E403:
-      description: FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / RECOVERY_SECURITY_REVIEW_REQUIRED
-        / RECOVERY_AUTHORIZER_INELIGIBLE
+      description: FORBIDDEN / CSRF_REJECTED / STEP_UP_REQUIRED / STEP_UP_INVALID / SELF_APPROVAL_FORBIDDEN / AFFECTED_PARTY_FORBIDDEN / SUPER_ADMIN_SINGLE_ACTOR_REQUIRED
+        / RECOVERY_SECURITY_REVIEW_REQUIRED / RECOVERY_AUTHORIZER_INELIGIBLE
       content:
         application/json:
           schema:
@@ -1914,8 +1938,19 @@ components:
       enum:
       - MAKER_CHECKER
       - INDEPENDENT_AUTHORIZATION
-      description: A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending).
-        MAKER_CHECKER = everything else.
+      - SUPER_ADMIN_SINGLE_ACTOR
+      description: INDEPENDENT_AUTHORIZATION is the separate A2-IR recovery path (one eligible Super Admin, no checker, never pending). SUPER_ADMIN_SINGLE_ACTOR
+        is the same active Super Admin maker/checker under the management-approved SA-FULL-AUTHORITY-V1 policy. MAKER_CHECKER is the standard
+        independent workflow.
+    AuthorizationMode:
+      type: string
+      enum:
+      - STANDARD_MAKER_CHECKER_V1
+      - SUPER_ADMIN_SINGLE_ACTOR_V1
+    AuthorizationPolicy:
+      type: string
+      enum:
+      - SA-FULL-AUTHORITY-V1
     RoleKey:
       type: string
       enum:
@@ -2599,6 +2634,13 @@ components:
           type: string
         emergency:
           type: boolean
+        authorizationMode:
+          $ref: '#/components/schemas/AuthorizationMode'
+        authorizationPolicy:
+          oneOf:
+          - $ref: '#/components/schemas/AuthorizationPolicy'
+          - type: 'null'
+          description: SA-FULL-AUTHORITY-V1 identifies the management-approved same-active-Super-Admin path; null for standard/recovery requests.
         decisionMode:
           $ref: '#/components/schemas/DecisionMode'
         authorization:
@@ -2746,6 +2788,8 @@ components:
               - MISSING_PERMISSION
               - EMERGENCY_AUTHORITY_REQUIRED
               - ROLE_CO_BENEFICIARY
+              - SUPER_ADMIN_SINGLE_ACTOR_REQUIRED
+              - INDEPENDENT_ACTOR_REQUIRED
             stepUp:
               type: object
               additionalProperties: true

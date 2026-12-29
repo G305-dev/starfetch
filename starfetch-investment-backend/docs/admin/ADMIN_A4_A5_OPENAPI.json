@@ -10792,13 +10792,35 @@
      "emergency": {
       "type": "boolean"
      },
+     "authorizationMode": {
+      "type": "string",
+      "enum": [
+       "STANDARD_MAKER_CHECKER_V1",
+       "SUPER_ADMIN_SINGLE_ACTOR_V1"
+      ]
+     },
+     "authorizationPolicy": {
+      "oneOf": [
+       {
+        "type": "string",
+        "enum": [
+         "SA-FULL-AUTHORITY-V1"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "SA-FULL-AUTHORITY-V1 identifies the management-approved same-active-Super-Admin path; null for standard/recovery requests."
+     },
      "decisionMode": {
       "type": "string",
       "enum": [
        "MAKER_CHECKER",
-       "INDEPENDENT_AUTHORIZATION"
+       "INDEPENDENT_AUTHORIZATION",
+       "SUPER_ADMIN_SINGLE_ACTOR"
       ],
-      "description": "A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else."
+      "description": "INDEPENDENT_AUTHORIZATION is the separate A2-IR recovery path (one eligible Super Admin, no checker, never pending). SUPER_ADMIN_SINGLE_ACTOR is the same active Super Admin maker/checker under the management-approved SA-FULL-AUTHORITY-V1 policy. MAKER_CHECKER is the standard independent workflow."
      },
      "authorization": {
       "type": "string",
@@ -10998,14 +11020,15 @@
          "null"
         ],
         "enum": [
+         null,
          "NOT_PENDING",
          "SELF_APPROVAL",
          "AFFECTED_PARTY",
          "MISSING_PERMISSION",
          "EMERGENCY_AUTHORITY_REQUIRED",
          "ROLE_CO_BENEFICIARY",
-         "INDEPENDENT_ACTOR_REQUIRED",
-         null
+         "SUPER_ADMIN_SINGLE_ACTOR_REQUIRED",
+         "INDEPENDENT_ACTOR_REQUIRED"
         ]
        },
        "stepUp": {

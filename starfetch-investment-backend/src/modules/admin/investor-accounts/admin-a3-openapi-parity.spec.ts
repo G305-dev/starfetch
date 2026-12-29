@@ -32,7 +32,7 @@ function implementedOperations(): Op[] {
 }
 
 function documented() {
-  const text = readFileSync(join(__dirname, '..', '..', '..', '..', 'docs', 'admin', 'ADMIN_A3_INVESTOR_ACCOUNTS_OPENAPI.yaml'), 'utf8');
+  const text = readFileSync(join(__dirname, '..', '..', '..', '..', 'docs', 'admin', 'ADMIN_A3_INVESTOR_ACCOUNTS_OPENAPI.yaml'), 'utf8').replace(/\r\n/g, '\n');
   const paths = text.slice(text.indexOf('\npaths:\n'), text.indexOf('\ncomponents:\n'));
   const ops: Array<Op & { actions: string[] }> = [];
   let current = '';

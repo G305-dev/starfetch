@@ -649,7 +649,7 @@ describe('Admin A8/A9 documents, support, exports, dashboard and settings (AD-01
     }
     expect(results).toEqual({
       xwk: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 54 refusals \/ catalog checks verified, 0 skipped/),
-      app: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 38 refusals \/ catalog checks verified, 0 skipped/),
+      app: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 39 refusals \/ catalog checks verified, 0 skipped/),
       cli: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 5 refusals \/ catalog checks verified, 0 skipped/),
       aud: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 3 refusals \/ catalog checks verified, 0 skipped/),
       prov: expect.stringMatching(/^0 A8A9_NEGATIVE_OK: 3 refusals \/ catalog checks verified, 0 skipped/),

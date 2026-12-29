@@ -12,6 +12,7 @@
 --   priv  — must be refused by the GRANTS (SQLSTATE 42501, "permission denied" / not owner / cannot SET ROLE).
 --   guard — the role holds the privilege its real job needs, so the refusal must come from the CUSTODY guard
 --           (42501 with an AUTHZ_ prefix: missing / forged / replayed evidence, no live approval, no live session).
+--   single_actor — a forged same-person settings insert must hit the exact M32 policy refusal (SQLSTATE 42501).
 --   integ — the row passes custody but breaks a database invariant: an integrity trigger or CHECK (42501 / 23514 /
 --           55000 / P0001 whose message is NOT a grant denial): download windows, single redemption, the export state
 --           machine and digest, requester-only retrieval, closed tickets, append-only rows.
@@ -148,7 +149,14 @@ INSERT INTO sf_neg89 VALUES
      $s$INSERT INTO admin_setting_versions (id, section, "versionNo", settings, "approvalRequestId", "requestedByStaffId", "approvedByStaffId", "authzEvidence")
         SELECT gen_random_uuid(), v.section, v."versionNo" + 1, v.settings, gen_random_uuid(), v."requestedByStaffId", v."approvedByStaffId", v."authzEvidence"
           FROM admin_setting_versions v WHERE v."versionNo" = (SELECT max(w."versionNo") FROM admin_setting_versions w WHERE w.section = v.section) LIMIT 1$s$),
-  ('G14 app weaken a security floor (no approval)',   'app', 'guard', $n$EXISTS (SELECT 1 FROM staff_accounts WHERE status::text = 'ACTIVE')$n$,
+  -- Distinct staff let this probe reach the custody guard rather than the earlier M32 same-actor policy trigger.
+  ('G14 app weaken a security floor (no approval)',   'app', 'guard', $n$EXISTS (SELECT 1 FROM staff_accounts m JOIN staff_accounts c ON c.id <> m.id WHERE m.status::text = 'ACTIVE' AND c.status::text = 'ACTIVE')$n$,
+     $s$INSERT INTO admin_setting_versions (id, section, "versionNo", settings, "approvalRequestId", "requestedByStaffId", "approvedByStaffId")
+        SELECT gen_random_uuid(), 'security', COALESCE((SELECT max("versionNo") FROM admin_setting_versions WHERE section = 'security'), 0) + 1,
+               '{"schemaVersion":1,"idleTimeoutMinutes":15,"absoluteTimeoutHours":8}'::jsonb, gen_random_uuid(), m.id, c.id
+          FROM staff_accounts m JOIN staff_accounts c ON c.id <> m.id WHERE m.status::text = 'ACTIVE' AND c.status::text = 'ACTIVE' LIMIT 1$s$),
+  -- The original same-staff forgery now tests the M32 trigger separately, requiring its exact refusal.
+  ('G15 app same-actor settings without approval',    'app', 'single_actor', $n$EXISTS (SELECT 1 FROM staff_accounts WHERE status::text = 'ACTIVE')$n$,
      $s$INSERT INTO admin_setting_versions (id, section, "versionNo", settings, "approvalRequestId", "requestedByStaffId", "approvedByStaffId")
         SELECT gen_random_uuid(), 'security', COALESCE((SELECT max("versionNo") FROM admin_setting_versions WHERE section = 'security'), 0) + 1,
                '{"schemaVersion":1,"idleTimeoutMinutes":15,"absoluteTimeoutHours":8}'::jsonb, gen_random_uuid(), s.id, s.id FROM staff_accounts s WHERE s.status::text = 'ACTIVE' LIMIT 1$s$),
@@ -206,6 +214,8 @@ BEGIN
       WHEN insufficient_privilege THEN
         IF n.kind = 'priv' AND SQLERRM ~* grant_denial THEN ok := ok + 1; RAISE NOTICE 'PASS %: denied by grants (42501)', n.id;
         ELSIF n.kind = 'guard' AND SQLERRM ~ '^AUTHZ_' THEN ok := ok + 1; RAISE NOTICE 'PASS %: refused by the custody guard (%: %)', n.id, SQLSTATE, left(SQLERRM, 90);
+        ELSIF n.kind = 'single_actor' AND SQLERRM = 'Admin setting versions require independent staff unless the signed Super Admin single-actor policy applies' THEN
+          ok := ok + 1; RAISE NOTICE 'PASS %: refused by the exact M32 single-actor policy (42501)', n.id;
         ELSIF n.kind = 'integ' AND SQLERRM !~* grant_denial AND SQLERRM !~ '^AUTHZ_' THEN ok := ok + 1; RAISE NOTICE 'PASS %: refused by an integrity trigger (%: %)', n.id, SQLSTATE, left(SQLERRM, 90);
         ELSE bad := bad || format('%s: %s %s', n.id, SQLSTATE, SQLERRM); RAISE NOTICE 'FAIL %: % (%), unexpected refusal kind', n.id, SQLSTATE, SQLERRM;
         END IF;

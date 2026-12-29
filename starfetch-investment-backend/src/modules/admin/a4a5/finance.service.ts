@@ -11,6 +11,7 @@ import { lockStaffSet } from '../core/staff-locks';
 import { StaffStepUpService } from '../auth/services/staff-step-up.service';
 import { NotificationOutboxService } from '../a7/notification-outbox.service';
 import { ApprovalService, GovernanceCall, requireReason } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { maskReference, ReferenceDigestKey, referenceDigest } from './a4a5-config';
 import {
@@ -160,6 +161,7 @@ export class FinanceService {
     if (!me || me.status !== 'ACTIVE' || me.recoveryReviewRequiredAt !== null) throw forbidden();
     const perms = await this.resolver.resolve(staffId, tx);
     if (!perms.permissions.includes(permission)) throw forbidden('You do not have permission for this action.', { requiredPermission: permission });
+    return perms;
   }
 
   private async accountRefs(ids: string[]) {
@@ -1034,11 +1036,18 @@ export class FinanceService {
   }
 
   /** Why `staffId` cannot record a verification of `req` now (empty = may verify, given the permission). */
-  private verificationBlockers(req: { action: string; status: string; makerStaffId: string | null; targetStaffId: string | null }, existing: boolean, staffId: string): Blocker[] {
+  private verificationBlockers(
+    req: { action: string; status: string; makerStaffId: string | null; targetStaffId: string | null; authorizationMode: string },
+    existing: boolean,
+    staffId: string,
+    activeRoles: readonly string[],
+  ): Blocker[] {
     if (!(A4A5_THREE_PERSON_ACTIONS as readonly string[]).includes(req.action)) return [BLOCKERS.VERIFICATION_NOT_APPLICABLE];
     const out: Blocker[] = [];
     if (existing) out.push(BLOCKERS.VERIFICATION_ALREADY_RECORDED);
-    if (req.makerStaffId === staffId || req.targetStaffId === staffId) out.push(BLOCKERS.VERIFIER_NOT_INDEPENDENT);
+    const singleActor = isSuperAdminSingleActorRequest(req, staffId, activeRoles, this.config.superAdminFullAuthorityEnabled);
+    if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor) out.push(BLOCKERS.VERIFIER_NOT_INDEPENDENT);
+    else if (!singleActor && (req.makerStaffId === staffId || req.targetStaffId === staffId)) out.push(BLOCKERS.VERIFIER_NOT_INDEPENDENT);
     return out;
   }
 
@@ -1048,7 +1057,7 @@ export class FinanceService {
     const req = await this.prisma.adminApprovalRequest.findUnique({ where: { id: approvalRequestId } });
     if (!req || !this.handler.actionEnabled(req.action as never) || !(A4A5_ROUTE_ACTIONS_ALL as readonly string[]).includes(req.action)) throw notFound('The approval request');
     const [v, perms] = await Promise.all([this.prisma.moneyFlowVerification.findUnique({ where: { approvalRequestId } }), this.resolver.resolve(viewerId)]);
-    const blockers = this.verificationBlockers(req, !!v, viewerId);
+    const blockers = this.verificationBlockers(req, !!v, viewerId, perms.roles);
     const required = (A4A5_THREE_PERSON_ACTIONS as readonly string[]).includes(req.action);
     const canVerify = required && req.status === 'PENDING' && !blockers.length && perms.permissions.includes(MONEY_FLOW_VERIFY_PERMISSION);
     return {
@@ -1092,7 +1101,7 @@ export class FinanceService {
           target = again;
           return;
         }
-        await this.requireActor(tx, call.session.staffId, MONEY_FLOW_VERIFY_PERMISSION);
+        const actorPermissions = await this.requireActor(tx, call.session.staffId, MONEY_FLOW_VERIFY_PERMISSION);
         // Same lock as an approval decision of this request: verification and decision serialise.
         const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "admin_approval_requests" WHERE "id" = ${approvalRequestId}::uuid FOR UPDATE`;
         if (!rows.length) throw notFound('The approval request');
@@ -1107,7 +1116,12 @@ export class FinanceService {
         }
         const existing = await tx.moneyFlowVerification.findUnique({ where: { approvalRequestId } });
         if (existing) throw adminError(HttpStatus.CONFLICT, 'VERIFICATION_ALREADY_RECORDED', 'This request has already been verified.', { verificationId: existing.id });
-        if (req.makerStaffId === call.session.staffId || req.targetStaffId === call.session.staffId) {
+        const singleActor = isSuperAdminSingleActorRequest(req, call.session.staffId, actorPermissions.roles, this.config.superAdminFullAuthorityEnabled);
+        if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor) {
+          denial = 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED';
+          throw forbidden('This verification is bound to its active Super Admin maker under the management-approved single-actor policy.');
+        }
+        if (!singleActor && (req.makerStaffId === call.session.staffId || req.targetStaffId === call.session.staffId)) {
           denial = 'VERIFIER_NOT_INDEPENDENT';
           throw adminError(HttpStatus.FORBIDDEN, 'VERIFIER_NOT_INDEPENDENT', 'The verifier must be a different person from the initiator and the approver.', { blockers: [BLOCKERS.VERIFIER_NOT_INDEPENDENT] });
         }

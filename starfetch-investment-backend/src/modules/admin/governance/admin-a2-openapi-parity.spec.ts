@@ -30,7 +30,7 @@ function implementedOperations(): Op[] {
 }
 
 function documentedOperations(): Op[] {
-  const yaml = readFileSync(join(__dirname, '..', '..', '..', '..', 'docs', 'admin', 'ADMIN_A2_GOVERNANCE_OPENAPI.yaml'), 'utf8');
+  const yaml = readFileSync(join(__dirname, '..', '..', '..', '..', 'docs', 'admin', 'ADMIN_A2_GOVERNANCE_OPENAPI.yaml'), 'utf8').replace(/\r\n/g, '\n');
   const paths = yaml.slice(yaml.indexOf('\npaths:\n'), yaml.indexOf('\ncomponents:\n'));
   const ops: Op[] = [];
   let current = '';

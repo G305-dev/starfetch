@@ -91,7 +91,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT r."makerStaffId"::text, r."checkerStaffId"::text, r."payload" FROM public."admin_approval_requests" r
    WHERE p_id IS NOT NULL AND r."id"::text = lower(p_id) AND r."status" = 'APPROVED' AND r."executedAt" IS NOT NULL AND r."executionResult" IS NULL
      AND r."action" = p_action AND r."targetType" = p_target_type AND r."targetId" = p_target_id AND r."targetVersion" = p_target_version
-     AND r."makerStaffId" IS NOT NULL AND r."checkerStaffId" IS NOT NULL AND r."makerStaffId" <> r."checkerStaffId"
+     AND r."makerStaffId" IS NOT NULL AND r."checkerStaffId" IS NOT NULL
+     AND (r."makerStaffId" <> r."checkerStaffId"
+          OR (r."authorizationMode" = 'SUPER_ADMIN_SINGLE_ACTOR_V1'
+              AND r."makerStaffId" = r."checkerStaffId"
+              AND public."admin_is_super_admin_single_actor_request"(r."id", r."makerStaffId")))
 $$;
 
 -- 1a. document_access_grants

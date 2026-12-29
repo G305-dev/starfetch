@@ -43,7 +43,7 @@ const json = JSON.parse(readFileSync(join(dir, 'ADMIN_A4_A5_OPENAPI.json'), 'utf
   'x-starfetch-blocker-fallback-label': string;
   'x-starfetch-proposed-permissions'?: unknown;
 };
-const yaml = readFileSync(join(dir, 'ADMIN_A4_A5_OPENAPI.yaml'), 'utf8');
+const yaml = readFileSync(join(dir, 'ADMIN_A4_A5_OPENAPI.yaml'), 'utf8').replace(/\r\n/g, '\n');
 
 const CONTROLLERS = [
   { cls: AdminProductsInvestmentsController, guard: ProductsInvestmentsFeatureGuard, feature: 'PRODUCTS_INVESTMENTS' },

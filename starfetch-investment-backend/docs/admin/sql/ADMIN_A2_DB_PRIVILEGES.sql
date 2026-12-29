@@ -304,7 +304,7 @@ BEGIN
   SELECT string_agg(column_name, ', ') INTO bad FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'admin_approval_requests' AND column_name NOT IN (
      'id','action','targetType','targetId','targetStaffId','targetVersion','payload','payloadHash','reason','makerKind',
-     'makerStaffId','makerAuthorityKeyId','makerSignatureHash','makerSessionId','makerPermission','checkerPermission',
+     'makerStaffId','makerAuthorityKeyId','makerSignatureHash','makerSessionId','makerPermission','checkerPermission','authorizationMode',
      'idempotencyKey','status','version','emergency','authorityNotBefore','checkerKind','checkerStaffId','checkerSessionId',
      'authorityKeyId','authoritySignatureHash','decisionReason','decisionDetails','decidedAt','executedAt','executionResult',
      'expiresAt','createdAt','authzEvidence');
@@ -357,19 +357,19 @@ BEGIN
   -- admin_approval_requests_guard forces status = 'PENDING' AND version = 1 on INSERT, and the decision CHECK forces
   -- every checker/authority column to be NULL while PENDING. Decision columns are therefore writable only by UPDATE.
   EXECUTE format($g$GRANT INSERT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
-    "reason","makerKind","makerStaffId","makerSessionId","makerPermission","checkerPermission","idempotencyKey","emergency","status","version",
+    "reason","makerKind","makerStaffId","makerSessionId","makerPermission","checkerPermission","authorizationMode","idempotencyKey","emergency","status","version",
     "authorityNotBefore","expiresAt","createdAt","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
   EXECUTE format($g$GRANT UPDATE ("status","version","checkerKind","checkerStaffId","checkerSessionId","decisionReason",
     "decisionDetails","decidedAt","executedAt","executionResult","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, app_r);
   -- admin_approval_requests — CLI: authority-made requests (E2) and authority decisions only.
   EXECUTE format($g$GRANT INSERT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
-    "reason","makerKind","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission","idempotencyKey",
+    "reason","makerKind","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission","authorizationMode","idempotencyKey",
     "emergency","status","version","authorityNotBefore","expiresAt","createdAt","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
   EXECUTE format($g$GRANT UPDATE ("status","version","checkerKind","authorityKeyId","authoritySignatureHash","decisionReason",
     "decisionDetails","decidedAt","executedAt","executionResult","authzEvidence") ON TABLE public.admin_approval_requests TO %I$g$, cli_r);
   -- admin_approval_requests — auditor: everything except session ids and idempotency keys.
   EXECUTE format($g$GRANT SELECT ("id","action","targetType","targetId","targetStaffId","targetVersion","payload","payloadHash",
-    "reason","makerKind","makerStaffId","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission",
+    "reason","makerKind","makerStaffId","makerAuthorityKeyId","makerSignatureHash","makerPermission","checkerPermission","authorizationMode",
     "status","version","emergency","authorityNotBefore","checkerKind","checkerStaffId","authorityKeyId",
     "authoritySignatureHash","decisionReason","decisionDetails","decidedAt","executedAt","executionResult","expiresAt",
     "createdAt") ON TABLE public.admin_approval_requests TO %I$g$, aud_r);
@@ -388,6 +388,8 @@ BEGIN
   -- and the auditor. PUBLIC loses EXECUTE. Helper functions called from trigger bodies (admin_audit_field,
   -- admin_audit_event_hash, staff_super_admin_forbidden_permissions — all SECURITY INVOKER, IMMUTABLE) keep their
   -- default EXECUTE because triggers run them with the caller's rights.
+  EXECUTE 'REVOKE ALL ON FUNCTION public.admin_is_super_admin_single_actor_request(UUID, UUID) FROM PUBLIC';
+  EXECUTE format('GRANT EXECUTE ON FUNCTION public.admin_is_super_admin_single_actor_request(UUID, UUID) TO %I', app_r);
   EXECUTE 'REVOKE ALL ON FUNCTION public.admin_audit_chain_first_break() FROM PUBLIC';
   EXECUTE format('GRANT EXECUTE ON FUNCTION public.admin_audit_chain_first_break() TO %I, %I, %I', app_r, cli_r, aud_r);
 END

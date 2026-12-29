@@ -12,7 +12,8 @@ info:
     GET /governance/capabilities reports the A3 actions with feature ENABLED/UNAVAILABLE.
 
     * Every mutation is a maker REQUEST (202 + PENDING approval). Decisions happen ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject).
-    The single direct action is the independent bank-detail verification (200).
+    Standard requests retain independent approval and verification; the explicitly recorded SUPER_ADMIN_SINGLE_ACTOR_V1 path is conditional on
+    an active Super Admin maker and the full-authority release gate. The single direct action is bank-detail verification (200).
 
     * Approval actions: INVESTOR_DEACTIVATE, ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE, ACCOUNT_QUARANTINE_RESOLVE.
     Target types: investor_user, investment_account, account_quarantine, bank_account_record.
@@ -500,7 +501,7 @@ paths:
         the investor''s own verified source, never typed by staff (any other field → 400). If-Match (the account `etag`, = BankDetails.accountVersion)
         is REQUIRED: missing → 428 PRECONDITION_REQUIRED, stale → 409. Blocked (422) while the account is ACTIVE or RESTRICTED (ACCOUNT_MUST_BE_SUSPENDED_FOR_BANK_CHANGE):
         an approved ACCOUNT_SUSPEND must come first — nothing is suspended or reactivated automatically. On approval a new bank record is created
-        in PENDING_VERIFICATION and must then be verified independently (POST /bank-details/{bankDetailsId}/verification).'
+        in PENDING_VERIFICATION and must then be verified by an independent verifier, unless the recorded single-actor policy applies (POST /bank-details/{bankDetailsId}/verification).'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -561,11 +562,12 @@ paths:
       - Bank details
       summary: Independent manual verification of a PENDING_VERIFICATION bank record (direct action, 200)
       operationId: verifyBankDetails
-      description: 'Requires `bank-details.verify`. The ONE direct (non maker-checker) A3 action: the verifier must be independent of the change
-        request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). Step-up operation `accounts.bank-details.verify`, targetType
-        `bank_account_record`, bound to the record id, its version and the body digest. Requires Idempotency-Key and If-Match = the record `etag`
-        (missing → 428; stale → 409 RESOURCE_VERSION_STALE). Replaying the same key + body returns the record with `idempotentReplay: true`. VERIFIED
-        supersedes the previous record; REJECTED leaves it in place.'
+      description: 'Requires `bank-details.verify`. The ONE direct (non maker-checker) A3 action: the verifier must be independent of the standard
+        change request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). For a request recorded as SUPER_ADMIN_SINGLE_ACTOR_V1,
+        only its currently active Super Admin maker may verify, while the full-authority gate is enabled; the same step-up, source and version
+        rules still apply. Step-up operation `accounts.bank-details.verify`, targetType `bank_account_record`, bound to the record id, its version
+        and the body digest. Requires Idempotency-Key and If-Match = the record `etag` (missing → 428; stale → 409 RESOURCE_VERSION_STALE). Replaying
+        the same key + body returns the record with `idempotentReplay: true`. VERIFIED supersedes the previous record; REJECTED leaves it in place.'
       security:
       - bffSignature: []
         bffKeyId: []
@@ -2266,13 +2268,27 @@ components:
           type: string
         emergency:
           type: boolean
+        authorizationMode:
+          type: string
+          enum:
+          - STANDARD_MAKER_CHECKER_V1
+          - SUPER_ADMIN_SINGLE_ACTOR_V1
+        authorizationPolicy:
+          oneOf:
+          - type: string
+            enum:
+            - SA-FULL-AUTHORITY-V1
+          - type: 'null'
+          description: SA-FULL-AUTHORITY-V1 identifies the management-approved same-active-Super-Admin path; null for standard/recovery requests.
         decisionMode:
           type: string
           enum:
           - MAKER_CHECKER
           - INDEPENDENT_AUTHORIZATION
-          description: A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending).
-            MAKER_CHECKER = everything else.
+          - SUPER_ADMIN_SINGLE_ACTOR
+          description: INDEPENDENT_AUTHORIZATION is the separate A2-IR recovery path (one eligible Super Admin, no checker, never pending). SUPER_ADMIN_SINGLE_ACTOR
+            is the same active Super Admin maker/checker under the management-approved SA-FULL-AUTHORITY-V1 policy. MAKER_CHECKER is the standard
+            independent workflow.
         authorization:
           type: string
           enum:
@@ -2417,6 +2433,8 @@ components:
               - MISSING_PERMISSION
               - EMERGENCY_AUTHORITY_REQUIRED
               - ROLE_CO_BENEFICIARY
+              - SUPER_ADMIN_SINGLE_ACTOR_REQUIRED
+              - INDEPENDENT_ACTOR_REQUIRED
             stepUp:
               type: object
               additionalProperties: true

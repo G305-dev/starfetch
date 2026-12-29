@@ -7,6 +7,7 @@ import { AdminConfigService } from '../config/admin-config.service';
 import { governanceUnavailable } from '../core/admin-errors';
 import { ReferenceDigestKey, referenceKeyCheckValue } from './a4a5-config';
 import { ApprovalService, ApprovalTargetHandler } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import {
   addDays,
   blocked,
@@ -438,18 +439,36 @@ export class A4A5Approvals implements OnModuleInit {
   // ── Independence (D-03) ─────────────────────────────────────────────────
 
   async checkerBlock(tx: Tx, req: RequestRow, staffId: string): Promise<string | null> {
-    // 0.5.0 (DEC-2 #6, POL-27 design): three distinct people — the approver needs a verification of THIS version and payload
-    // by a third person (≠ maker, recorded by POST /money-flow-verifications) and must not be that verifier. The database
-    // re-checks both when the request becomes APPROVED (admin_approval_requests_three_person).
+    let singleActor = false;
+    if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR) {
+      const activeRoles = (await tx.staffRoleAssignment.findMany({
+        where: { staffAccountId: staffId, status: 'ACTIVE' },
+        select: { roleKey: true },
+      })).map((a) => a.roleKey);
+      singleActor = isSuperAdminSingleActorRequest(req, staffId, activeRoles, this.config.superAdminFullAuthorityEnabled);
+      if (!singleActor) return BLOCKERS.INDEPENDENT_ACTOR_REQUIRED;
+    }
+
+    // Three-person money flows keep the same request/version/payload verification binding. The single-actor branch only
+    // permits the same active Super Admin to occupy verifier and approver, and only for this signed request mode.
     if ((A4A5_THREE_PERSON_ACTIONS as readonly string[]).includes(req.action)) {
       const v = await tx.moneyFlowVerification.findUnique({ where: { approvalRequestId: req.id } });
       if (!v || v.requestVersion !== req.version || v.requestPayloadHash !== req.payloadHash || v.makerStaffId !== req.makerStaffId) return BLOCKERS.INDEPENDENT_VERIFICATION_REQUIRED;
-      if (v.verifierStaffId === staffId) return BLOCKERS.VERIFIER_NOT_INDEPENDENT;
+      if (singleActor ? v.verifierStaffId !== staffId : v.verifierStaffId === staffId) return BLOCKERS.VERIFIER_NOT_INDEPENDENT;
+    }
+    if (singleActor && req.action.startsWith('WHT_REMITTANCE_')) {
+      const batch = await tx.whtRemittanceBatch.findUnique({ where: { id: req.targetId }, select: { preparedByStaffId: true } });
+      if (batch && batch.preparedByStaffId !== req.makerStaffId) return 'SUPER_ADMIN_SINGLE_ACTOR_INITIATOR_MISMATCH';
     }
     const earlier = async (approvalId: string | null) => {
       if (!approvalId) return false;
-      const a = await tx.adminApprovalRequest.findUnique({ where: { id: approvalId }, select: { makerStaffId: true, checkerStaffId: true } });
-      return !!a && (a.makerStaffId === staffId || a.checkerStaffId === staffId);
+      const a = await tx.adminApprovalRequest.findUnique({
+        where: { id: approvalId },
+        select: { makerStaffId: true, checkerStaffId: true, authorizationMode: true },
+      });
+      if (!a || (a.makerStaffId !== staffId && a.checkerStaffId !== staffId)) return false;
+      return !(singleActor && a.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR &&
+        a.makerStaffId === staffId && a.checkerStaffId === staffId);
     };
     if (req.action === 'INVESTMENT_BOOK') {
       const i = await tx.investment.findUnique({ where: { id: req.targetId }, select: { fundingApprovalId: true } });
@@ -470,7 +489,7 @@ export class A4A5Approvals implements OnModuleInit {
         SELECT s."importedByStaffId"::text AS importer FROM "reconciliation_items" r
           JOIN "bank_statement_lines" l ON l."id" = r."statementLineId" JOIN "bank_statements" s ON s."id" = l."statementId"
          WHERE r."id" = ${req.targetId}::uuid`;
-      return rows[0]?.importer === staffId ? BLOCKERS.INDEPENDENT_ACTOR_REQUIRED : null;
+      return rows[0]?.importer === staffId && !singleActor ? BLOCKERS.INDEPENDENT_ACTOR_REQUIRED : null;
     }
     return null;
   }

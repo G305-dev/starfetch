@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
+import { AdminConfigService } from '../config/admin-config.service';
 import { ADMIN_CLOCK, AdminClock, systemClock } from '../core/admin-clock';
 import { ALL_PERMISSION_KEYS, NON_GRANTABLE_PERMISSION_KEYS, STAFF_ROLE_KEYS } from './permission-catalogue';
 
@@ -13,6 +14,7 @@ export interface ResolvedPermissions {
 
 const KNOWN = new Set(ALL_PERMISSION_KEYS);
 const NON_GRANTABLE = new Set<string>(NON_GRANTABLE_PERMISSION_KEYS);
+const SUPER_ADMIN_FULL_AUTHORITY_PERMISSIONS = [...ALL_PERMISSION_KEYS].filter((key) => !NON_GRANTABLE.has(key)).sort();
 const ROLES = new Set<string>(STAFF_ROLE_KEYS);
 
 /**
@@ -33,6 +35,7 @@ export class PermissionResolver {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() @Inject(ADMIN_CLOCK) private readonly clock: AdminClock = systemClock,
+    @Optional() @Inject(AdminConfigService) private readonly config?: AdminConfigService,
   ) {}
 
   async resolve(staffId: string, tx: Tx = this.prisma): Promise<ResolvedPermissions> {
@@ -45,6 +48,15 @@ export class PermissionResolver {
     });
     const roles = [...new Set(assignments.map((a) => a.roleKey).filter((r) => ROLES.has(r)))].sort();
     if (roles.length === 0) return { roles: [], permissions: [] };
+
+    // Permanent built-in authority: when the explicit deployment/compliance release gate is on, an ACTIVE account with
+    // an ACTIVE SUPER_ADMIN assignment receives every grantable catalogued permission (never the global, non-grantable
+    // approvals.approve / approvals.reject keys). This is not a role-definition grant,
+    // does not expire, and never flows to non-Super-Admin roles. The feature gate is OFF by default; existing A1–A9
+    // module/policy/external-integration gates remain authoritative.
+    if (this.config?.superAdminFullAuthorityEnabled && roles.includes('SUPER_ADMIN')) {
+      return { roles, permissions: [...SUPER_ADMIN_FULL_AUTHORITY_PERMISSIONS] };
+    }
 
     const now = this.clock.now();
     const definitions = await tx.staffRoleDefinition.findMany({

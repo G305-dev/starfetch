@@ -6,6 +6,7 @@ import { AuthzEvidenceService } from '../authz/authz-evidence.service';
 import { AdminConfigService } from '../config/admin-config.service';
 import { governanceUnavailable } from '../core/admin-errors';
 import { ApprovalService, ApprovalTargetHandler } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import { a7Blocked, requestClaims, settingsClaims, templateClaims, templateVersionClaims, Tx } from './a7-common';
 import { countAudience } from './a7-audience';
 import { parseAudience, parseSettings, storedSettings } from './a7-rules';
@@ -148,6 +149,32 @@ export class A7Approvals implements OnModuleInit {
   // ── Independence ────────────────────────────────────────────────────────
 
   async checkerBlock(tx: Tx, req: RequestRow, staffId: string): Promise<string | null> {
+    if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR) {
+      const roles = (await tx.staffRoleAssignment.findMany({
+        where: { staffAccountId: staffId, status: 'ACTIVE' },
+        select: { roleKey: true },
+      })).map((a) => a.roleKey);
+      if (!isSuperAdminSingleActorRequest(req, staffId, roles, this.config.superAdminFullAuthorityEnabled)) {
+        return 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED';
+      }
+      // In A7 the authored draft and its immutable current version are also workflow stages. Keep a single
+      // management-approved actor across those stages, the approval request, and any later campaign publication.
+      if (req.action === 'NOTIFICATION_TEMPLATE_APPROVE') {
+        const v = await tx.notificationTemplateVersion.findUnique({ where: { id: req.targetId }, select: { createdByStaffId: true } });
+        return v?.createdByStaffId === req.makerStaffId ? null : 'SUPER_ADMIN_SINGLE_ACTOR_INITIATOR_MISMATCH';
+      }
+      if (req.action === 'NOTIFICATION_SEND' || req.action === 'CAMPAIGN_APPROVE') {
+        const r = await tx.notificationRequest.findUnique({ where: { id: req.targetId }, select: { createdByStaffId: true, currentVersionId: true } });
+        if (!r) return null;
+        const v = r.currentVersionId
+          ? await tx.notificationRequestVersion.findUnique({ where: { id: r.currentVersionId }, select: { createdByStaffId: true } })
+          : null;
+        return r.createdByStaffId === req.makerStaffId && v?.createdByStaffId === req.makerStaffId
+          ? null
+          : 'SUPER_ADMIN_SINGLE_ACTOR_INITIATOR_MISMATCH';
+      }
+      return null;
+    }
     if (req.action === 'NOTIFICATION_TEMPLATE_APPROVE') {
       const v = await tx.notificationTemplateVersion.findUnique({ where: { id: req.targetId }, select: { createdByStaffId: true } });
       return v?.createdByStaffId === staffId ? 'INDEPENDENT_ACTOR_REQUIRED' : null;

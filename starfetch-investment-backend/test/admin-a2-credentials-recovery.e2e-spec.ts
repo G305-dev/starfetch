@@ -236,6 +236,7 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
 
     const approved = await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } });
     expect([approved.status, approved.checkerKind, approved.authorityKeyId, approved.checkerStaffId]).toEqual(['APPROVED', 'RECOVERY_AUTHORITY', RA_A.keyId, null]);
+    expect(approved.authorizationMode).toBe('STANDARD_MAKER_CHECKER_V1');
     expect(approved.authoritySignatureHash).toMatch(/^[0-9a-f]{64}$/);
     // Every old credential is gone.
     const mid = await t.prisma.staffAccount.findUniqueOrThrow({ where: { id: sa2.staffId } });
@@ -396,6 +397,10 @@ describe('Admin A2 emergency recovery + credential issuance (R-01 … R-12)', ()
 
     const ok = await approveWithAuthority(deps(), { ...CTX, statement: forB, signature: signWith(RA_B, forB), reason: 'Identity verified in person by external counsel.', identityVerifiedByAuthority: true });
     expect(ok).toMatchObject({ approvalRequestId: id, authorityId: RA_B.keyId });
+    expect(await t.prisma.adminApprovalRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: 'APPROVED', checkerKind: 'RECOVERY_AUTHORITY', authorityKeyId: RA_B.keyId,
+      authorizationMode: 'STANDARD_MAKER_CHECKER_V1',
+    });
     // Database: a row reusing the request signature digest is impossible.
     await expect(
       t.fx.adminApprovalRequest.create({
