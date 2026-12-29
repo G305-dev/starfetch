@@ -164,6 +164,10 @@ export function makeAdminEnv(extraHmacKeys: Record<string, Buffer> = {}, opts: {
 
 const ADMIN_ENV_NAMES = [
   ...Object.keys(makeAdminEnv().env),
+  // Management-approved permanent Super Admin policy release gate (synthetic references only in tests).
+  'ADMIN_SUPER_ADMIN_FULL_AUTHORITY_ENABLED',
+  'ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED',
+  'ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE',
   // Phase A2 flags: always cleared before boot and restored afterwards (pass them via envOverrides).
   'ADMIN_STAFF_GOVERNANCE_ENABLED',
   'ADMIN_EMERGENCY_RECOVERY_ENABLED',
@@ -263,7 +267,8 @@ export async function withTestGuardDisabled<T>(prisma: PrismaService, table: str
   });
 }
 
-/** Identity-verified reset of the admin tables (seeded permissions/roles are kept). */
+/** Identity-verified reset of the admin tables (seeded permissions/roles are kept). The fixture-only transaction
+ * needs time for the complete M32 table cleanup on slower Windows runners; no application timeout is changed. */
 export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
   assertDestructiveTestDatabaseAllowed(process.env.DATABASE_URL);
   await prisma.$transaction(async (tx) => {
@@ -311,7 +316,7 @@ export async function cleanAdminTables(prisma: PrismaService): Promise<void> {
     await tx.adminServiceNonce.deleteMany();
     await tx.adminBootstrapState.deleteMany();
     for (const [table, trigger] of guarded) await tx.$executeRawUnsafe(`ALTER TABLE "${table}" ENABLE TRIGGER "${trigger}"`);
-  });
+  }, { timeout: 120_000, maxWait: 10_000 });
 }
 
 export interface SendOptions {
@@ -671,7 +676,7 @@ const EVIDENCE_SPEC: Record<string, { table: EvidenceTable; insert: string[]; ts
   AdminApprovalRequest: {
     table: 'admin_approval_requests',
     insert: ['action', 'targetType', 'targetId', 'targetStaffId', 'targetVersion', 'payloadHash', 'makerKind', 'makerStaffId', 'makerSessionId',
-      'makerAuthorityKeyId', 'makerSignatureHash', 'makerPermission', 'checkerPermission', 'emergency', 'expiresAt'],
+      'makerAuthorityKeyId', 'makerSignatureHash', 'makerPermission', 'checkerPermission', 'authorizationMode', 'emergency', 'expiresAt'],
     ts: ['expiresAt', 'decidedAt'],
     digest: [],
   },
@@ -780,7 +785,7 @@ export function sealingFixtureClient(base: PrismaService | PrismaClient, sealer:
           } else if (model === 'StaffAuthChallenge' && data.purpose === 'LOGIN' && row.purpose !== 'LOGIN') {
             cols = ['staffAccountId', 'purpose'];
           } else if (model === 'AdminApprovalRequest' && data.status === 'APPROVED' && row.status !== 'APPROVED') {
-            cols = ['status', 'checkerKind', 'checkerStaffId', 'checkerSessionId', 'authorityKeyId', 'authoritySignatureHash', 'decidedAt'];
+            cols = ['status', 'checkerKind', 'checkerStaffId', 'checkerSessionId', 'authorizationMode', 'authorityKeyId', 'authoritySignatureHash', 'decidedAt'];
             if (merged.checkerKind === 'STAFF') {
               const g = await findGrant(base, {
                 staffAccountId: merged.checkerStaffId as string,

@@ -4,7 +4,7 @@
   "title": "Starfetch Admin API — Phase A3 investor & account management (IMPLEMENTED, NOT DEPLOYED)",
   "version": "1.1.0-a3c",
   "summary": "Investors, investment accounts, bank details, backfill quarantine and read-only portfolios.",
-  "description": "Companion to ADMIN_A1_OPENAPI.yaml and ADMIN_A2_GOVERNANCE_OPENAPI.yaml (all transport rules apply unchanged: BFF HMAC signing, X-Request-ID, CSRF cookie echo, `{data}` / `{error}` envelopes, Cache-Control: no-store, UTC timestamps).\n\n* Every A3 route answers 503 FEATURE_UNAVAILABLE (after authentication) unless BOTH ADMIN_INVESTOR_ACCOUNTS_ENABLED=approved-v1 and ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1. GET /governance/capabilities reports the A3 actions with feature ENABLED/UNAVAILABLE.\n* Every mutation is a maker REQUEST (202 + PENDING approval). Decisions happen ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject). The single direct action is the independent bank-detail verification (200).\n* Approval actions: INVESTOR_DEACTIVATE, ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE, ACCOUNT_QUARANTINE_RESOLVE. Target types: investor_user, investment_account, account_quarantine, bank_account_record.\n* Business-rule refusals are 422 ACCOUNT_ACTION_BLOCKED with context.blockers; the same blockers are pre-computed in availableActions so the UI can disable buttons before the user tries. A blocker is a CODE STRING (string union `Blocker`), never an object. Labels: `x-starfetch-blocker-labels` (deterministic English, generated from the runtime constants); unknown codes → `x-starfetch-blocker-fallback-label`.\n* Step-up bindings are returned ready to use: InvestorDetail.stepUp.DEACTIVATE; AccountDetail.stepUp keyed by approval action (ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE — availableActions uses ACTIVATE, UPDATE, SUSPEND, CLOSE, BANK_DETAILS_CHANGE); BankDetails.stepUp.BANK_DETAILS_CHANGE; BankRecord.verify.stepUp; QuarantineRecord.stepUp.RESOLVE. payloadHash = SHA-256 of the exact body bytes you will send (the signed request bytes are not re-serialized).\n* Multi-currency: amounts are never added across currencies. Portfolio holdingsValueMinor is NGN only (see holdingsValueByCurrency / multiCurrency); quarantine sums are in totalsCurrency (MIXED / NONE → read totalsByCurrency).\n* Amounts are integer minor units as strings. Bank account numbers are masked (last four digits only).\n* Portfolios are read-only. Lists return {items, page, pageSize, total} inside `data`.\n* Parity with the controller is enforced by src/modules/admin/investor-accounts/admin-a3-openapi-parity.spec.ts.",
+  "description": "Companion to ADMIN_A1_OPENAPI.yaml and ADMIN_A2_GOVERNANCE_OPENAPI.yaml (all transport rules apply unchanged: BFF HMAC signing, X-Request-ID, CSRF cookie echo, `{data}` / `{error}` envelopes, Cache-Control: no-store, UTC timestamps).\n\n* Every A3 route answers 503 FEATURE_UNAVAILABLE (after authentication) unless BOTH ADMIN_INVESTOR_ACCOUNTS_ENABLED=approved-v1 and ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1. GET /governance/capabilities reports the A3 actions with feature ENABLED/UNAVAILABLE.\n* Every mutation is a maker REQUEST (202 + PENDING approval). Decisions happen ONLY in the A2 Approval Center (POST /approvals/{id}/approve|reject). Standard requests retain independent approval and verification; the explicitly recorded SUPER_ADMIN_SINGLE_ACTOR_V1 path is conditional on an active Super Admin maker and the full-authority release gate. The single direct action is bank-detail verification (200).\n* Approval actions: INVESTOR_DEACTIVATE, ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE, ACCOUNT_QUARANTINE_RESOLVE. Target types: investor_user, investment_account, account_quarantine, bank_account_record.\n* Business-rule refusals are 422 ACCOUNT_ACTION_BLOCKED with context.blockers; the same blockers are pre-computed in availableActions so the UI can disable buttons before the user tries. A blocker is a CODE STRING (string union `Blocker`), never an object. Labels: `x-starfetch-blocker-labels` (deterministic English, generated from the runtime constants); unknown codes → `x-starfetch-blocker-fallback-label`.\n* Step-up bindings are returned ready to use: InvestorDetail.stepUp.DEACTIVATE; AccountDetail.stepUp keyed by approval action (ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE — availableActions uses ACTIVATE, UPDATE, SUSPEND, CLOSE, BANK_DETAILS_CHANGE); BankDetails.stepUp.BANK_DETAILS_CHANGE; BankRecord.verify.stepUp; QuarantineRecord.stepUp.RESOLVE. payloadHash = SHA-256 of the exact body bytes you will send (the signed request bytes are not re-serialized).\n* Multi-currency: amounts are never added across currencies. Portfolio holdingsValueMinor is NGN only (see holdingsValueByCurrency / multiCurrency); quarantine sums are in totalsCurrency (MIXED / NONE → read totalsByCurrency).\n* Amounts are integer minor units as strings. Bank account numbers are masked (last four digits only).\n* Portfolios are read-only. Lists return {items, page, pageSize, total} inside `data`.\n* Parity with the controller is enforced by src/modules/admin/investor-accounts/admin-a3-openapi-parity.spec.ts.",
   "license": {
    "name": "Proprietary — Starfetch Invest Ltd",
    "identifier": "LicenseRef-Proprietary"
@@ -698,7 +698,7 @@
     ],
     "summary": "Request to adopt the investor's current bank details source",
     "operationId": "requestBankDetailsChange",
-    "description": "Maker request for `BANK_DETAILS_CHANGE`. Creates a PENDING approval request in the A2 Approval Center and returns **202**; nothing changes until a different eligible staff member approves via POST /approvals/{id}/approve. Step-up operation `governance.request.<ACTION>`, bound to the target type/id, its version (the `etag` without quotes) and the SHA-256 of these exact body bytes. The action is re-validated when approved (blockers re-checked; a target whose version moved turns the request STALE). Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. The body carries ONLY `reason`: bank details are taken from the investor's own verified source, never typed by staff (any other field → 400). If-Match (the account `etag`, = BankDetails.accountVersion) is REQUIRED: missing → 428 PRECONDITION_REQUIRED, stale → 409. Blocked (422) while the account is ACTIVE or RESTRICTED (ACCOUNT_MUST_BE_SUSPENDED_FOR_BANK_CHANGE): an approved ACCOUNT_SUSPEND must come first — nothing is suspended or reactivated automatically. On approval a new bank record is created in PENDING_VERIFICATION and must then be verified independently (POST /bank-details/{bankDetailsId}/verification).",
+    "description": "Maker request for `BANK_DETAILS_CHANGE`. Creates a PENDING approval request in the A2 Approval Center and returns **202**; nothing changes until a different eligible staff member approves via POST /approvals/{id}/approve. Step-up operation `governance.request.<ACTION>`, bound to the target type/id, its version (the `etag` without quotes) and the SHA-256 of these exact body bytes. The action is re-validated when approved (blockers re-checked; a target whose version moved turns the request STALE). Same maker + same Idempotency-Key + same body → the original request (202); different body → 422 IDEMPOTENCY_KEY_REUSED. The body carries ONLY `reason`: bank details are taken from the investor's own verified source, never typed by staff (any other field → 400). If-Match (the account `etag`, = BankDetails.accountVersion) is REQUIRED: missing → 428 PRECONDITION_REQUIRED, stale → 409. Blocked (422) while the account is ACTIVE or RESTRICTED (ACCOUNT_MUST_BE_SUSPENDED_FOR_BANK_CHANGE): an approved ACCOUNT_SUSPEND must come first — nothing is suspended or reactivated automatically. On approval a new bank record is created in PENDING_VERIFICATION and must then be verified by an independent verifier, unless the recorded single-actor policy applies (POST /bank-details/{bankDetailsId}/verification).",
     "security": [
      {
       "bffSignature": [],
@@ -799,7 +799,7 @@
     ],
     "summary": "Independent manual verification of a PENDING_VERIFICATION bank record (direct action, 200)",
     "operationId": "verifyBankDetails",
-    "description": "Requires `bank-details.verify`. The ONE direct (non maker-checker) A3 action: the verifier must be independent of the change request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). Step-up operation `accounts.bank-details.verify`, targetType `bank_account_record`, bound to the record id, its version and the body digest. Requires Idempotency-Key and If-Match = the record `etag` (missing → 428; stale → 409 RESOURCE_VERSION_STALE). Replaying the same key + body returns the record with `idempotentReplay: true`. VERIFIED supersedes the previous record; REJECTED leaves it in place.",
+    "description": "Requires `bank-details.verify`. The ONE direct (non maker-checker) A3 action: the verifier must be independent of the standard change request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). For a request recorded as SUPER_ADMIN_SINGLE_ACTOR_V1, only its currently active Super Admin maker may verify, while the full-authority gate is enabled; the same step-up, source and version rules still apply. Step-up operation `accounts.bank-details.verify`, targetType `bank_account_record`, bound to the record id, its version and the body digest. Requires Idempotency-Key and If-Match = the record `etag` (missing → 428; stale → 409 RESOURCE_VERSION_STALE). Replaying the same key + body returns the record with `idempotentReplay: true`. VERIFIED supersedes the previous record; REJECTED leaves it in place.",
     "security": [
      {
       "bffSignature": [],
@@ -3217,13 +3217,35 @@
      "emergency": {
       "type": "boolean"
      },
+     "authorizationMode": {
+      "type": "string",
+      "enum": [
+       "STANDARD_MAKER_CHECKER_V1",
+       "SUPER_ADMIN_SINGLE_ACTOR_V1"
+      ]
+     },
+     "authorizationPolicy": {
+      "oneOf": [
+       {
+        "type": "string",
+        "enum": [
+         "SA-FULL-AUTHORITY-V1"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "SA-FULL-AUTHORITY-V1 identifies the management-approved same-active-Super-Admin path; null for standard/recovery requests."
+     },
      "decisionMode": {
       "type": "string",
       "enum": [
        "MAKER_CHECKER",
-       "INDEPENDENT_AUTHORIZATION"
+       "INDEPENDENT_AUTHORIZATION",
+       "SUPER_ADMIN_SINGLE_ACTOR"
       ],
-      "description": "A2-IR. INDEPENDENT_AUTHORIZATION = one eligible Super Admin authorized and executed a recovery (no checker; never pending). MAKER_CHECKER = everything else."
+      "description": "INDEPENDENT_AUTHORIZATION is the separate A2-IR recovery path (one eligible Super Admin, no checker, never pending). SUPER_ADMIN_SINGLE_ACTOR is the same active Super Admin maker/checker under the management-approved SA-FULL-AUTHORITY-V1 policy. MAKER_CHECKER is the standard independent workflow."
      },
      "authorization": {
       "type": "string",
@@ -3429,7 +3451,9 @@
          "AFFECTED_PARTY",
          "MISSING_PERMISSION",
          "EMERGENCY_AUTHORITY_REQUIRED",
-         "ROLE_CO_BENEFICIARY"
+         "ROLE_CO_BENEFICIARY",
+         "SUPER_ADMIN_SINGLE_ACTOR_REQUIRED",
+         "INDEPENDENT_ACTOR_REQUIRED"
         ]
        },
        "stepUp": {

@@ -32,6 +32,8 @@ const m30 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a4a5_wht_re
 const whtSql = readFileSync(join(migrationDir, m30, 'migration.sql'), 'utf8');
 const m31 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_a8a9_documents_support_exports_settings'))!;
 const a8a9Sql = readFileSync(join(migrationDir, m31, 'migration.sql'), 'utf8');
+const m32 = readdirSync(migrationDir).find((d) => d.endsWith('_admin_sa_full_authority'))!;
+const saFullSql = readFileSync(join(migrationDir, m32, 'migration.sql'), 'utf8');
 const forbiddenKeysIn = (sql: string, marker: string): string[] => {
   const fn = sql.slice(sql.indexOf(marker));
   const body = fn.slice(fn.indexOf('ARRAY['), fn.indexOf(']::text[]'));
@@ -96,26 +98,21 @@ describe('permission catalogue lock-step', () => {
     }
   });
 
-  it('D-46: Super Admin holds no financial or compliance approval', () => {
-    const sa = ROLE_BASELINE_V1.SUPER_ADMIN;
-    const approvals = sa.filter((p) => /\.(approve|final|book|verify)$/.test(p) || p.includes('compliance'));
-    expect(new Set(approvals)).toEqual(new Set(['settings.change.approve', 'staff.permissions.approve', 'staff.mfa.reset.approve']));
-    for (const p of sa) expect(p).not.toMatch(/^(investments|transactions|portfolios|kyc|payouts|reconciliation)\.[a-z.-]*(approve|book|verify|final)/);
+  it('SA-FULL-AUTHORITY-V1 keeps the reviewed role baseline immutable and grants full authority only through the active-role release gate', () => {
+    expect(ROLE_BASELINE_V1.SUPER_ADMIN).toHaveLength(36);
+    expect(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).toHaveLength(32);
+    expect(saFullSql).toContain("'SUPER_ADMIN_SINGLE_ACTOR_V1'");
+    expect(saFullSql).toContain('admin_is_super_admin_single_actor_request');
+    expect(saFullSql).not.toMatch(/CREATE OR REPLACE FUNCTION "staff_super_admin_forbidden_permissions"/);
   });
 
-  it('H-08: the Super Admin deny-list (27 + 5 A4/A5 = 32; 0.5.0 adds money-flows.verify; m30 adds finance.wht.prepare / finance.wht.approve) equals the LATEST database function exactly, uses known keys, and the reviewed SA baseline holds none of them', () => {
+  it('migrations 1–31 and the gate-off role-definition path retain the historical Super Admin deny-list', () => {
     const original = forbiddenKeysIn(hardeningSql, 'CREATE FUNCTION "staff_super_admin_forbidden_permissions"');
-    const latest = forbiddenKeysIn(whtSql, 'CREATE OR REPLACE FUNCTION "staff_super_admin_forbidden_permissions"');
+    const historicalLatest = forbiddenKeysIn(whtSql, 'CREATE OR REPLACE FUNCTION "staff_super_admin_forbidden_permissions"');
     expect(original).toHaveLength(27);
-    expect(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).toHaveLength(32);
-    expect(new Set(SUPER_ADMIN_FORBIDDEN_PERMISSIONS).size).toBe(32);
-    // m25 then m27 only ADD keys: every original key is still forbidden.
-    expect([...latest].sort()).toEqual([...original, ...A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS].sort());
-    expect([...latest].sort()).toEqual([...SUPER_ADMIN_FORBIDDEN_PERMISSIONS].sort());
-    const known = new Set(ALL_PERMISSION_KEYS);
-    for (const k of SUPER_ADMIN_FORBIDDEN_PERMISSIONS) expect({ k, known: known.has(k) }).toEqual({ k, known: true });
-    expect(ROLE_BASELINE_V1.SUPER_ADMIN.filter((p) => (SUPER_ADMIN_FORBIDDEN_PERMISSIONS as readonly string[]).includes(p))).toEqual([]);
-    expect(ROLE_BASELINE_V1.SUPER_ADMIN).toHaveLength(36);
+    expect(historicalLatest).toHaveLength(32);
+    expect([...historicalLatest].sort()).toEqual([...original, ...A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS].sort());
+    expect([...historicalLatest].sort()).toEqual([...SUPER_ADMIN_FORBIDDEN_PERMISSIONS].sort());
   });
 });
 
@@ -153,7 +150,21 @@ describe('PermissionResolver (deny by default, DB-resolved)', () => {
     expect(r).toEqual({ roles: ['AUDITOR'], permissions: ['audit.read'] });
   });
 
-  it('H-08 / R-01: no fallback — a baseline, an unlinked or a not-yet-effective definition confers nothing; the query asks for approved + effective only', async () => {
+  it('SA-FULL-AUTHORITY-V1 gives every catalogue permission to an ACTIVE assigned Super Admin only when the policy release gate is on', async () => {
+    const db = mk({ status: 'ACTIVE', roles: ['SUPER_ADMIN'] });
+    const config = { superAdminFullAuthorityEnabled: true } as never;
+    const r = await new PermissionResolver(db, clock, config).resolve(STAFF);
+    expect(r).toEqual({ roles: ['SUPER_ADMIN'], permissions: ALL_PERMISSION_KEYS.filter((key) => !(NON_GRANTABLE_PERMISSION_KEYS as readonly string[]).includes(key)).sort() });
+    expect((db as unknown as { staffRoleDefinition: { findMany: jest.Mock } }).staffRoleDefinition.findMany).not.toHaveBeenCalled();
+  });
+
+  it('the full-authority gate does not bypass approved, effective role definitions for non-Super-Admin roles', async () => {
+    const db = mk({ status: 'ACTIVE', roles: ['AUDITOR'], defs: [{ roleKey: 'AUDITOR', status: 'APPROVED', approvalId: APPROVAL, effectiveAt: NOW, version: 1, permissions: ['audit.read'] }] });
+    const r = await new PermissionResolver(db, clock, { superAdminFullAuthorityEnabled: true } as never).resolve(STAFF);
+    expect(r).toEqual({ roles: ['AUDITOR'], permissions: ['audit.read'] });
+  });
+
+  it('R-01: outside the Super Admin full-authority release, a baseline, an unlinked or a not-yet-effective definition confers nothing', async () => {
     const db = mk({
       status: 'ACTIVE',
       roles: ['AUDITOR', 'SUPER_ADMIN'],

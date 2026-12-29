@@ -136,13 +136,10 @@ export const NON_GRANTABLE_PERMISSION_KEYS = [
 ] as const;
 
 /**
- * Hardening (H-08): keys an APPROVED Super Admin definition may never contain
- * (27 + 2 since Phase A4/A5 = 29) — financial execution, KYC final decision, compliance decisions and
- * generic business approvals. The database enforces the same list in
- * `staff_super_admin_forbidden_permissions()` (migration
- * 20261128120000_admin_a1_security_hardening); permission-catalogue.spec.ts
- * keeps the two in lock-step. The staff-governance approvals of the reviewed
- * baseline are deliberately NOT on this list (decision H-09).
+ * Historical Super Admin role definitions remain constrained while SA-FULL-AUTHORITY-V1 is OFF; this protects the
+ * existing role-definition path from becoming an accidental activation route. When the explicit release gate is ON,
+ * PermissionResolver grants the catalogue directly to active Super Admins, so this list does not limit that authority.
+ * Keep in parity with staff_super_admin_forbidden_permissions() from migrations 1–31; migration 32 leaves that guard intact.
  */
 export const SUPER_ADMIN_FORBIDDEN_PERMISSIONS = [
   'kyc.compliance.final',
@@ -172,8 +169,6 @@ export const SUPER_ADMIN_FORBIDDEN_PERMISSIONS = [
   'audit.export.approve',
   'reports.export.approve',
   'documents.download.approve',
-  // Phase A4/A5 (migration 20261214090000 replaces the database function with the same 29 keys): the two proposed
-  // financial-execution request keys. Defined once in a4a5.constants.ts (A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS).
   ...A4A5_SUPER_ADMIN_FORBIDDEN_ADDITIONS,
 ] as const;
 

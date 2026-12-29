@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { parseAdminRuntime } from './admin-config.service';
+import { parseAdminRuntime, parseSuperAdminFullAuthorityConfig } from './admin-config.service';
 
 /** [SYNTHETIC — pure unit] A1 item 1 (flags) and item 5 (secret separation). */
 const key = () => randomBytes(32).toString('base64url');
@@ -21,6 +21,38 @@ export function syntheticAdminEnv(overrides: Record<string, string | undefined> 
     ...overrides,
   };
 }
+
+describe('SA-FULL-AUTHORITY-V1 deployment release gate', () => {
+  it('defaults OFF and ignores approval metadata unless the exact feature flag is set', () => {
+    expect(parseSuperAdminFullAuthorityConfig({})).toEqual({ enabled: false, complianceReference: null, problems: [] });
+    expect(parseSuperAdminFullAuthorityConfig({
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED: 'true',
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE: 'SYNTHETIC-APPROVAL-0001',
+    })).toEqual({ enabled: false, complianceReference: null, problems: [] });
+  });
+
+  it('fails closed when the flag is on without an exact documented approval marker and reference', () => {
+    const missing = parseSuperAdminFullAuthorityConfig({ ADMIN_SUPER_ADMIN_FULL_AUTHORITY_ENABLED: 'approved-v1' });
+    expect(missing.enabled).toBe(false);
+    expect(missing.problems).toEqual([
+      'ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED',
+      'ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE',
+    ]);
+    expect(parseSuperAdminFullAuthorityConfig({
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_ENABLED: 'approved-v1',
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED: 'TRUE',
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE: '../untrusted',
+    }).enabled).toBe(false);
+  });
+
+  it('enables only with an exact flag, an explicit approval marker and a bounded reference token', () => {
+    expect(parseSuperAdminFullAuthorityConfig({
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_ENABLED: 'approved-v1',
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED: 'true',
+      ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE: 'COMPLIANCE-APPROVAL-2026-001',
+    })).toEqual({ enabled: true, complianceReference: 'COMPLIANCE-APPROVAL-2026-001', problems: [] });
+  });
+});
 
 describe('parseAdminRuntime', () => {
   it('defaults to disabled (no flags)', () => {

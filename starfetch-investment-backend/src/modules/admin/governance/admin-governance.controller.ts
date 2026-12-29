@@ -35,6 +35,7 @@ import { ApprovalService, GovernanceCall } from './approval.service';
 import { GovernanceExecutor, isRoleKey } from './governance-executor';
 import { APPROVAL_ACTION_NAMES, APPROVAL_ACTIONS, APPROVAL_STATUSES, ApprovalAction, DECISION_MODES, GOVERNANCE_STEP_UP, INDEPENDENT_RECOVERY } from './governance.constants';
 import { independentAuthorizerGap } from './independent-recovery';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from './super-admin-authority';
 import { SecurityMonitorService } from './security-monitor.service';
 import { page, StaffGovernanceService } from './staff-governance.service';
 
@@ -240,13 +241,17 @@ export class AdminGovernanceController {
     if (!Number.isInteger(targetVersion) || (targetVersion as number) < 0 || !/^[0-9a-f]{64}$/.test(payloadHash) || targetId.length < 1 || targetId.length > 80) {
       throw validationFailed('operation, targetType, targetId, targetVersion (integer ≥ 0) and payloadHash (hex SHA-256) are required.');
     }
-    const perms = (await this.resolver.resolve(s.staffId)).permissions;
+    const resolved = await this.resolver.resolve(s.staffId);
+    const perms = resolved.permissions;
     let resolveVersion: (tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0]) => Promise<number | null>;
     if (operation === GOVERNANCE_STEP_UP.approve || operation === GOVERNANCE_STEP_UP.reject) {
       if (targetType !== 'admin_approval_request') throw validationFailed('Step-up target is not valid for this operation.');
-      const r = await this.prisma.adminApprovalRequest.findUnique({ where: { id: targetId }, select: { checkerPermission: true, makerStaffId: true, targetStaffId: true, status: true } }).catch(() => null);
+      const r = await this.prisma.adminApprovalRequest.findUnique({ where: { id: targetId }, select: { checkerPermission: true, makerStaffId: true, targetStaffId: true, status: true, authorizationMode: true } }).catch(() => null);
       if (!r) throw notFound('The approval request');
-      if (r.makerStaffId === s.staffId || r.targetStaffId === s.staffId || !perms.includes(r.checkerPermission)) throw forbidden('You cannot decide this request.');
+      const singleActor = isSuperAdminSingleActorRequest(r, s.staffId, resolved.roles, this.config.superAdminFullAuthorityEnabled);
+      const actorMismatch = r.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor;
+      const selfBlocked = r.makerStaffId === s.staffId && !singleActor;
+      if (actorMismatch || selfBlocked || r.targetStaffId === s.staffId || !perms.includes(r.checkerPermission)) throw forbidden('You cannot decide this request.');
       resolveVersion = async (tx) => (await tx.adminApprovalRequest.findUnique({ where: { id: targetId }, select: { version: true } }))?.version ?? null;
     } else if (operation === GOVERNANCE_STEP_UP.recoveryAuthorize) {
       // A2-IR: bound to the restricted staff account (never your own); only an eligible independent authorizer.

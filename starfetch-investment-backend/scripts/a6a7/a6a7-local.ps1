@@ -150,7 +150,7 @@ function Invoke-Prepare {
 function Install-Database($State) {
   $su = Get-Url $State 'super' 'postgres'
   $exportRoleSql = ''
-  if ($script:ExpectedMigrations -eq '31') {
+  if ($script:ExpectedMigrations -in @('31', '32')) {
     if (-not $State.Passwords.xwk -or $State.RoleNames.xwk -ne 'starfetch_export_worker') { Fail 'm31 setup needs a fresh state with the export worker' }
     $exportRoleSql = @"
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'starfetch_export_worker') THEN CREATE ROLE starfetch_export_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '$($State.Passwords.xwk)'; END IF;
@@ -177,7 +177,7 @@ CREATE DATABASE starfetch_test OWNER starfetch_test_role;
 CREATE DATABASE starfetch_test_shadow OWNER starfetch_test_role;
 "@
   $null = Invoke-PsqlText -State $State -Url $su -Sql $sql -Log (Join-Path $LogDir 'setup-roles-db.log')
-  if ($script:ExpectedMigrations -eq '31') {
+  if ($script:ExpectedMigrations -in @('31', '32')) {
     # Model the exact PostgreSQL 16+ bootstrap-admin-only role creator grant on this disposable cluster.
     $null = Invoke-PsqlText -State $State -Url $su -Sql 'GRANT starfetch_export_worker TO starfetch_test_role WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;' -Log (Join-Path $LogDir 'setup-export-membership.log')
   }
@@ -198,7 +198,7 @@ CREATE DATABASE starfetch_test_shadow OWNER starfetch_test_role;
   $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A4A5_AUTHZ_GUARDS.sql') -Log $plog -Vars $v
   $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A7_AUTHZ_GUARDS.sql') -Log $plog -Vars ($v + 'worker_role=starfetch_notification_worker')
   $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A7_WORKER_PRIVILEGES.sql') -Log $plog -Vars @('worker_role=starfetch_notification_worker')
-  if ($script:ExpectedMigrations -eq '31') {
+  if ($script:ExpectedMigrations -in @('31', '32')) {
     $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A8A9_AUTHZ_GUARDS.sql') -Log $plog -Vars ($v + 'export_worker_role=starfetch_export_worker')
     $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A8A9_EXPORT_WORKER_PRIVILEGES.sql') -Log $plog -Vars @('worker_role=starfetch_export_worker')
     Invoke-ExportWorkerMembershipProof $State $owner $su $sqlDir
@@ -209,7 +209,7 @@ CREATE DATABASE starfetch_test_shadow OWNER starfetch_test_role;
   $null = Invoke-PsqlFile -State $State -Url $owner -File (Join-Path $sqlDir 'ADMIN_A2_AUTHZ_PRIVILEGES_VERIFY.sql') -Log $vlog -Vars $v
   $all = (Get-Content -LiteralPath $plog -Raw) + (Get-Content -LiteralPath $vlog -Raw)
   $markers = @('DB_PRIVILEGES_VERIFIED', 'AUTHZ_PRIVILEGES_VERIFIED', 'A7_WORKER_PRIVILEGES_OK')
-  if ($script:ExpectedMigrations -eq '31') {
+  if ($script:ExpectedMigrations -in @('31', '32')) {
     $markers += 'A8A9_EXPORT_WORKER_PRIVILEGES_OK'
     if ($all -notmatch 'DB_PRIVILEGES_VERIFIED: 114 tables' -or $all -notmatch 'AUTHZ_PRIVILEGES_VERIFIED:.*50 guards enabled') { Fail 'm31 expected 114 tables and 50 custody guards' }
   }
@@ -255,14 +255,14 @@ function Invoke-Setup {
     Remove-Item -LiteralPath $data -Recurse -Force
   }
   $pw = [ordered]@{ super = New-Password; owner = New-Password; app = New-Password; cli = New-Password; aud = New-Password; prov = New-Password; wrk = New-Password }
-  if ($script:ExpectedMigrations -eq '31') { $pw['xwk'] = New-Password }
+  if ($script:ExpectedMigrations -in @('31', '32')) { $pw['xwk'] = New-Password }
   foreach ($k in $pw.Keys) { Register-Secret $pw[$k] }
   $state = [pscustomobject]@{
     Port = $Port; PgBin = $PgBin; WorkDir = $WorkDir; DataDir = $data; LogDir = $LogDir
     SockDir = (Join-Path $WorkDir 'sock'); Passwords = [pscustomobject]$pw
     RoleNames = [pscustomobject]@{ super = 'postgres'; owner = 'starfetch_test_role'; app = 'starfetch_app'; cli = 'starfetch_admin_cli'; aud = 'starfetch_admin_auditor'; prov = 'starfetch_account_provisioner'; wrk = 'starfetch_notification_worker' }
   }
-  if ($script:ExpectedMigrations -eq '31') { $state.RoleNames | Add-Member -NotePropertyName xwk -NotePropertyValue 'starfetch_export_worker' }
+  if ($script:ExpectedMigrations -in @('31', '32')) { $state.RoleNames | Add-Member -NotePropertyName xwk -NotePropertyValue 'starfetch_export_worker' }
   Save-State $state
   $pwfile = Join-Path $WorkDir 'superuser.pw'
   Set-Content -LiteralPath $pwfile -Value $pw.super -NoNewline -Encoding ascii
@@ -295,7 +295,7 @@ function Get-TestEnvironment($State) {
     PATH = "$($State.PgBin)$([IO.Path]::PathSeparator)$env:PATH"
     SF_SCRATCH_DIR = (Join-Path $State.WorkDir 'scratch')
   }
-  if ($script:ExpectedMigrations -eq '31') { $testEnv.ADMIN_TEST_EXPORT_WORKER_DATABASE_URL = "$(Get-Url $State 'xwk')?schema=public" }
+  if ($script:ExpectedMigrations -in @('31', '32')) { $testEnv.ADMIN_TEST_EXPORT_WORKER_DATABASE_URL = "$(Get-Url $State 'xwk')?schema=public" }
   return $testEnv
 }
 function Get-ContractPython {
@@ -363,7 +363,7 @@ function Invoke-Verify {
     $fx = (Select-String -LiteralPath $clog -Pattern 'A6A7_FIXTURES_(OK|FAIL)[^\r\n]*' | Select-Object -Last 1)
     Write-Step "   contract: OpenAPI regeneration rc=$rc1 byte-identical=$same; fixtures rc=$rc2 $($fx ? $fx.Matches[0].Value : 'no result line')"
     if ($rc1 -ne 0 -or -not $same -or $rc2 -ne 0) { $failed++ }
-    if ($script:ExpectedMigrations -eq '31') {
+    if ($script:ExpectedMigrations -in @('31', '32')) {
       $a8oas = Join-Path $cdir 'ADMIN_A8_A9_OPENAPI.yaml'
       $a8json = Join-Path $cdir 'ADMIN_A8_A9_OPENAPI.json'
       $a8fx = Join-Path $cdir 'ADMIN_A8_A9_FIXTURES.json'
@@ -400,7 +400,7 @@ function Invoke-Verify {
       if ($r1 -ne 0 -or $r2 -ne 0 -or $r3 -ne 0 -or $r4 -ne 0 -or $diff.Count) { $failed++ }
     }
   }
-  if ($script:ExpectedMigrations -eq '31') {
+  if ($script:ExpectedMigrations -in @('31', '32')) {
     # Fail fast on static/contract errors, then launch the previously failing suites and new checker suite in fresh
     # Jest processes. Plan from Jest's actual discovery so the remaining pass still executes EVERY other suite.
     if ($failed) { Fail "verify: $failed static/unit/contract step(s) failed; restricted e2e not started" }
@@ -419,14 +419,17 @@ function Invoke-Verify {
       Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
       $rc = Invoke-Native -File $script:Npx -ArgumentList ($common + @('--runInBand','--runTestsByPath') + $focus) -Log $log -WorkingDirectory $Be -Environment $testEnv -OkCodes @()
       Write-Step "   e2e-focused $name rc=$rc $(Get-JestSummary $log)"
-      if ($rc -ne 0) { Fail "Focused restricted suite failed: $name; review $log before continuing" }
-      # A required suite that was silently skipped is NOT accepted.
+      # Collect failures across isolated Jest processes rather than stopping at the first regression.
+      # Any failed or skipped focused suite still fails the entire verify stage; integration cannot start.
       $summary = Get-JestSummary $log
-      if ($summary -notmatch '1 passed, 1 total') { Fail "Required focused suite not executed successfully: $name" }
+      if ($rc -ne 0 -or $summary -notmatch '1 passed, 1 total') {
+        $failed++
+        Write-Step "   FAILED focused restricted suite: $name; review $log"
+      }
     }
     $remaining = @($discovered | Where-Object { $focusNames -notcontains [IO.Path]::GetFileName($_) })
     if ($remaining.Count -ne ($discovered.Count - $focusNames.Count)) { Fail 'E2E execution plan mismatch' }
-    Write-Step "   e2e plan: $($focusNames.Count) focused suites completed, $($remaining.Count) remaining; $($discovered.Count) total discovered"
+    Write-Step "   e2e plan: $($focusNames.Count) focused suites attempted, $($remaining.Count) remaining; $($discovered.Count) total discovered"
     $e2e = Join-Path $LogDir 'e2e-restricted-remaining.log'; Remove-Item -LiteralPath $e2e -ErrorAction SilentlyContinue
     $rc = Invoke-Native -File $script:Npx -ArgumentList ($common + @('--maxWorkers=1','--workerIdleMemoryLimit=700MB','--runTestsByPath') + $remaining) -Log $e2e -WorkingDirectory $Be -Environment $testEnv -OkCodes @()
     Write-Step "   e2e-restricted-remaining rc=$rc $(Get-JestSummary $e2e)"

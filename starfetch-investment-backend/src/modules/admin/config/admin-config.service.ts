@@ -209,6 +209,27 @@ export function parseGovernanceEnabled(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
+ * SA-FULL-AUTHORITY-V1 is a deployment-level release gate, not a per-user grant, expiration or external permission
+ * authority. It remains OFF unless the exact feature value, a documented compliance approval marker and its reference
+ * are present. This lets production keep all single-actor overrides closed until the organisation has recorded the
+ * required legal/compliance disposition. Unit/e2e suites use a synthetic reference only.
+ */
+export interface SuperAdminFullAuthorityConfig {
+  enabled: boolean;
+  complianceReference: string | null;
+  problems: string[];
+}
+const SUPER_ADMIN_COMPLIANCE_REFERENCE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{7,119}$/;
+export function parseSuperAdminFullAuthorityConfig(env: NodeJS.ProcessEnv): SuperAdminFullAuthorityConfig {
+  if (env.ADMIN_SUPER_ADMIN_FULL_AUTHORITY_ENABLED !== ADMIN_ENABLED_VALUE) return { enabled: false, complianceReference: null, problems: [] };
+  const problems: string[] = [];
+  if (env.ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED !== 'true') problems.push('ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_APPROVED');
+  const ref = env.ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE ?? '';
+  if (!SUPER_ADMIN_COMPLIANCE_REFERENCE_RE.test(ref)) problems.push('ADMIN_SUPER_ADMIN_FULL_AUTHORITY_COMPLIANCE_REFERENCE');
+  return { enabled: problems.length === 0, complianceReference: problems.length === 0 ? ref : null, problems };
+}
+
+/**
  * Phase A3: Investor & Account Management and read-only Portfolio Management are a separate production operation and
  * stay OFF unless ADMIN_INVESTOR_ACCOUNTS_ENABLED=approved-v1 (503 FEATURE_UNAVAILABLE {feature: INVESTOR_ACCOUNTS}).
  * A3 decisions use the Approval Center, so ADMIN_STAFF_GOVERNANCE_ENABLED must be on as well.
@@ -224,6 +245,9 @@ export class AdminConfigService {
   readonly governanceEnabled: boolean;
   readonly investorAccountsEnabled: boolean;
   readonly recoveryAuthority: RecoveryAuthorityConfig;
+  /** SA-FULL-AUTHORITY-V1; permanently grants full supported permissions to active Super Admins when explicitly released. */
+  readonly superAdminFullAuthority: SuperAdminFullAuthorityConfig;
+  readonly superAdminFullAuthorityEnabled: boolean;
   /** Phase A4/A5 flags, policy mode and the keyed bank-reference digest key (see a4a5-config.ts). */
   readonly a4a5: A4A5Config;
   /** Phase A7 notification / campaign / outbox / dispatch flags (see a7-config.ts). */
@@ -236,6 +260,12 @@ export class AdminConfigService {
     this.governanceEnabled = parseGovernanceEnabled(process.env);
     this.investorAccountsEnabled = parseInvestorAccountsEnabled(process.env);
     this.recoveryAuthority = parseRecoveryAuthorityConfig(process.env);
+    this.superAdminFullAuthority = parseSuperAdminFullAuthorityConfig(process.env);
+    this.superAdminFullAuthorityEnabled = this.superAdminFullAuthority.enabled;
+    if (this.superAdminFullAuthority.problems.length > 0) {
+      // Variable names only. Missing approval metadata leaves the new permission and self-approval policy OFF.
+      this.logger.error(`ADMIN_SUPER_ADMIN_FULL_AUTHORITY_MISCONFIGURED: policy stays off. Invalid: ${this.superAdminFullAuthority.problems.join(', ')}`);
+    }
     const others = this.runtime.state === 'enabled'
       ? [this.runtime.authzEvidenceKey, this.runtime.csrfSecret, this.runtime.rateLimitSecret, this.runtime.recoveryCodeSecret, ...this.runtime.hmacKeys.values()]
       : [];

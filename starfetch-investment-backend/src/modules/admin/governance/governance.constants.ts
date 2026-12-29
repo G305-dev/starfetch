@@ -52,8 +52,8 @@ export const INDEPENDENT_RECOVERY = {
   decisionMode: 'INDEPENDENT_AUTHORIZATION',
 } as const;
 
-export type DecisionMode = 'MAKER_CHECKER' | 'INDEPENDENT_AUTHORIZATION';
-export const DECISION_MODES: readonly DecisionMode[] = ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION'];
+export type DecisionMode = 'MAKER_CHECKER' | 'INDEPENDENT_AUTHORIZATION' | 'SUPER_ADMIN_SINGLE_ACTOR';
+export const DECISION_MODES: readonly DecisionMode[] = ['MAKER_CHECKER', 'INDEPENDENT_AUTHORIZATION', 'SUPER_ADMIN_SINGLE_ACTOR'];
 
 export const GOVERNANCE_POLICY = {
   /** A pending request expires after 72 h (DB cap: 7 days). */

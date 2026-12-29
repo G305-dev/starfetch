@@ -280,7 +280,7 @@ schemas['GeneralSettingsV1']['properties']['schemaVersion'] = {'type': 'integer'
 schemas['A8A9ApprovalDetail'] = copy.deepcopy(schemas['ApprovalRequest'])
 schemas['A8A9ApprovalDetail']['properties']['history'] = arr(obj({'occurredAt': ts, 'action': str_, 'actorKind': str_, 'actorStaffId': nuuid, 'outcome': str_, 'reasonCode': nstr}), maxItems=50)
 schemas['A8A9ApprovalDetail']['required'] = list(schemas['A8A9ApprovalDetail']['properties'].keys())
-for optional in ('authorization', 'idempotentReplay'):
+for optional in ('authorization', 'idempotentReplay', 'authorizationMode', 'authorizationPolicy'):
     schemas['A8A9ApprovalDetail']['required'].remove(optional)
 schemas['A8A9ApprovalDetail']['description'] = 'Existing A2 single-request GET for the five A8/A9 actions. Do not use a list row, maker response, browser state or a job GET to decide.'
 

@@ -26,6 +26,7 @@ import { advisoryXactLock, lockStaff, lockStaffSet } from '../core/staff-locks';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import { GovernanceExecutor, PreconditionFailed } from './governance-executor';
 import { countIndependentRecoveryAuthorizers } from './independent-recovery';
+import { SUPER_ADMIN_AUTHORIZATION_MODE } from './super-admin-authority';
 import { AuthzEvidenceSealer, ts } from '../authz/authz-evidence';
 import { APPROVAL_ACTIONS, GOVERNANCE_ADVISORY_LOCK, GOVERNANCE_POLICY, IDENTITY_VERIFICATION_METHODS } from './governance.constants';
 import {
@@ -331,6 +332,9 @@ export async function approveWithAuthority(
             checkerKind: 'RECOVERY_AUTHORITY',
             checkerStaffId: null,
             checkerSessionId: null,
+            // M32 binds the immutable authorization mode in every approval decision seal.
+            // Emergency authority approvals always retain the separate, standard mode.
+            authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
             authorityKeyId: key.keyId,
             authoritySignatureHash: sealDigest,
             decidedAt: ts(approvedAt),
@@ -514,6 +518,7 @@ export async function requestWithAuthority(deps: EmergencyDeps, input: RequestIn
           makerSignatureHash: sealDigest,
           makerPermission: RECOVERY_SPEC.maker,
           checkerPermission: RECOVERY_SPEC.checker,
+          authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
           idempotencyKey: `ra_${fields.requestId.replace(/-/g, '')}`,
           emergency: true,
           authorityNotBefore: addSeconds(now, coolOffSeconds),
@@ -533,6 +538,7 @@ export async function requestWithAuthority(deps: EmergencyDeps, input: RequestIn
             makerSignatureHash: sealDigest,
             makerPermission: RECOVERY_SPEC.maker,
             checkerPermission: RECOVERY_SPEC.checker,
+            authorizationMode: SUPER_ADMIN_AUTHORIZATION_MODE.STANDARD,
             emergency: true,
             expiresAt: ts(addSeconds(now, GOVERNANCE_POLICY.emergencyRequestTtlSeconds)),
           }),

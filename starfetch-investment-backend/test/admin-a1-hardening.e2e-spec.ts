@@ -547,17 +547,18 @@ describe('Admin A1 hardening (K-01 … K-12, R-01 … R-05, F-01, F-02, M-01 …
       t.prisma.staffRoleDefinition.create({ data: { roleKey: 'AUDITOR', version: 9, permissions: ['audit.read'], status: 'APPROVED', effectiveAt: t.clock.now() } }),
       /./,
     );
-    // Maker = checker is refused (A2 precondition).
+    // An unbound same-actor role approval is still refused by the M32 policy trigger.
     const same = randomUUID();
     await refused(
-      // A2: the request-mirror guard fires first (BEFORE trigger); bypass it so the maker≠checker CHECK itself is proven.
+      // Isolate the M32 policy trigger by bypassing only the earlier request-mirror guard in this owner fixture.
       withTestGuardDisabled(t.prisma, 'staff_role_approvals', 'staff_role_approvals_a2_guard', (tx) =>
         tx.staffRoleApproval.create({
           data: { kind: 'A2_MAKER_CHECKER', roleKey: 'AUDITOR', approvalReference: 'CHG-SELF', makerStaffId: same, checkerStaffId: same, approvalRequestId: randomUUID(), approvedAt: t.clock.now() },
         }),
       ),
-      /staff_role_approvals_maker_checker/,
+      /A same-actor role-definition approval requires its signed Super Admin single-actor request/,
     );
+    expect(await t.prisma.staffRoleApproval.count({ where: { approvalReference: 'CHG-SELF' } })).toBe(0);
     // Future effectiveAt: nothing now; the permissions appear once the clock passes it.
     const s = await seedActiveStaff(t, email(), ['AUDITOR']);
     await approveRoleDefinitionForTest(t.prisma, 'AUDITOR', { now: t.clock.now(), permissions: ['audit.read'], effectiveAt: new Date(t.clock.now().getTime() + 3_600_000) });

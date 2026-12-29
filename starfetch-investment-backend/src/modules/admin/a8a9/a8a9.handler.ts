@@ -5,6 +5,7 @@ import { AdminAuditService } from '../audit/admin-audit.service';
 import { AuthzEvidenceService } from '../authz/authz-evidence.service';
 import { AdminConfigService } from '../config/admin-config.service';
 import { ApprovalService, ApprovalTargetHandler } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import {
   A8A9_APPROVAL_ACTION_NAMES,
@@ -122,6 +123,13 @@ export class A8A9Approvals implements OnModuleInit {
   /** Settings: the checker must hold an ACTIVE SUPER_ADMIN assignment (and is never the maker — A2 rule). */
   async checkerBlock(tx: Tx, req: RequestRow, staffId: string): Promise<string | null> {
     if (!isA8A9Action(req.action)) return A8A9_BLOCKERS.APPROVAL_REVIEW_UNAVAILABLE;
+    if (req.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR) {
+      const activeRoles = (await tx.staffRoleAssignment.findMany({
+        where: { staffAccountId: staffId, status: 'ACTIVE' },
+        select: { roleKey: true },
+      })).map((a) => a.roleKey);
+      if (!isSuperAdminSingleActorRequest(req, staffId, activeRoles, this.config.superAdminFullAuthorityEnabled)) return 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED';
+    }
     const action = req.action;
     if (SECTION_OF[action] && !(await this.hasActiveSuperAdmin(tx, staffId))) return A8A9_BLOCKERS.SUPER_ADMIN_CHECKER_REQUIRED;
     // Feature-off decisions still follow the existing feature-gate path in the engine.

@@ -292,7 +292,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
       decisionDetails: { identityVerified: true, authorizerStepUpGrantId: makerGrant }, decidedAt: now, executedAt: now,
     };
     await refusedWith(rt.adminApprovalRequest.update({ where: { id: req.id }, data: approve }), REQUIRED);
-    const claims = { status: 'APPROVED', checkerKind: 'SINGLE_AUTHORIZER', checkerStaffId: null, checkerSessionId: null, authorityKeyId: null, authoritySignatureHash: null, decidedAt: now.getTime() };
+    const claims = { status: 'APPROVED', checkerKind: 'SINGLE_AUTHORIZER', checkerStaffId: null, checkerSessionId: null, authorizationMode: 'STANDARD_MAKER_CHECKER_V1', authorityKeyId: null, authoritySignatureHash: null, decidedAt: now.getTime() };
     await refusedWith(rt.adminApprovalRequest.update({ where: { id: req.id }, data: { ...approve, authzEvidence: attacker.seal('admin_approval_requests', 'U', req.id, claims) } }), INVALID);
     // Even GENUINELY keyed evidence (a compromised backend) must name the authorizer's consumed recovery grant — the
     // same one the decision record names; a different or non-existent grant is refused.
@@ -348,7 +348,7 @@ describeRestricted('Admin A2-FAS database authorization boundary (TB-01 … TB-1
     const approve = { status: 'APPROVED' as const, version: 2, checkerKind: 'STAFF' as const, checkerStaffId: checker.staffId, decisionReason: 'Forged checker decision.', decidedAt: now, executedAt: now };
     // (a) no evidence, (b) attacker-keyed evidence.
     await refusedWith(rt.adminApprovalRequest.update({ where: { id: req.id }, data: approve }), REQUIRED);
-    const claims = { status: 'APPROVED', checkerKind: 'STAFF', checkerStaffId: checker.staffId, checkerSessionId: null, authorityKeyId: null, authoritySignatureHash: null, decidedAt: now.getTime() };
+    const claims = { status: 'APPROVED', checkerKind: 'STAFF', checkerStaffId: checker.staffId, checkerSessionId: null, authorizationMode: 'STANDARD_MAKER_CHECKER_V1', authorityKeyId: null, authoritySignatureHash: null, decidedAt: now.getTime() };
     await refusedWith(rt.adminApprovalRequest.update({ where: { id: req.id }, data: { ...approve, authzEvidence: attacker.seal('admin_approval_requests', 'U', req.id, claims) } }), INVALID);
     // (c) Even GENUINELY keyed evidence (i.e. a compromised backend) cannot approve without the checker's consumed
     //     governance.approve grant for this request and version: the guard re-checks the step-up binding.

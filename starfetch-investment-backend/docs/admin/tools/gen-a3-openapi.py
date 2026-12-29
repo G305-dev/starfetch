@@ -135,12 +135,14 @@ paths = {
               'field → 400). If-Match (the account `etag`, = BankDetails.accountVersion) is REQUIRED: missing → 428 PRECONDITION_REQUIRED, stale → 409. '
               'Blocked (422) while the account is ACTIVE or RESTRICTED (ACCOUNT_MUST_BE_SUSPENDED_FOR_BANK_CHANGE): an approved ACCOUNT_SUSPEND must come '
               'first — nothing is suspended or reactivated automatically. On approval a new bank '
-              'record is created in PENDING_VERIFICATION and must then be verified independently (POST /bank-details/{bankDetailsId}/verification).')},
+              'record is created in PENDING_VERIFICATION and must then be verified by an independent verifier, unless the recorded single-actor policy applies (POST /bank-details/{bankDetailsId}/verification).')},
     '/bank-details/{bankDetailsId}/verification': {'post': {
         'tags': ['Bank details'], 'summary': 'Independent manual verification of a PENDING_VERIFICATION bank record (direct action, 200)',
         'operationId': None,
         'description': ('Requires `bank-details.verify`. The ONE direct (non maker-checker) A3 action: the verifier must be independent of the '
-                        'change request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). Step-up operation '
+                        'standard change request (neither its maker nor its checker → 403 SELF_APPROVAL_FORBIDDEN). For a request recorded as '
+                        'SUPER_ADMIN_SINGLE_ACTOR_V1, only its currently active Super Admin maker may verify, while the full-authority gate is enabled; '
+                        'the same step-up, source and version rules still apply. Step-up operation '
                         '`accounts.bank-details.verify`, targetType `bank_account_record`, bound to the record id, its version and the body digest. '
                         'Requires Idempotency-Key and If-Match = the record `etag` (missing → 428; stale → 409 RESOURCE_VERSION_STALE). '
                         'Replaying the same key + body returns the record with `idempotentReplay: true`. VERIFIED supersedes the previous '
@@ -189,6 +191,9 @@ def a2_approval_request():
     out['properties']['action'] = enum(*A3_ACTIONS)
     out['properties']['status'] = copy.deepcopy(sch['ApprovalStatus'])
     out['properties']['decisionMode'] = copy.deepcopy(sch['DecisionMode'])
+    # Keep the standalone A3 contract self-contained as A2 gains authorization metadata.
+    out['properties']['authorizationMode'] = copy.deepcopy(sch['AuthorizationMode'])
+    out['properties']['authorizationPolicy']['oneOf'][0] = copy.deepcopy(sch['AuthorizationPolicy'])
     out['properties']['details'] = ref('A3ApprovalDetails')
     return out
 
@@ -387,7 +392,9 @@ doc = {
             '* Every A3 route answers 503 FEATURE_UNAVAILABLE (after authentication) unless BOTH ADMIN_INVESTOR_ACCOUNTS_ENABLED=approved-v1 and '
             'ADMIN_STAFF_GOVERNANCE_ENABLED=approved-v1. GET /governance/capabilities reports the A3 actions with feature ENABLED/UNAVAILABLE.\n'
             '* Every mutation is a maker REQUEST (202 + PENDING approval). Decisions happen ONLY in the A2 Approval Center '
-            '(POST /approvals/{id}/approve|reject). The single direct action is the independent bank-detail verification (200).\n'
+            '(POST /approvals/{id}/approve|reject). Standard requests retain independent approval and verification; the explicitly recorded '
+            'SUPER_ADMIN_SINGLE_ACTOR_V1 path is conditional on an active Super Admin maker and the full-authority release gate. '
+            'The single direct action is bank-detail verification (200).\n'
             '* Approval actions: INVESTOR_DEACTIVATE, ACCOUNT_ACTIVATE, ACCOUNT_AMEND, ACCOUNT_SUSPEND, ACCOUNT_CLOSE, BANK_DETAILS_CHANGE, '
             'ACCOUNT_QUARANTINE_RESOLVE. Target types: investor_user, investment_account, account_quarantine, bank_account_record.\n'
             '* Business-rule refusals are 422 ACCOUNT_ACTION_BLOCKED with context.blockers; the same blockers are pre-computed in '

@@ -1,16 +1,18 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { maskEmail } from '../../../common/utils/email-mask';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { AdminAuditService } from '../audit/admin-audit.service';
 import { StaffStepUpService } from '../auth/services/staff-step-up.service';
+import { AdminConfigService } from '../config/admin-config.service';
 import { ts } from '../authz/authz-evidence';
 import { AuthzEvidenceService } from '../authz/authz-evidence.service';
 import { ADMIN_CLOCK, AdminClock, utc } from '../core/admin-clock';
 import { ADMIN_ERROR, adminError, forbidden, notFound, resourceVersionStale, validationFailed } from '../core/admin-errors';
 import { asConflict, lockStaffSet } from '../core/staff-locks';
 import { ApprovalService, GovernanceCall, parseIfMatch, requireReason } from '../governance/approval.service';
+import { isSuperAdminSingleActorRequest, SUPER_ADMIN_AUTHORIZATION_MODE } from '../governance/super-admin-authority';
 import { PermissionResolver } from '../rbac/permission.resolver';
 import {
   AccountFacts,
@@ -109,6 +111,7 @@ export class InvestorAccountsService {
     private readonly audit: AdminAuditService,
     @Inject(ADMIN_CLOCK) private readonly clock: AdminClock,
     @Inject(A3_BANK_SOURCE) private readonly bankSource: BankSourcePort,
+    @Optional() @Inject(AdminConfigService) private readonly config?: AdminConfigService,
   ) {}
 
   // ── Availability (the same rules the request and the approval use) ──────
@@ -419,13 +422,15 @@ export class InvestorAccountsService {
     const src = change.src;
     const current = history.find((r) => r.status === 'PENDING_VERIFICATION' || r.status === 'VERIFIED') ?? null;
     const changeIds = history.map((r) => r.changeApprovalId);
-    const changes = await this.prisma.adminApprovalRequest.findMany({ where: { id: { in: changeIds } }, select: { id: true, makerStaffId: true, checkerStaffId: true } });
+    const changes = await this.prisma.adminApprovalRequest.findMany({ where: { id: { in: changeIds } }, select: { id: true, makerStaffId: true, checkerStaffId: true, authorizationMode: true } });
     const canVerify = (r: (typeof history)[number]) => {
       const none: BankVerificationDecision[] = [];
       if (r.status !== 'PENDING_VERIFICATION') return { state: 'UNAVAILABLE' as ActionState, blockers: [BLOCKERS.BANK_RECORD_NOT_PENDING], allowedDecisions: none };
       if (!perms.permissions.includes('bank-details.verify')) return { state: 'DENIED' as ActionState, blockers: [] as Blocker[], allowedDecisions: none };
       const c = changes.find((x) => x.id === r.changeApprovalId);
-      if (c && (c.makerStaffId === viewerId || c.checkerStaffId === viewerId)) return { state: 'BLOCKED' as ActionState, blockers: [BLOCKERS.VERIFIER_NOT_INDEPENDENT], allowedDecisions: none };
+      const singleActor = !!c && isSuperAdminSingleActorRequest(c, viewerId, perms.roles, this.config?.superAdminFullAuthorityEnabled === true);
+      if (c?.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor) return { state: 'BLOCKED' as ActionState, blockers: [BLOCKERS.VERIFIER_NOT_INDEPENDENT], allowedDecisions: none };
+      if (c && !singleActor && (c.makerStaffId === viewerId || c.checkerStaffId === viewerId)) return { state: 'BLOCKED' as ActionState, blockers: [BLOCKERS.VERIFIER_NOT_INDEPENDENT], allowedDecisions: none };
       const verifiedBlockers = verificationBlockers(f, bankFact(r), 'VERIFIED');
       const rejectBlockers = verificationBlockers(f, bankFact(r), 'REJECTED');
       if (rejectBlockers.length) return { state: 'BLOCKED' as ActionState, blockers: rejectBlockers, allowedDecisions: none };
@@ -567,8 +572,21 @@ export class InvestorAccountsService {
           const e = blocked(vb, decision === 'VERIFIED' ? 'These bank details cannot be verified now.' : 'These bank details cannot be decided now.');
           throw adminError(e.status, e.code, e.message, e.context);
         }
-        const change = await tx.adminApprovalRequest.findUnique({ where: { id: r.changeApprovalId }, select: { makerStaffId: true, checkerStaffId: true } });
-        if (change && (change.makerStaffId === call.session.staffId || change.checkerStaffId === call.session.staffId)) {
+        const change = await tx.adminApprovalRequest.findUnique({
+          where: { id: r.changeApprovalId },
+          select: { makerStaffId: true, checkerStaffId: true, authorizationMode: true },
+        });
+        const singleActor = !!change && isSuperAdminSingleActorRequest(
+          change,
+          call.session.staffId,
+          perms.roles,
+          this.config?.superAdminFullAuthorityEnabled === true,
+        );
+        if (change?.authorizationMode === SUPER_ADMIN_AUTHORIZATION_MODE.SINGLE_ACTOR && !singleActor) {
+          denial = 'SUPER_ADMIN_SINGLE_ACTOR_REQUIRED';
+          throw forbidden('This bank verification is bound to its active Super Admin maker under the single-actor policy.');
+        }
+        if (change && !singleActor && (change.makerStaffId === call.session.staffId || change.checkerStaffId === call.session.staffId)) {
           denial = 'VERIFIER_NOT_INDEPENDENT';
           throw adminError(HttpStatus.FORBIDDEN, ADMIN_ERROR.SELF_APPROVAL_FORBIDDEN, 'The verifier must be independent of the person who requested and the person who approved this change.', {
             blockers: [BLOCKERS.VERIFIER_NOT_INDEPENDENT],
