@@ -1,6 +1,7 @@
 import { ProtectedPage } from "@/components/admin/live/ProtectedPage";
 import { CampaignManagement } from "@/components/admin/prepared/OperationsSections";
 import { PERMISSIONS } from "@/lib/admin-api/contracts";
+import { CampaignReadViews } from "@/components/admin/a7/ReadViews";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,8 @@ export const dynamic = "force-dynamic";
 export default function Page() {
   return (
     <ProtectedPage permission={PERMISSIONS.campaignsRead}>
-      <CampaignManagement contract="not-approved" />
+      <CampaignReadViews />
+      <details className="mt-6"><summary className="cursor-pointer text-sm font-bold">Unconnected workflow preview</summary><p className="my-2 text-xs text-star-muted">The preview below is inert and does not reflect the live campaign data shown above.</p><CampaignManagement contract="not-approved" /></details>
     </ProtectedPage>
   );
 }

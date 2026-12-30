@@ -41,6 +41,7 @@ function Sidebar({session,close,logout,inspectionPhases}:{session:StaffSession;c
        ))}
       </nav>}
   </div>
+  <div className="mx-5 border-t border-white/25 pt-4"><Link href="/admin/my-inbox" className="text-xs font-bold text-white underline">My staff inbox</Link></div>
   <div className="mx-5 border-t border-white/25 py-5">
    <p className="truncate text-xs font-bold">{session.displayName}</p>
    {/*

@@ -3169,7 +3169,7 @@ function RolesAndPermissions({
       }
       setEditing(false);
       setStage("form");
-      onNotice(`Awaiting independent approval for ${String(selected.roleKey).replace(/_/g, " ")}; permissions are not yet effective. Review the request in Approval Center.`);
+      onNotice(`Awaiting approval for ${String(selected.roleKey).replace(/_/g, " ")}; permissions are not yet effective. Review the request in Approval Center.`);
     } catch (e) {
       const view = errorView(e);
       setError(view);
@@ -3209,7 +3209,7 @@ function RolesAndPermissions({
           ["Expected effective version", String(selected.effectiveVersion ?? "none")],
           ["Definition version", String(selected.latestVersion)],
         ]}
-        consequence="Changing a role's permissions changes what every holder of that role can do once approved. An independent eligible checker who does not hold the affected role is required for expansions."
+        consequence="Changing a role's permissions changes what every holder of that role can do once approved. Standard role expansions require an independent eligible checker who does not hold the affected role. The backend alone determines whether the recorded single-actor policy applies."
         onAuthorized={({ stepUpToken }) => submit(stepUpToken)}
         onCancel={() => {
           roleIntentActive.current = false;
@@ -3274,12 +3274,12 @@ function RolesAndPermissions({
             </div>
           ) : undefined}
         >
-          {acceptedDiff && <div role="status" className="mb-3 rounded border border-star-200 p-3 text-xs"><p>Awaiting independent approval; not yet effective.</p><p>Backend added: {acceptedDiff.added.join(", ") || "None"}</p><p>Backend removed: {acceptedDiff.removed.join(", ") || "None"}</p></div>}
+          {acceptedDiff && <div role="status" className="mb-3 rounded border border-star-200 p-3 text-xs"><p>Awaiting approval; not yet effective.</p><p>Backend added: {acceptedDiff.added.join(", ") || "None"}</p><p>Backend removed: {acceptedDiff.removed.join(", ") || "None"}</p></div>}
           {!selected && <p className="text-xs text-star-muted">No role selected.</p>}
           {selected && !editing && (
             <div className="flex flex-wrap gap-1">
               <p className="w-full text-xs text-star-muted">Effective version: {selected.effectiveVersion ?? "none"} · Latest version: {selected.latestVersion}{selected.effectiveVersion !== null && selected.latestVersion > selected.effectiveVersion ? " (newer definition is not the effective version)" : ""}</p>
-              {selected.effectiveVersion === null && <p role="alert" className="w-full text-xs text-amber-800">{isInitialRoleDefinition(selected) ? "No effective permissions: the baseline is unapproved and grants nothing. Prepare an initial definition by explicitly selecting permissions for independent approval." : "No effective definition could be established. Editing is unavailable."}</p>}
+              {selected.effectiveVersion === null && <p role="alert" className="w-full text-xs text-amber-800">{isInitialRoleDefinition(selected) ? "No effective permissions: the baseline is unapproved and grants nothing. Prepare an initial definition by explicitly selecting permissions for approval." : "No effective definition could be established. Editing is unavailable."}</p>}
               {(selected.effectivePermissions ?? []).map((p) => (
                 <span key={p} className="rounded bg-[#f4f8f3] px-1.5 py-0.5 font-mono text-[10px] text-[#526157]">{p}</span>
               ))}
@@ -3296,7 +3296,7 @@ function RolesAndPermissions({
               <p className="text-[11px] text-star-muted">
                 {permissions?.items.length ?? 0} permissions in the catalogue. Only grantable permissions may be added.
               </p>
-              {selected.effectiveVersion === null && <div className="space-y-2 text-xs"><p role="status">Initial definition: no permissions are preselected. The unapproved baseline does not grant access. Select permissions intentionally and review them with an independent checker who does not hold this role.</p><label className="flex items-start gap-2"><input type="checkbox" checked={initialAcknowledged} onChange={e=>setInitialAcknowledged(e.target.checked)} /> I reviewed the initial permissions and understand approval is independent.</label></div>}
+              {selected.effectiveVersion === null && <div className="space-y-2 text-xs"><p role="status">Initial definition: no permissions are preselected. The unapproved baseline does not grant access. Select permissions intentionally and request approval under the recorded backend authorization policy.</p><label className="flex items-start gap-2"><input type="checkbox" checked={initialAcknowledged} onChange={e=>setInitialAcknowledged(e.target.checked)} /> I reviewed the initial permissions and understand approval is subject to the recorded authorization policy.</label></div>}
               {draft.filter(key => !permissions?.items.some(p => p.key === key)).length > 0 && <p role="status" className="text-xs text-amber-800">Existing permissions missing from the catalogue will be preserved: {draft.filter(key => !permissions?.items.some(p => p.key === key)).join(", ")}</p>}
               <div className="max-h-80 overflow-y-auto rounded-lg border border-star-200 p-2">
                 {(permissions?.items ?? []).map((p) => (

@@ -1,7 +1,11 @@
 import { readPhaseGate } from "@/lib/admin-api/a45-bff";
+import { whtSyntheticWriteAllowed } from "@/lib/admin-api/wht-synthetic-gate";
+import { headers } from "next/headers";
 import { ProtectedPage } from '@/components/admin/live/ProtectedPage';
 import { PERMISSIONS } from '@/lib/admin-api/contracts';
 import { FinanceOverviewPage } from '@/components/admin/a5/FinanceOverviewPage';
+import { TrialLedgerPanel, AccountLedgerPanel } from '@/components/admin/a6/FinanceReads';
+import { ReleasePolicyPanel, OpeningReadinessPanel, CashPositionPanel, WhtReadPanel } from '@/components/admin/a45ops/OperationalReads';
 
 /**
  * FINANCE OVERVIEW — A5
@@ -15,7 +19,8 @@ import { FinanceOverviewPage } from '@/components/admin/a5/FinanceOverviewPage';
  */
 export const dynamic = 'force-dynamic';
 
-export default function Page() {
+export default async function Page() {
+  const syntheticEnabled = whtSyntheticWriteAllowed((await headers()).get("host"));
   return (
     <ProtectedPage permission={PERMISSIONS.financeRead}>
       {readPhaseGate("A5").readOnly && (
@@ -24,6 +29,12 @@ export default function Page() {
         </div>
       )}
       <FinanceOverviewPage />
+      <TrialLedgerPanel />
+      <AccountLedgerPanel />
+      <ReleasePolicyPanel />
+      <OpeningReadinessPanel />
+      <CashPositionPanel />
+      <WhtReadPanel inspection={!!readPhaseGate("A5").readOnly} syntheticEnabled={syntheticEnabled} />
     </ProtectedPage>
   );
 }

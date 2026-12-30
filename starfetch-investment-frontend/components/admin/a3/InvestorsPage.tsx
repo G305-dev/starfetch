@@ -386,7 +386,7 @@ export function InvestorsPage() {
             adopts the investor's own source record, which the backend reads directly.
           </NotProvided>
           <NotProvided title="No approvals">
-            Every request raised here is decided in the Approval Center by a different staff member. No approve or reject
+            Every request raised here is decided in the Approval Center under the backend-recorded decision mode. No approve or reject
             control exists on this page.
           </NotProvided>
         </div>

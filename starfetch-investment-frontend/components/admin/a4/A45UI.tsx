@@ -584,7 +584,7 @@ export function RequestFiled({
         {approvalRequestId && (
           <p className="text-star-muted">
             Approval request <span className="font-mono">{approvalRequestId}</span> is now waiting for an
-            independent decision.
+            backend-authorized decision.
           </p>
         )}
       </div>

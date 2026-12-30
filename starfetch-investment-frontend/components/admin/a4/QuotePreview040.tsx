@@ -117,13 +117,13 @@ export function QuotePreview040({investmentId,version,currency,record,onChanged}
     {requested&&(read.status==="error"||read.status==="unavailable")&&<p role="alert">{read.error?.message??"Quote unavailable."}</p>}
     {requested&&read.status==="ready"&&read.value&&<>
       {stale ? <p role="alert">This quote is for another investment version. Refresh the record and request a new quote.</p> : <>
-        <p className="text-xs">Quoted at {read.value.quotedAt}. {read.value.canRequest?"Request may be available, subject to independent review.":"Request blocked or unavailable."}</p>
+        <p className="text-xs">Quoted at {read.value.quotedAt}. {read.value.canRequest?"Request may be available, subject to review.":"Request blocked or unavailable."}</p>
         <BlockerList45 codes={read.value.blockers}/>
         {quote&&<dl className="grid gap-2 sm:grid-cols-2">{minorFields.map(([key,label])=><div key={key}><dt className="text-xs text-star-muted">{label}</dt><dd>{formatMinor(typeof quote[key]==="string"?quote[key] as string:null,currency)}</dd></div>)}</dl>}
         {quote&&<p className="break-all text-xs">Quote hash: {typeof quote.quoteHash==="string"?quote.quoteHash:"Not available"}</p>}
         {kind==="rollover"&&quote&&typeof quote.target==="object"&&quote.target!==null&&<p className="text-xs">Target maturity: {String((quote.target as Record<string,unknown>).newMaturityDate??"Not available")}. Target content hash: <span className="break-all">{String((quote.target as Record<string,unknown>).contentHash??"Not available")}</span></p>}
         {permitted&&read.value.canRequest&&quote&&!review&&<div className="space-y-2">
-          <label className="block text-xs">Reason for independent review<input className={input} value={reason} onChange={e=>setReason(e.target.value)} /></label>
+          <label className="block text-xs">Reason for review<input className={input} value={reason} onChange={e=>setReason(e.target.value)} /></label>
           {kind==="rollover"&&<>
             <label className="block text-xs">Recorded investor consent method<select className={input} value={consentMethod} onChange={e=>setConsentMethod(e.target.value)}><option value="">Select method</option>{(read.value.consentMethods??[]).map(m=><option key={m} value={m}>{m}</option>)}</select></label>
             <label className="block text-xs">Consent reference<input className={input} value={consentRef} onChange={e=>setConsentRef(e.target.value)} /></label>
@@ -131,14 +131,14 @@ export function QuotePreview040({investmentId,version,currency,record,onChanged}
           </>}
           <button type="button" className={secondary} onClick={prepare}>Review approval request</button>
         </div>}
-        {review&&<div className="space-y-2"><p>Review quote {String(quote?.quoteHash??"")} for investment version {version}. An independent approver must decide.</p>
+        {review&&<div className="space-y-2"><p>Review quote {String(quote?.quoteHash??"")} for investment version {version}. A backend-eligible actor must decide.</p>
           {mutation.error&&<p role="alert">{mutation.error.message}</p>}
-          {mutation.phase==="filed"&&<p role="status">Request filed for independent approval. {mutation.approvalRequestId&&<a className="underline" href={"/admin/approvals?approval="+mutation.approvalRequestId}>View approval</a>}</p>}
+          {mutation.phase==="filed"&&<p role="status">Request filed for approval. {mutation.approvalRequestId&&<a className="underline" href={"/admin/approvals?approval="+mutation.approvalRequestId}>View approval</a>}</p>}
           {mutation.phase==="uncertain"&&<p role="alert">Outcome unknown. Check the approval list; retry only this exact request.</p>}
           {mutation.phase==="stale"&&<p role="alert">The record or quote changed. Reload before reviewing another request.</p>}
           {["idle","failed","uncertain"].includes(mutation.phase)&&<button type="button" className={secondary} disabled={!permitted} onClick={()=>setChallenge(true)}>{mutation.phase==="uncertain"?"Retry exact request with fresh authentication":"Authenticate and request approval"}</button>}
           {mutation.phase!=="uncertain"&&mutation.phase!=="submitting"&&<button type="button" className={secondary} onClick={()=>{setReview(null);setRequested(null);mutation.reset();onChanged()}}>Reload and review again</button>}
-          {challenge&&binding&&<A3StepUpDialog open title={action} action={action} binding={binding} selectedId={investmentId} selectedVersion={version} bodyText={review.bodyText} summary={[["Investment",investmentId],["Version",version],["Reviewed request",review.bodyText]]} consequence="Submit a request for independent approval. No automatic rollover or payout." onCancel={()=>setChallenge(false)} onAuthorized={o=>void confirm(o.stepUpToken,o.payloadHash)} />}
+          {challenge&&binding&&<A3StepUpDialog open title={action} action={action} binding={binding} selectedId={investmentId} selectedVersion={version} bodyText={review.bodyText} summary={[["Investment",investmentId],["Version",version],["Reviewed request",review.bodyText]]} consequence="Submit a request for approval. No automatic rollover or payout." onCancel={()=>setChallenge(false)} onAuthorized={o=>void confirm(o.stepUpToken,o.payloadHash)} />}
         </div>}
       </>}
     </>}

@@ -305,7 +305,7 @@ function ActionForm({ record, adjustment, id, operation, create, onChanged, read
           {done && (
             <p role="status">
               {mutation.phase === "filed"
-                ? "Request filed for independent review."
+                ? "Request filed for review."
                 : selected === "FINANCE_STATEMENT_IMPORT"
                   ? "Statement imported. No posting was made."
                   : "Draft saved."}{" "}
@@ -787,7 +787,7 @@ function Fields({ action, record }: { action: string; record?: Detail }) {
     {action==="TRANSACTION_SETTLE" && <SettlementFields record={record}/>}
     {action==="TRANSACTION_REVERSE" && <Choices name="reasonCode" label="Reversal reason" choices={choice(["SETTLEMENT_ERROR","PAYMENT_RETURNED","DUPLICATE_POSTING","OTHER"])}/>}
     {action==="INVESTMENT_FUNDING_VERIFY" && <p>Request reservation of existing posted cash. This does not book the investment.</p>}
-    {action==="INVESTMENT_FUNDING_RELEASE" && <><p>Request release of the existing reservation. An independent decision is required; this posts no journal.</p><Choices name="reasonCode" label="Funding release reason" choices={choice(["PRODUCT_DEACTIVATED","ACCOUNT_NOT_TRANSACTABLE","INSTRUCTION_WITHDRAWN","BOOKING_BLOCKED","OTHER"])}/></>}
+    {action==="INVESTMENT_FUNDING_RELEASE" && <><p>Request release of the existing reservation. A backend-authorized decision is required; this posts no journal.</p><Choices name="reasonCode" label="Funding release reason" choices={choice(["PRODUCT_DEACTIVATED","ACCOUNT_NOT_TRANSACTABLE","INSTRUCTION_WITHDRAWN","BOOKING_BLOCKED","OTHER"])}/></>}
     {action==="MATURITY_SETTLEMENT" && <p>Settle the maturity to investor cash. Payout requires a separate authorised withdrawal.</p>}
     {action==="RECONCILIATION_MATCH" && <Choices name="transactionId" label="Confirm posted candidate" choices={(record as ReconciliationDetail).candidates.map(t=>[t.transactionId,t.transactionReference])}/>}
     {action==="RECONCILIATION_RESOLVE" && <Choices name="resolutionCode" label="Resolution" choices={choice(["NOT_INVESTOR_FUNDS","BANK_ERROR_REPORTED","DUPLICATE_LINE","HANDLED_BY_NEW_TRANSACTION","FUNDS_RETURNED_TO_SOURCE","OTHER"])}/>}

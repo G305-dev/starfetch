@@ -303,6 +303,8 @@ export type ApprovalView = {
   etag: string;
   emergency?: boolean;
   decisionMode: DecisionMode;
+  authorizationMode?: "STANDARD_MAKER_CHECKER_V1" | "SUPER_ADMIN_SINGLE_ACTOR_V1";
+  authorizationPolicy?: "SA-FULL-AUTHORITY-V1" | null;
   target: ApprovalTarget;
   maker: ApprovalMaker;
   /** `null` for INDEPENDENT_AUTHORIZATION — that is the whole point. */

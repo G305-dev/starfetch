@@ -34,8 +34,8 @@ export type Tone = "neutral" | "positive" | "warning" | "danger" | "info";
  * resolver is reused. This table adds only the A4/A5 ones §4 lists, so there is one
  * owner per code family rather than two that could disagree.
  */
-import { A45_051_BLOCKER_LABELS, A45_051_BLOCKER_FALLBACK } from "./a45-contract-051-blockers";
-export const A45_BLOCKER_LABELS: Readonly<Record<string,string>>=A45_051_BLOCKER_LABELS;
+import { A45_070_BLOCKER_LABELS, A45_070_BLOCKER_FALLBACK } from "./a45-contract-070-blockers";
+export const A45_BLOCKER_LABELS: Readonly<Record<string,string>>=A45_070_BLOCKER_LABELS;
 /**
  * Resolve a blocker code to English.
  *
@@ -47,7 +47,7 @@ export function blockerLabel(code: string): { label: string; understood: boolean
   const known = Object.hasOwn(A45_BLOCKER_LABELS, code) ? A45_BLOCKER_LABELS[code] : undefined;
   if (known) return { label: known, understood: true };
   return {
-    label: A45_051_BLOCKER_FALLBACK+" ("+code+")",
+    label: A45_070_BLOCKER_FALLBACK+" ("+code+")",
     understood: false,
   };
 }

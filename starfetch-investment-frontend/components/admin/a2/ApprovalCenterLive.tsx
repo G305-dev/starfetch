@@ -1,4 +1,11 @@
 "use client";
+import {a89CheckerIntent} from "@/lib/admin-api/a89-checker-policy";
+import {A89ApprovalReview} from "@/components/admin/a89/ApprovalReview";
+import {isA89ApprovalAction} from "@/lib/admin-api/a89-step-up-policy";
+import {isA7ApprovalAction,A7_APPROVAL_POLICIES} from "@/lib/admin-api/a7-approval-metadata";
+import {a7CheckerIntent} from "@/lib/admin-api/a7-checker-policy";
+import {isWhtAction} from "@/lib/admin-api/wht-070-contract";
+import {whtRequiresIndependentVerification070,hasIndependentWhtVerification070} from "@/lib/admin-api/wht-change-policy-070";
 
 /**
  * APPROVAL CENTER — live, against the 30-operation A2 contract.
@@ -48,6 +55,7 @@ import { serializeA2Body, approveRequiresIdentity } from "@/lib/admin-api/a2-bod
 import type { ApprovalPage, ApprovalView } from "@/lib/admin-api/a2-contracts";
 import { validateApproval, validatePage } from "@/lib/admin-api/a2-validate";
 import { formatMinor } from "@/lib/admin-api/a45-money";
+import { approvalAuthorization, matchesDecisionActor, singleActorDecisionConfirmed } from "@/lib/admin-api/approval-authorization";
 import { checkApproved, checkRejected, checkCancelled } from "@/lib/admin-api/a2-mutation-results";
 import { reconcileUncertain, decisionAfterReconcile, cancellationAfterReconcile } from "@/lib/admin-api/a2-uncertainty";
 import type { Reservation } from "@/lib/admin-api/a2-intent-adapter";
@@ -71,6 +79,7 @@ const approvalActionLabel=(key:string)=>isFinancialApproval(key)?labels[key]:leg
 function blockedCopy(reason: string | null | undefined, requiredPermission?: string): string {
   switch (reason) {
     case "INDEPENDENT_ACTOR_REQUIRED": return "A different authorised checker must approve. An eligible independent checker may reject.";
+    case "SUPER_ADMIN_SINGLE_ACTOR_REQUIRED": return "Only the eligible Super Admin who made this request can decide it.";
     case "SELF_APPROVAL": return "You made this request";
     case "AFFECTED_PARTY": return "This request concerns you";
     case "MISSING_PERMISSION": return `Needs ${requiredPermission ?? "a permission you do not hold"}`;
@@ -81,7 +90,8 @@ function blockedCopy(reason: string | null | undefined, requiredPermission?: str
   }
 }
 
-export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
+export function ApprovalCenterLive({ actorStaffId, isolatedApprovalHarness=false }: { actorStaffId: string; isolatedApprovalHarness?: boolean }) {
+  const permissions = useViewerPermissions();
   const [tab, setTab] = useState("pending");
   const [status, setStatus] = useState("");
   const [action, setAction] = useState("");
@@ -286,7 +296,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
       .then((r) => {
         if (token !== detailRequestRef.current) return; // superseded
         const checked = validateApproval(r.data);
-        if (!checked.ok) {
+        if (!checked.ok || (isA89ApprovalAction(checked.ok ? checked.value.action : null) && checked.ok && checked.value.id !== id)) {
           setDetail(null);
           setDetailError({ code: "INVALID_RESPONSE", message: "This approval could not be read safely, so no decision can be offered. Reload it.", kind: "refetch" });
           setDetailState("error");
@@ -322,7 +332,9 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
    */
   const submitCancel = async (reason: string) => {
     if (!detail) return;
-    if (isFinancialApproval(detail.action) && (!proposalUI() || !financialCancel(detail, actorStaffId))) return;
+    if (isFinancialApproval(detail.action) && (!proposalUI() || !financialCancel(detail, actorStaffId, permissions))) return;
+    if (isA7ApprovalAction(detail.action) && !a7CheckerIntent(detail,"cancel",actorStaffId,[],detail.etag,"{}")) return;
+    if (isA89ApprovalAction(detail.action) && (!isolatedApprovalHarness || !a89CheckerIntent(detail,"cancel",actorStaffId,permissions,detail.etag,"{}"))) return;
     // Second guard behind the disabled button: a dupe click cannot reach the wire,
     // and a cancellation whose outcome is still unknown must not be re-sent.
     if (cancelBusy || (selectedId ? uncertainCancels.has(selectedId) : false)) return;
@@ -400,7 +412,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
         // DEFINITIVE. The record's own answer settles it, so the block is lifted.
         markCancelUncertain(targetId, false);
         setNotice(`This request is now ${after.status.replace(/_/g, " ").toLowerCase()}.`);
-      } else if (after.status === "PENDING" && after.reoffer) {
+      } else if (after.status === "PENDING" && after.reoffer && !isA7ApprovalAction(body?.action)) {
         // Authoritative PENDING: the cancellation demonstrably did not apply.
         markCancelUncertain(targetId, false);
         setNotice("This request is still pending — the cancellation was not applied. You can cancel it again.");
@@ -566,7 +578,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
       const body = (refetched.body ?? null) as ApprovalView | null;
       const after = cancellationAfterReconcile(outcome, body?.viewer?.canCancel === true);
 
-      if (after.status === "PENDING" && after.reoffer) {
+      if (after.status === "PENDING" && after.reoffer && !isA7ApprovalAction(body?.action)) {
         // Authoritative: still pending, still cancellable. Re-offer the button.
         markCancelUncertain(targetId, false);
         setCancelError(null);
@@ -699,7 +711,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
         <div className="space-y-5">
           <A2Section
             title={tab === "pending" ? "Pending decisions" : "All requests"}
-            description="Decisions are maker–checker unless the row says independent authorization."
+            description="Each request follows its recorded decision mode and backend eligibility."
             actions={
               <button type="button" className={secondary} onClick={refreshAll}>
                 <RefreshCw size={13} aria-hidden="true" /> Refresh
@@ -727,7 +739,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
                  * keep their established wording.
                  */
                 { key: "action", label: "Action", value: action, set: setAction,
-                  options: [{ value: "", label: "All actions" }, ...ALL_APPROVAL_ACTIONS.map((a) => ({ value: a, label: approvalActionLabel(a) })), ...approvalNames.map(a=>({value:a,label:approvalActionLabel(a)}))] },
+                  options: [{ value: "", label: "All actions" }, ...ALL_APPROVAL_ACTIONS.map((a) => ({ value: a, label: approvalActionLabel(a) })), ...approvalNames.map(a=>({value:a,label:approvalActionLabel(a)})), ...Object.keys(A7_APPROVAL_POLICIES).map(a=>({value:a,label:a.replaceAll("_"," ")}))] },
                 { key: "mine", label: "Ownership", value: mine, set: setMine,
                   options: [{ value: "", label: "Anyone" }, { value: "made", label: "I made" }, { value: "decided", label: "I decided" }] },
               ] as const).map((filter) => (
@@ -832,6 +844,7 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
 
           {selectedId && (
             <ApprovalDetailPanel
+              isolatedApprovalHarness={isolatedApprovalHarness}
               approval={detail}
               state={detailState}
               error={detailError}
@@ -915,7 +928,8 @@ export function ApprovalCenterLive({ actorStaffId }: { actorStaffId: string }) {
 // Detail
 // ---------------------------------------------------------------------------
 
-function ApprovalDetailPanel({
+export function ApprovalDetailPanel({
+  isolatedApprovalHarness = false,
   approval,
   state,
   error,
@@ -931,6 +945,8 @@ function ApprovalDetailPanel({
   onReloadDecision,
   onReload,
 }: {
+  /** Explicitly supplied only by an isolated in-process test harness, never the live page. */
+  isolatedApprovalHarness?: boolean;
   approval: ApprovalView | null;
   state: "idle" | "loading" | "ready" | "error";
   error: A2ErrorView | null;
@@ -958,8 +974,9 @@ function ApprovalDetailPanel({
   const permissions=useViewerPermissions();
   const financial=!!approval&&isFinancialApproval(approval.action);
   const {scope}=useProposalScope(financial);
-  const verificationNeeded=!!approval&&THREE_PERSON.has(String(approval.action));
-  const verification=useA45Resource<Parameters<typeof MoneyFlowVerification051>[0]["status"]>(proposalUI()&&approval&&verificationNeeded&&approval.status==="PENDING"?A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}):null,approval?.version);
+  const whtVerificationNeeded=!!approval&&whtRequiresIndependentVerification070(approval.action);
+  const verificationNeeded=!!approval&&(THREE_PERSON.has(String(approval.action))||whtVerificationNeeded);
+  const verification=useA45Resource<Parameters<typeof MoneyFlowVerification051>[0]["status"] & {action?:string}>(proposalUI()&&approval&&verificationNeeded&&(!whtVerificationNeeded||permissions.includes("finance.read"))&&approval.status==="PENDING"?A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}):null,approval?.version);
   if (state === "loading") return <Card><SkeletonRows rows={4} cols={3} /></Card>;
   /*
    * A FAILED RELOAD MUST NOT BE ABLE TO HIDE AN UNRESOLVED DECISION.
@@ -980,11 +997,17 @@ function ApprovalDetailPanel({
   }
 
   const link=resourceLink(approval);
-  const decisionAllowed=(kind:"approve"|"reject")=>financial
-    ? proposalUI()&&financialDecision(approval,scope,actor,kind,verification.status==="ready"?verification.value:undefined)&&permissions.includes(approval.requiredCheckerPermission??"")
-    : ALL_APPROVAL_ACTIONS.includes(approval.action);
-  const canApprove=approval.viewer.canApprove&&decisionAllowed("approve");
-  const canReject=approval.viewer.canReject&&decisionAllowed("reject");
+  const decisionAllowed=(kind:"approve"|"reject")=>isA89ApprovalAction(approval.action) ? isolatedApprovalHarness && !!a89CheckerIntent(approval,kind,actor,permissions,approval.etag,"{}") : financial
+    ? proposalUI()&&financialDecision(approval,scope,actor,kind,verification.status==="ready"?verification.value:undefined,permissions)&&permissions.includes(approval.requiredCheckerPermission??"")
+    : isA7ApprovalAction(approval.action) ? !!a7CheckerIntent(approval,kind,actor,permissions,approval.etag,"{}",isolatedApprovalHarness) : ALL_APPROVAL_ACTIONS.includes(approval.action);
+  const actorEligible=(kind:"approve"|"reject")=>{
+    if(!matchesDecisionActor(approval,actor))return false;
+    if(approvalAuthorization(approval)!=="SUPER_ADMIN_SINGLE_ACTOR")return true;
+    const b=approval.viewer.stepUp?.[kind];
+    return !!approval.requiredCheckerPermission&&permissions.includes(approval.requiredCheckerPermission)&&b?.operation===`governance.${kind}`&&b.targetType==="admin_approval_request"&&b.targetId===approval.id&&b.targetVersion===approval.version;
+  };
+  const canApprove=approval.viewer.canApprove&&actorEligible("approve")&&decisionAllowed("approve");
+  const canReject=approval.viewer.canReject&&actorEligible("reject")&&decisionAllowed("reject");
   const independent = approval.decisionMode === "INDEPENDENT_AUTHORIZATION";
   const authorizerName =
     (approval.authorizer && "displayName" in approval.authorizer ? approval.authorizer.displayName : undefined) ??
@@ -1018,11 +1041,10 @@ function ApprovalDetailPanel({
         </button>
       </div>
 
-      {verificationNeeded&&proposalUI()&&approval.status==="PENDING"&&<>
-        {verification.status==="loading"&&<p>Loading verification status…</p>}
-        {(verification.status==="error"||verification.status==="unavailable")&&<p role="alert">Verification status unavailable. Approval remains disabled.</p>}
-        {verification.status==="ready"&&verification.value&&<MoneyFlowVerification051 approval={approval} actor={actor} permissions={permissions} status={verification.value} onChanged={verification.retry}/>}
-      </>}
+      {isA89ApprovalAction(approval.action)&&<p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs">{isolatedApprovalHarness ? "A8/A9 decisions are available only in the delivery-disabled isolated harness." : "A8/A9 decisions remain unavailable outside the delivery-disabled isolated harness."}</p>}
+      {isA7ApprovalAction(approval.action)&&<p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs">Isolated testing only: eligible reviewers can reject, makers can cancel, and eligible template and campaign reviewers can approve. Send, retry and settings approvals require the dedicated in-process test harness; the ordinary gateway denies them. Campaign publication remains blocked.</p>}
+      {isWhtAction(approval.action)&&<p role="status" className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs">WHT writes are restricted to explicitly enabled isolated synthetic testing. Do not treat this request as approved.</p>}
+
 
       {/*
         THE INDEPENDENT AUTHORIZATION STATEMENT.
@@ -1030,6 +1052,7 @@ function ApprovalDetailPanel({
         fact, because the absence of a checker is the governance model, not missing
         data.
       */}
+      {approvalAuthorization(approval)==="SUPER_ADMIN_SINGLE_ACTOR" && <p className="mb-3 text-sm">This request is recorded under SA-FULL-AUTHORITY-V1. Only its eligible Super Admin maker may decide it, subject to the required verification, permissions and step-up.</p>}
       {independent && (
         <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3">
           <p className="flex items-center gap-1.5 text-sm font-extrabold text-sky-900">
@@ -1090,7 +1113,8 @@ function ApprovalDetailPanel({
       />
 
       {approval.action === "ROLE_DEFINITION_CHANGE" && approval.details && <div className="mt-4 rounded border border-star-200 p-3 text-xs"><p className="font-bold">Role permission change from backend</p>{([ ["Added permissions", "added"], ["Removed permissions", "removed"], ["Base version", "baseVersion"], ["Expected effective version", "expectedEffectiveVersion"], ["Effective-version binding", "effectiveVersionBinding"] ] as const).map(([label,key]) => { const value = approval.details?.[key]; return <p key={key}>{label}: {value === undefined ? "Not available" : value === null ? "None" : Array.isArray(value) ? value.join(", ") || "None" : String(value)}</p>; })}</div>}
-      {approval.details && Object.keys(approval.details).length > 0 && (
+      <A89ApprovalReview approval={approval}/>
+      {!isA89ApprovalAction(approval.action) && approval.details && Object.keys(approval.details).length > 0 && (
         <div className="mt-4 rounded-lg border border-star-200 bg-[#f9fbf8] p-3">
           <p className="text-[11px] font-extrabold uppercase tracking-wide text-star-muted">Requested change</p>
           <dl className="mt-1 grid gap-1 sm:grid-cols-2">
@@ -1103,6 +1127,15 @@ function ApprovalDetailPanel({
           </dl>
         </div>
       )}
+
+      {verificationNeeded&&proposalUI()&&approval.status==="PENDING"&&<>
+        {whtVerificationNeeded&&!permissions.includes("finance.read")?<p role="status">Finance read permission is required to view verification status. Approval is unavailable.</p>:verification.status==="loading"&&<p>Loading verification status…</p>}
+        {(verification.status==="error"||verification.status==="unavailable")&&(verification.error?.code==="VERIFICATION_NOT_APPLICABLE"?
+          <p role="status">The service reports that independent verification is not applicable. Decision eligibility is checked separately.</p>:
+          <p role="alert">Verification status unavailable. Approval remains disabled.</p>)}
+        {verification.status==="ready"&&verification.value&&!whtVerificationNeeded&&<MoneyFlowVerification051 approval={approval} actor={actor} permissions={permissions} status={verification.value} onChanged={verification.retry}/>}
+        {verification.status==="ready"&&verification.value&&whtVerificationNeeded&&<MoneyFlowVerification051 approval={approval} actor={actor} permissions={permissions} status={verification.value} onChanged={verification.retry}/>}
+      </>}
 
       {/* ── Decisions ─────────────────────────────────────────────────── */}
       {/*
@@ -1174,7 +1207,7 @@ function ApprovalDetailPanel({
             answer to "may this viewer withdraw this?", and it is the only thing that
             should gate the button.
           */}
-          {approval.viewer.canCancel && (!financial || (proposalUI() && financialCancel(approval,actor))) && (
+          {(!isA89ApprovalAction(approval.action) || (isolatedApprovalHarness && !!a89CheckerIntent(approval,"cancel",actor,permissions,approval.etag,"{}"))) && (!isA7ApprovalAction(approval.action) || !!a7CheckerIntent(approval,"cancel",actor,permissions,approval.etag,"{}")) && approval.viewer.canCancel && (!financial || (proposalUI() && financialCancel(approval,actor,permissions))) && (
             <div className="mt-2">
               {cancelUncertain ? (
                 /*
@@ -1188,8 +1221,7 @@ function ApprovalDetailPanel({
                   <p className="text-xs font-extrabold text-amber-900">Cancellation not confirmed</p>
                   <p className="mt-1 text-[11px] leading-4 text-amber-900">
                     The request may or may not have been cancelled. Cancellation cannot be retried from here because
-                    it has no replay protection. Reload this request to see its current status; if it is still pending
-                    you can cancel it again.
+                    it has no replay protection. Reload this request to see its current status. For A7, a pending result does not prove the earlier cancellation is no longer in flight.
                   </p>
                   <button
                     type="button"
@@ -1316,12 +1348,12 @@ function DecisionDialog({
     }
     if(submitLock.current)return;
     submitLock.current=true;
-    if(kind==="approve"&&THREE_PERSON.has(String(approval.action))){
+    if(kind==="approve"&&(THREE_PERSON.has(String(approval.action))||whtRequiresIndependentVerification070(approval.action))){
       try {
         const fresh=await readA45One<unknown>(A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}));
         if(!live.current || currentDecision.current.id!==approval.id || currentDecision.current.version!==approval.version || currentDecision.current.actor!==actor){submitLock.current=false;return;}
-        if(!hasIndependentVerification051(fresh,approval,actor)){submitLock.current=false;onError(blockedIntentView("Independent verification is missing, stale, or belongs to an ineligible actor. Reload before approving."));return;}
-      } catch {submitLock.current=false;if(live.current)onError(blockedIntentView("Independent verification could not be confirmed. Nothing was sent."));return;}
+        if(!(isWhtAction(approval.action)?hasIndependentWhtVerification070(fresh,approval,actor):hasIndependentVerification051(fresh,approval,actor))){submitLock.current=false;onError(blockedIntentView("Required verification is missing, stale, or belongs to an ineligible actor. Reload before approving."));return;}
+      } catch {submitLock.current=false;if(live.current)onError(blockedIntentView("Required verification could not be confirmed. Nothing was sent."));return;}
     }
     try {
       idempotency.markTransmitted(reservation);
@@ -1353,7 +1385,7 @@ function DecisionDialog({
               approvalId: approval.id,
             });
 
-      if (!decided.ok) {
+      if (!decided.ok || (approvalAuthorization(approval)==="SUPER_ADMIN_SINGLE_ACTOR" && !singleActorDecisionConfirmed(result.data,approval,actor))) {
         idempotency.settle("uncertain", reservation);
         onUncertain({
           code: "DECISION_UNCONFIRMED",

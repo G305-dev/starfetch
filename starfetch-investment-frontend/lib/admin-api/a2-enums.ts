@@ -53,7 +53,7 @@ export const APPROVAL_ACTIONS = [
 ] as const;
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
 
-export const DECISION_MODES = ["MAKER_CHECKER", "INDEPENDENT_AUTHORIZATION"] as const;
+export const DECISION_MODES = ["MAKER_CHECKER", "INDEPENDENT_AUTHORIZATION", "SUPER_ADMIN_SINGLE_ACTOR"] as const;
 export type DecisionMode = (typeof DECISION_MODES)[number];
 
 /** The eight security-event categories. `APPROVALS` is deliberately absent. */
@@ -87,6 +87,7 @@ export type ActionState = (typeof ACTION_STATES)[number];
 /** `blockedReason` — why the viewer cannot approve or reject. */
 export const BLOCKED_REASONS = [
   "SELF_APPROVAL",
+  "SUPER_ADMIN_SINGLE_ACTOR_REQUIRED",
   "AFFECTED_PARTY",
   "MISSING_PERMISSION",
   "NOT_PENDING",

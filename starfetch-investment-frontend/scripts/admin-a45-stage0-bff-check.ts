@@ -30,6 +30,13 @@ async function main(){
   assert.equal(seen.get("cookie"),"__Host-sf_admin_session=stage0-session");
   assert.equal(seen.get("origin"),null);
   assert.equal(seen.get("x-sf-origin-verify"),null);
+  // The BFF now performs an authoritative signed verification-status lookup before verification.
+  // This is synthetic non-WHT classification data; the original fixture response
+  // and all its status/body/header assertions remain unchanged.
+  if(init?.method==="GET"&&selected?.operation==="POST /money-flow-verifications"&&/\/money-flow-verifications\/[a-f0-9-]{36}$/i.test(seenPath)){
+   const approvalId=seenPath.split("/").pop();
+   return new Response(JSON.stringify({data:{approvalRequestId:approvalId,action:"INVESTMENT_REDEMPTION"},meta:{requestId:"synthetic-preflight"}}),{status:200,headers:{"content-type":"application/json"}});
+  }
   return new Response(JSON.stringify(selected.response),{status:selected.status,headers:{"content-type":"application/json","set-cookie":"investor=never-relay; Path=/; Secure"}});
  }) as typeof fetch;
  const requestFor=(f:any,patch:Record<string,string|null>={},bodyOverride?:any)=>{
@@ -60,7 +67,7 @@ async function main(){
     selected=structuredClone(f);selected.response.data.funding.amountMinor="25000000";
     const bad=await requestFor(f).run();assert.equal(bad.status,502,"previous inconsistent response rejected");selected=f;
    }
-   assert.equal(calls,before+(f.file==="getInvestment.200.partially-redeemed.json"?2:1),f.file);
+   assert.equal(calls,before+(f.file==="getInvestment.200.partially-redeemed.json"?2:1)+(q.op.id==="moneyFlowVerify"?1:0),f.file);
    assert.equal(seenPath,"/api/v1/admin"+q.routePath,f.file);
    assert.equal(!!seen?.get("idempotency-key"),q.op.idempotency==="required",f.file);
    assert.equal(!!seen?.get("if-match"),q.op.ifMatch==="required",f.file);

@@ -1,0 +1,3 @@
+/** Explicitly opted-in test harness. Application pages never pass isolatedApprovalHarness. */
+import * as React from 'react';import {createRoot} from 'react-dom/client';import {ApprovalCenterLive} from '../../components/admin/a2/ApprovalCenterLive';import {ViewerPermissionsProvider} from '../../components/admin/live/ViewerPermissions';
+createRoot(document.getElementById('root')!).render(<ViewerPermissionsProvider staffId="00000000-0000-4000-8000-000000000999" permissions={['approvals.read','documents.read','documents.download.approve','reports.export.approve','audit.export.approve','settings.change.approve']}><ApprovalCenterLive actorStaffId="00000000-0000-4000-8000-000000000999" isolatedApprovalHarness /></ViewerPermissionsProvider>);

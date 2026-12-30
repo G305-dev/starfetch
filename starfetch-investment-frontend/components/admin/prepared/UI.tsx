@@ -14,7 +14,7 @@
  * broken and not look functional.
  */
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useId, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -125,7 +125,7 @@ export function PreparedAction({
   disabled?: boolean;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "disabled">) {
   const inert = !isContractLive(contract);
-  const id = useRef(`inert-${Math.random().toString(36).slice(2, 9)}`).current;
+  const id = useId();
   return (
     <>
       <button

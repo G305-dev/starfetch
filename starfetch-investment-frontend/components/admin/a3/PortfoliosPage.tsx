@@ -89,7 +89,7 @@ export function PortfoliosPage() {
         <LimitationNote>
           <strong>Read-only.</strong> Nothing in this section changes a portfolio. Attaching an unattached portfolio is
           done in <strong>Account quarantine</strong> on the Investors page, where it becomes a maker request for a
-          different staff member to approve.
+          backend-eligible actor to approve.
         </LimitationNote>
 
         <div className="mt-3 flex flex-wrap items-end gap-3">
