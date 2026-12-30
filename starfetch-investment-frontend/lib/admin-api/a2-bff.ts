@@ -86,6 +86,7 @@ import { isWhtStepUpOperation } from "./step-up-registry";
 import { whtSyntheticWriteAllowed } from "./wht-synthetic-gate";
 import {guardWhtApprovalWrite} from "./wht-approval-write-preflight";
 import {isWhtAction} from "./wht-070-contract";
+import {approvalAuthorization} from "./approval-authorization";
 import {validateApproval} from "./a2-validate";
 import {validWhtApprovalDetails070} from "./operational-contract-validate";
 
@@ -324,7 +325,7 @@ export async function handleA2Request(
   if(whtDecision){
     const previous=validateApproval(whtDecision.approval),next=validateApproval(result.json&&typeof result.json==="object"?(result.json as {data?:unknown}).data:undefined);
     let reason:unknown;try{reason=(JSON.parse(whtDecision.bodyText) as {reason?:unknown}).reason}catch{return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed.")}
-    if(result.status!==200||!previous.ok||!next.ok||next.value.id!==previous.value.id||next.value.action!==previous.value.action||next.value.target?.id!==previous.value.target?.id||next.value.target?.version!==previous.value.target?.version||next.value.maker?.staffId!==previous.value.maker?.staffId||next.value.version<=previous.value.version||next.value.status!==(whtDecision.kind==="approve"?"APPROVED":whtDecision.kind==="reject"?"REJECTED":"CANCELLED")||(whtDecision.kind!=="cancel"&&(next.value.checker?.staffId!==whtDecision.actor||next.value.decisionReason!==reason))||!validWhtApprovalDetails070(next.value.details,String(next.value.action)))return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload before acting.");
+    if(result.status!==200||!previous.ok||!next.ok||approvalAuthorization(next.value)!==approvalAuthorization(previous.value)||next.value.id!==previous.value.id||next.value.action!==previous.value.action||next.value.target?.id!==previous.value.target?.id||next.value.target?.version!==previous.value.target?.version||next.value.maker?.staffId!==previous.value.maker?.staffId||next.value.version<=previous.value.version||next.value.status!==(whtDecision.kind==="approve"?"APPROVED":whtDecision.kind==="reject"?"REJECTED":"CANCELLED")||(whtDecision.kind!=="cancel"&&(next.value.checker?.staffId!==whtDecision.actor||next.value.decisionReason!==reason))||!validWhtApprovalDetails070(next.value.details,String(next.value.action)))return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload before acting.");
   }
   if(a89Intent && (result.status!==200 || !result.json || typeof result.json!=="object" || !a89DecisionReceiptMatches((result.json as {data?:unknown}).data,a89Intent))) return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload the approval before acting.");
   if(a7Intent && (result.status!==200 || !result.json || typeof result.json!=="object" || !a7DecisionReceiptMatches((result.json as {data?:unknown}).data,a7Intent))) return fail(502,"INVALID_RESPONSE","The decision outcome could not be confirmed. Reload the approval before acting.");

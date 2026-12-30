@@ -1,3 +1,4 @@
+import {matchesDecisionActor} from "./approval-authorization";
 /**
  * Closed in-memory test transport. No socket, fetch, dispatch queue or provider.
  * The HTTP gateway never constructs one; callers must explicitly inject an instance.
@@ -25,7 +26,7 @@ export function createA7InProcessTransport(seed:{approval:Row;session:Row;stepUp
   if(method!=="POST"||!url.pathname.endsWith(`/approvals/${id}/approve`))return bad(404,"NOT_FOUND");
   const key=h.get("idempotency-key"),actor=session.staffId;if(!key||typeof actor!=="string")return bad(403,"FORBIDDEN");const previous=ledger.get(`${actor}:${key}`);if(previous)return previous.body===body?Response.json({data:structuredClone(previous.response)}):bad(422,"IDEMPOTENCY_KEY_REUSED");
   if(approval.status!=="PENDING"||approval.etag!==h.get("if-match"))return bad(409,"RESOURCE_VERSION_STALE");
-  if(!row(approval.maker)||approval.maker.staffId===actor||!Array.isArray(session.permissions)||!session.permissions.includes(approval.requiredCheckerPermission)||session.mfaVerified!==true||!row(approval.viewer)||approval.viewer.canApprove!==true)return bad(403,"FORBIDDEN");
+  if(!row(approval.maker)||!matchesDecisionActor(approval,actor)||!Array.isArray(session.permissions)||!session.permissions.includes(approval.requiredCheckerPermission)||session.mfaVerified!==true||!row(approval.viewer)||approval.viewer.canApprove!==true)return bad(403,"FORBIDDEN");
   if(spent||h.get("x-sf-step-up")!==seed.stepUpToken||body!==seed.authorizedBody)return bad(403,"STEP_UP_INVALID");
   let parsed:unknown;try{parsed=JSON.parse(body)}catch{return bad(400,"VALIDATION_FAILED")}if(!row(parsed))return bad(400,"VALIDATION_FAILED");spent=true;
   const next=structuredClone(approval);next.status="APPROVED";next.version=Number(approval.version)+1;next.etag=`"${next.version}"`;next.checker={kind:"STAFF",staffId:actor,displayName:"Test checker"};next.decisionReason=typeof parsed.reason==="string"?parsed.reason:null;next.decidedAt=new Date().toISOString();next.executedAt=next.decidedAt;if(row(next.viewer)){next.viewer.canApprove=false;next.viewer.canReject=false;next.viewer.canCancel=false}approval=next;ledger.set(`${actor}:${key}`,{body,response:structuredClone(next)});return Response.json({data:structuredClone(next)});

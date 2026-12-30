@@ -1,3 +1,4 @@
+import {isMakerDecisionMode} from "./approval-authorization";
 /** Synthetic-only WHT writes. No money action is activated in production. */
 import {NextResponse,type NextRequest} from "next/server";
 import {adminBffHostDenial,STAFF_CSRF_HEADER} from "@/lib/admin/host-policy";
@@ -39,6 +40,6 @@ export async function handleWhtWrite(request:NextRequest,segments:readonly strin
  const expectedStatus=match.id===WHT_PREPARE?201:202;if(result.status!==expectedStatus||!validOperationalResponse("a45",id,result.status,result.json)||!row(result.json)||!row(result.json.data))return fail(502,"INVALID_RESPONSE","The service response could not be confirmed.");
  const d=result.json.data;
  if(match.id===WHT_PREPARE){if(d.status!=="DRAFT"||d.amountMinor!==body.expectedAmountMinor||d.scheduleHash!==body.expectedScheduleHash||d.currency!==body.currency||d.periodStart!==body.periodStart||d.periodEnd!==body.periodEnd||d.whtPolicyCode!==body.whtPolicyCode||d.authorityCode!==body.authorityCode||d.clearingAccountCode!==body.clearingAccountCode)return fail(502,"INVALID_RESPONSE","The draft could not be confirmed.");return NextResponse.json(result.json,{status:201,headers:NO_STORE});}
- if(!isWhtAction(body.action)||d.status!=="PENDING"||d.action!==body.action||!row(d.target)||d.target.type!=="wht_remittance_batch"||d.target.id!==match.params.batchId||d.target.version!==Number(version!.slice(1,-1))||d.requiredMakerPermission!==WHT_ACTIONS[body.action].maker||d.requiredCheckerPermission!==WHT_ACTIONS[body.action].checker||!row(d.maker)||typeof d.maker.staffId!=="string"||!row(result.json.meta))return fail(502,"INVALID_RESPONSE","The approval receipt could not be confirmed.");
+ if(!isWhtAction(body.action)||!isMakerDecisionMode(d)||d.status!=="PENDING"||d.action!==body.action||!row(d.target)||d.target.type!=="wht_remittance_batch"||d.target.id!==match.params.batchId||d.target.version!==Number(version!.slice(1,-1))||d.requiredMakerPermission!==WHT_ACTIONS[body.action].maker||d.requiredCheckerPermission!==WHT_ACTIONS[body.action].checker||!row(d.maker)||typeof d.maker.staffId!=="string"||!row(result.json.meta))return fail(502,"INVALID_RESPONSE","The approval receipt could not be confirmed.");
  return NextResponse.json({data:{id:d.id,status:d.status,action:d.action,makerStaffId:d.maker.staffId},meta:{requestId:result.json.meta.requestId}},{status:202,headers:NO_STORE});
 }

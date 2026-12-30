@@ -55,6 +55,7 @@ import { serializeA2Body, approveRequiresIdentity } from "@/lib/admin-api/a2-bod
 import type { ApprovalPage, ApprovalView } from "@/lib/admin-api/a2-contracts";
 import { validateApproval, validatePage } from "@/lib/admin-api/a2-validate";
 import { formatMinor } from "@/lib/admin-api/a45-money";
+import { approvalAuthorization, matchesDecisionActor, singleActorDecisionConfirmed } from "@/lib/admin-api/approval-authorization";
 import { checkApproved, checkRejected, checkCancelled } from "@/lib/admin-api/a2-mutation-results";
 import { reconcileUncertain, decisionAfterReconcile, cancellationAfterReconcile } from "@/lib/admin-api/a2-uncertainty";
 import type { Reservation } from "@/lib/admin-api/a2-intent-adapter";
@@ -78,6 +79,7 @@ const approvalActionLabel=(key:string)=>isFinancialApproval(key)?labels[key]:leg
 function blockedCopy(reason: string | null | undefined, requiredPermission?: string): string {
   switch (reason) {
     case "INDEPENDENT_ACTOR_REQUIRED": return "A different authorised checker must approve. An eligible independent checker may reject.";
+    case "SUPER_ADMIN_SINGLE_ACTOR_REQUIRED": return "Only the eligible Super Admin who made this request can decide it.";
     case "SELF_APPROVAL": return "You made this request";
     case "AFFECTED_PARTY": return "This request concerns you";
     case "MISSING_PERMISSION": return `Needs ${requiredPermission ?? "a permission you do not hold"}`;
@@ -709,7 +711,7 @@ export function ApprovalCenterLive({ actorStaffId, isolatedApprovalHarness=false
         <div className="space-y-5">
           <A2Section
             title={tab === "pending" ? "Pending decisions" : "All requests"}
-            description="Decisions are maker–checker unless the row says independent authorization."
+            description="Each request follows its recorded decision mode and backend eligibility."
             actions={
               <button type="button" className={secondary} onClick={refreshAll}>
                 <RefreshCw size={13} aria-hidden="true" /> Refresh
@@ -998,8 +1000,14 @@ export function ApprovalDetailPanel({
   const decisionAllowed=(kind:"approve"|"reject")=>isA89ApprovalAction(approval.action) ? isolatedApprovalHarness && !!a89CheckerIntent(approval,kind,actor,permissions,approval.etag,"{}") : financial
     ? proposalUI()&&financialDecision(approval,scope,actor,kind,verification.status==="ready"?verification.value:undefined,permissions)&&permissions.includes(approval.requiredCheckerPermission??"")
     : isA7ApprovalAction(approval.action) ? !!a7CheckerIntent(approval,kind,actor,permissions,approval.etag,"{}",isolatedApprovalHarness) : ALL_APPROVAL_ACTIONS.includes(approval.action);
-  const canApprove=approval.viewer.canApprove&&decisionAllowed("approve");
-  const canReject=approval.viewer.canReject&&decisionAllowed("reject");
+  const actorEligible=(kind:"approve"|"reject")=>{
+    if(!matchesDecisionActor(approval,actor))return false;
+    if(approvalAuthorization(approval)!=="SUPER_ADMIN_SINGLE_ACTOR")return true;
+    const b=approval.viewer.stepUp?.[kind];
+    return !!approval.requiredCheckerPermission&&permissions.includes(approval.requiredCheckerPermission)&&b?.operation===`governance.${kind}`&&b.targetType==="admin_approval_request"&&b.targetId===approval.id&&b.targetVersion===approval.version;
+  };
+  const canApprove=approval.viewer.canApprove&&actorEligible("approve")&&decisionAllowed("approve");
+  const canReject=approval.viewer.canReject&&actorEligible("reject")&&decisionAllowed("reject");
   const independent = approval.decisionMode === "INDEPENDENT_AUTHORIZATION";
   const authorizerName =
     (approval.authorizer && "displayName" in approval.authorizer ? approval.authorizer.displayName : undefined) ??
@@ -1044,6 +1052,7 @@ export function ApprovalDetailPanel({
         fact, because the absence of a checker is the governance model, not missing
         data.
       */}
+      {approvalAuthorization(approval)==="SUPER_ADMIN_SINGLE_ACTOR" && <p className="mb-3 text-sm">This request is recorded under SA-FULL-AUTHORITY-V1. Only its eligible Super Admin maker may decide it, subject to the required verification, permissions and step-up.</p>}
       {independent && (
         <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3">
           <p className="flex items-center gap-1.5 text-sm font-extrabold text-sky-900">
@@ -1343,8 +1352,8 @@ function DecisionDialog({
       try {
         const fresh=await readA45One<unknown>(A45_PATH("moneyFlowVerification",{approvalRequestId:approval.id}));
         if(!live.current || currentDecision.current.id!==approval.id || currentDecision.current.version!==approval.version || currentDecision.current.actor!==actor){submitLock.current=false;return;}
-        if(!(isWhtAction(approval.action)?hasIndependentWhtVerification070(fresh,approval,actor):hasIndependentVerification051(fresh,approval,actor))){submitLock.current=false;onError(blockedIntentView("Independent verification is missing, stale, or belongs to an ineligible actor. Reload before approving."));return;}
-      } catch {submitLock.current=false;if(live.current)onError(blockedIntentView("Independent verification could not be confirmed. Nothing was sent."));return;}
+        if(!(isWhtAction(approval.action)?hasIndependentWhtVerification070(fresh,approval,actor):hasIndependentVerification051(fresh,approval,actor))){submitLock.current=false;onError(blockedIntentView("Required verification is missing, stale, or belongs to an ineligible actor. Reload before approving."));return;}
+      } catch {submitLock.current=false;if(live.current)onError(blockedIntentView("Required verification could not be confirmed. Nothing was sent."));return;}
     }
     try {
       idempotency.markTransmitted(reservation);
@@ -1376,7 +1385,7 @@ function DecisionDialog({
               approvalId: approval.id,
             });
 
-      if (!decided.ok) {
+      if (!decided.ok || (approvalAuthorization(approval)==="SUPER_ADMIN_SINGLE_ACTOR" && !singleActorDecisionConfirmed(result.data,approval,actor))) {
         idempotency.settle("uncertain", reservation);
         onUncertain({
           code: "DECISION_UNCONFIRMED",

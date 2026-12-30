@@ -95,6 +95,7 @@ export function DecisionModePill({ mode }: { mode: string }) {
   if (mode === "INDEPENDENT_AUTHORIZATION") {
     return <StatusPill tone="info">Independent authorization</StatusPill>;
   }
+  if (mode === "SUPER_ADMIN_SINGLE_ACTOR") return <StatusPill tone="info">Super Admin single actor</StatusPill>;
   return <StatusPill tone="neutral">Maker–checker</StatusPill>;
 }
 

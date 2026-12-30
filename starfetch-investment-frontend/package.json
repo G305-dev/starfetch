@@ -92,6 +92,7 @@
         "test:admin-a45:wht-prepare": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-prepare-intent-check.ts && node scripts/run-a2-strict-typescript-check.cjs scripts/wht-prepare-signed-check.ts",
         "test:admin-a45:wht-prepare-browser": "node tests/a45/wht-prepare-browser.cjs",
         "test:admin-a45:wht-change-policy": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-change-policy-070-check.ts",
+        "test:admin-m32": "node scripts/run-a2-strict-typescript-check.cjs scripts/admin-m32-authority-check.ts && node scripts/run-a7-tsx-check.cjs scripts/a7-checker-ui-check.tsx && node scripts/run-a7-tsx-check.cjs scripts/a7-checker-signed-check.ts && node scripts/run-a7-tsx-check.cjs scripts/a89-checker-inprocess-check.ts && node scripts/run-a7-tsx-check.cjs scripts/wht-verification-post-synthetic-check.ts",
         "test:admin-a45:wht-change-bff": "node scripts/run-a2-strict-typescript-check.cjs scripts/wht-change-signed-check.ts"
     },
     "dependencies": {

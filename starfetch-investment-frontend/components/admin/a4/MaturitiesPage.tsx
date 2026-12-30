@@ -83,7 +83,7 @@ export function MaturitiesPage() {
     >
       <Limitation>
         No maturity is settled by this console and no payable amount is calculated here. Settlement is
-        requested for independent approval and recorded through a settlement journal, only when the service offers the
+        requested for approval and recorded through a settlement journal, only when the service offers the
         action. It is not a bank payout.
       </Limitation>
 

@@ -1,3 +1,4 @@
+import {isMakerDecisionMode} from "./approval-authorization";
 /** Explicit 0.6.0-a6a7 maker-approval policy. No route registration or authorization grant. */
 import {validateApproval} from "./a2-validate";
 import {validA67Response} from "./a67-response-semantics";
@@ -18,7 +19,7 @@ export function a7ApprovalDetailEligible(action:A7ApprovalAction,value:unknown,p
  return true;
 }
 export function a7ApprovalReceiptMatches(action:A7ApprovalAction,value:unknown,targetId:string,etag:string,actor:string,reason:string):boolean{
- const p=A7_APPROVAL_POLICIES[action];if(!validA67Response(p.operation,202,value)||!row(value)||!row(value.data))return false;const d=value.data;return d.action===action&&d.status==="PENDING"&&d.decisionMode==="MAKER_CHECKER"&&d.checker===null&&row(d.maker)&&d.maker.kind==="STAFF"&&d.maker.staffId===actor&&row(d.target)&&d.target.type===p.targetType&&d.target.id===targetId&&d.target.version===Number(etag.slice(1,-1))&&d.requiredMakerPermission===p.maker&&d.requiredCheckerPermission===p.checker&&row(d.details)&&d.details.action===action;
+ const p=A7_APPROVAL_POLICIES[action];if(!validA67Response(p.operation,202,value)||!row(value)||!row(value.data))return false;const d=value.data;return d.action===action&&d.status==="PENDING"&&isMakerDecisionMode(d)&&d.checker===null&&row(d.maker)&&d.maker.kind==="STAFF"&&d.maker.staffId===actor&&row(d.target)&&d.target.type===p.targetType&&d.target.id===targetId&&d.target.version===Number(etag.slice(1,-1))&&d.requiredMakerPermission===p.maker&&d.requiredCheckerPermission===p.checker&&row(d.details)&&d.details.action===action;
 }
 /** A backend-provided approval id is a lookup hint, not proof of a replay. */
 export function a7ApprovalReference(action:A7ApprovalAction,value:unknown,parentId:string,targetId:string):string|null{
@@ -33,5 +34,5 @@ export function a7ApprovalReference(action:A7ApprovalAction,value:unknown,parent
 }
 /** Recheck action, actor, original version and reason on the signed approval read. */
 export function a7ApprovalReplayCandidate(action:A7ApprovalAction,value:unknown,approvalId:string,targetId:string,etag:string,actor:string,_reason:string):boolean{
- const p=A7_APPROVAL_POLICIES[action];if(!row(value)||!row(value.data))return false;const d=value.data;return validateApproval(d).ok&&d.id===approvalId&&d.action===action&&["PENDING","APPROVED","REJECTED","CANCELLED","EXPIRED","STALE"].includes(String(d.status))&&d.decisionMode==="MAKER_CHECKER"&&row(d.maker)&&d.maker.kind==="STAFF"&&d.maker.staffId===actor&&row(d.target)&&d.target.type===p.targetType&&d.target.id===targetId&&d.target.version===Number(etag.slice(1,-1))&&d.requiredMakerPermission===p.maker&&d.requiredCheckerPermission===p.checker&&row(d.details)&&d.details.action===action;
+ const p=A7_APPROVAL_POLICIES[action];if(!row(value)||!row(value.data))return false;const d=value.data;return validateApproval(d).ok&&d.id===approvalId&&d.action===action&&["PENDING","APPROVED","REJECTED","CANCELLED","EXPIRED","STALE"].includes(String(d.status))&&isMakerDecisionMode(d)&&row(d.maker)&&d.maker.kind==="STAFF"&&d.maker.staffId===actor&&row(d.target)&&d.target.type===p.targetType&&d.target.id===targetId&&d.target.version===Number(etag.slice(1,-1))&&d.requiredMakerPermission===p.maker&&d.requiredCheckerPermission===p.checker&&row(d.details)&&d.details.action===action;
 }

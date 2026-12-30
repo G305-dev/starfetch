@@ -211,6 +211,8 @@ const COPY: Record<string, { message: string; kind: A2ErrorKind; action?: string
    */
   ACTION_BLOCKED: {message:"A business rule blocks this action.",kind:"conflict",action:"Review the blockers and refresh the record."},
   STATEMENT_ALREADY_IMPORTED: {message:"This statement has already been imported.",kind:"conflict",action:"Open the existing statement."},
+  SUPER_ADMIN_SINGLE_ACTOR_INITIATOR_MISMATCH: {message:"The original initiator does not match the recorded single-actor request.",kind:"rejected"},
+  SUPER_ADMIN_SINGLE_ACTOR_REQUIRED: {message:"Only the eligible Super Admin who made this request may perform this step.",kind:"rejected"},
   INDEPENDENT_ACTOR_REQUIRED: {message:"A different person must perform this step.",kind:"rejected"},
   ACCOUNT_ACTION_BLOCKED: {
     message: "The backend refused this action because a business rule is not met.",

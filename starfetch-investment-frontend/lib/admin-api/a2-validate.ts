@@ -1,3 +1,4 @@
+import {approvalAuthorization} from "./approval-authorization";
 import {isA89ApprovalAction,validA89ApprovalDetails} from "./a89-step-up-policy";
 import {isWhtAction} from "./wht-070-contract";
 import {validWhtApprovalDetails070} from "./operational-contract-validate";
@@ -171,7 +172,7 @@ export function validateApproval(value: unknown): Validated<ApprovalView> {
   if (typeof value.status !== "string" || !(APPROVAL_STATUSES as readonly string[]).includes(value.status)) {
     return bad("approval status is not one of the six contract statuses");
   }
-  if (value.decisionMode !== "MAKER_CHECKER" && value.decisionMode !== "INDEPENDENT_AUTHORIZATION") {
+  if (!approvalAuthorization(value)) {
     return bad("approval decisionMode is not a contract value");
   }
   if (isA89ApprovalAction(value.action) && !validA89ApprovalDetails(value.details,value.action))

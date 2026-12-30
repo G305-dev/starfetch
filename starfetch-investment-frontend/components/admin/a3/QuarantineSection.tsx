@@ -469,7 +469,7 @@ export function QuarantineDetail({ record, onChanged }: { record: QuarantineReco
         ) : (
           <>
             <p className="mt-1 text-[11px] leading-4 text-star-muted">
-              A resolution is a REQUEST: a different staff member decides it in the Approval Center. The backend validates
+              A resolution is a REQUEST: an eligible actor decides it in the Approval Center under the recorded authorization policy. The backend validates
               the target it is given; this page does not claim to have verified ownership eligibility itself.
             </p>
             <p className="mt-1 text-[11px] leading-4 text-star-muted">

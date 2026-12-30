@@ -516,7 +516,7 @@ function AccountActions({
           ...(flow === "amend" ? ([["New display name", displayName.trim() === "" ? "(cleared)" : displayName.trim()]] as Array<[string, string]>) : []),
           ...(reasonCode ? ([["Reason code", humanise(reasonCode)]] as Array<[string, string]>) : []),
         ]}
-        consequence="This submits a maker request. Nothing changes until a different eligible staff member approves it in the Approval Center."
+        consequence="This submits a maker request. Nothing changes until an eligible actor approves it in the Approval Center under the backend-recorded decision mode."
         onAuthorized={(outcome) => {
           setPendingStepUp(null);
           setFlow(null);
@@ -740,7 +740,7 @@ function BankDetailsSection({
           ) : (
             <p className="rounded-lg border border-dashed border-star-200 p-4 text-xs text-star-muted">
               This account has no current bank record. Activation requires a VERIFIED record, so it cannot be activated
-              until an approved bank-details change has been adopted from the investor&apos;s source and independently
+              until an approved bank-details change has been adopted from the investor&apos;s source and
               verified.
             </p>
           )}
@@ -947,8 +947,7 @@ function BankChangeControl({
         This is guidance only. It does not suspend anything, it does not enable
         adoption, and it does not predict what the backend will allow once suspended
         — it names the sequence and points at the existing, separately-approved
-        controls. Every step still needs its own request, checker and (for the
-        adoption) an independent verifier.
+        controls. Every step still needs its own approval or verification; the backend determines actor eligibility under the recorded mode.
       */}
       {action?.state === "BLOCKED" &&
         normalizeBlockers(action.blockers).map((b) => b.code).includes("ACCOUNT_MUST_BE_SUSPENDED_FOR_BANK_CHANGE") && (
@@ -962,8 +961,8 @@ function BankChangeControl({
             </p>
             <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-[11px] leading-4 text-amber-900">
               <li>Request suspension of this account, and have a checker approve it.</li>
-              <li>Request the bank-details change, and have a different checker approve it.</li>
-              <li>A third staff member independently verifies the new details.</li>
+              <li>Request the bank-details change, and have an eligible actor approve it.</li>
+              <li>Under standard maker–checker, a third staff member independently verifies the new details. For single-actor requests the backend determines whether the original maker may verify.</li>
               <li>Request reactivation, and have a checker approve it.</li>
             </ol>
             <p className="mt-1.5 text-[11px] leading-4 text-amber-900">
@@ -976,7 +975,7 @@ function BankChangeControl({
       {mutation.phase === "submitted" && (
         <p role="status" className="mt-3 rounded-lg border border-star-200 bg-star-50 p-3 text-xs text-star-900">
           Submitted for approval. The bank record is <strong>not</strong> replaced yet: a checker must approve the change,
-          and then a THIRD staff member must independently verify the new record against documentary evidence.
+          and then a backend-eligible verifier must check the new record against documentary evidence.
         </p>
       )}
 
@@ -1027,7 +1026,7 @@ function BankChangeControl({
           ["Adopts", details.source.state !== "OK" ? "the investor's source" : showIdentity ? `${details.source.bankName} ${details.source.accountNumberMasked}` : "the investor's source record (identity hidden for your role)"],
           ["Account version", `"${details.accountVersion}"`],
         ]}
-        consequence="This submits a maker request. A checker approves it, and a third independent staff member must then verify the new bank record before it can be used for activation."
+        consequence="This submits a maker request. Approval and evidence verification are both required before the new bank record can be used for activation. The backend determines eligible actors."
         onAuthorized={(outcome) => {
           setPendingStepUp(false);
           setOpen(false);
@@ -1228,7 +1227,7 @@ function BankRecordRow({ record, onChanged }: { record: BankRecord; onChanged: (
 
       {open && (
         <div className="mt-3 rounded-lg border border-star-200 p-3">
-          <h4 className="text-xs font-extrabold text-star-900">Independent verification</h4>
+          <h4 className="text-xs font-extrabold text-star-900">Evidence verification</h4>
           <p className="mt-1 text-[11px] leading-4 text-star-muted">
             This records that YOU checked documentary evidence for these details. It is not an approval, and it is not an
             external bank confirmation. You must be neither the person who requested the change nor the person who approved
@@ -1286,7 +1285,7 @@ function BankRecordRow({ record, onChanged }: { record: BankRecord; onChanged: (
           {mutation.phase === "failed" && mutation.error && (
             <p role="alert" className="mt-2 text-xs font-bold text-red-800">
               {mutation.error.code === "SELF_APPROVAL_FORBIDDEN"
-                ? "You requested or approved this bank change, so you cannot verify it. A third, independent staff member must do so."
+                ? "The backend denied verification by this actor. Standard requests require a third, independent verifier. A recorded single-actor request is restricted to its eligible Super Admin maker."
                 : mutation.error.message}
             </p>
           )}

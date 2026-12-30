@@ -1,3 +1,4 @@
+import {approvalAuthorization} from "./approval-authorization";
 import {validSchema67} from './a67-schema-validate';
 import {A89_REVIEW_SCHEMAS} from './a89-review-schema';
 /** Closed A8/A9 step-up action/target bindings; independent of authorization. */
@@ -39,5 +40,5 @@ export function validA89ReviewBinding(approval:unknown):boolean{
 
 /** Full 0.8.1 detail envelope data, used only for an individual GET. */
 export function validA89ApprovalDetail(value:unknown):boolean{
- return validSchema67({$ref:'#/components/schemas/A8A9ApprovalDetail'},value,0,A89_REVIEW_SCHEMAS as unknown as NonNullable<Parameters<typeof validSchema67>[3]>)&&validA89ReviewBinding(value);
+ return !!approvalAuthorization(value)&&validSchema67({$ref:'#/components/schemas/A8A9ApprovalDetail'},value,0,A89_REVIEW_SCHEMAS as unknown as NonNullable<Parameters<typeof validSchema67>[3]>)&&validA89ReviewBinding(value);
 }

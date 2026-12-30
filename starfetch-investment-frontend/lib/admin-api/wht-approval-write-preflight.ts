@@ -1,3 +1,4 @@
+import {isMakerDecisionMode} from "./approval-authorization";
 import {isA89CheckerInProcess} from './a89-checker-inprocess';
 import {a89SyntheticMakerAllowed} from './a89-synthetic-maker-gate';
 import {a89CheckerIntent,type A89CheckedIntent} from './a89-checker-policy';
@@ -53,7 +54,7 @@ export async function guardWhtApprovalWrite(approvalId:string|undefined,credenti
   if(source!=="approval"||decision.kind==="verify"||decision.etag!==validated.value.etag)return failure;
   const actor=session.session.staffId,permissions=session.session.permissions;
   if(decision.kind==="cancel"){
-   const v=validated.value;if(!permissions.includes("approvals.read")||v.status!=="PENDING"||v.decisionMode!=="MAKER_CHECKER"||v.checker!==null||v.maker?.staffId!==actor||v.viewer?.canCancel!==true)return {ok:false,status:403,code:"FORBIDDEN",message:"Cancellation is not eligible for this request."};
+   const v=validated.value;if(!permissions.includes("approvals.read")||v.status!=="PENDING"||!isMakerDecisionMode(v)||v.checker!==null||v.maker?.staffId!==actor||v.viewer?.canCancel!==true)return {ok:false,status:403,code:"FORBIDDEN",message:"Cancellation is not eligible for this request."};
   }else{
    const capability=await callAdmin({operation:"capabilities",...args});if(!capability.ok)return failure;
    let verification:unknown=undefined;

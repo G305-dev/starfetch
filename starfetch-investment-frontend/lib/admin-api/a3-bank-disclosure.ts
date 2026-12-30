@@ -115,9 +115,9 @@ export function classifyBankRecord(record: BankRecordView | null | undefined): B
     return {
       code: "MISSING",
       headline:
-        "This account has no bank record. Activation requires a VERIFIED record, so one must be adopted from the investor's approved source and then independently verified.",
+        "This account has no bank record. Activation requires a VERIFIED record, so one must be adopted from the investor's approved source and then verified.",
       nextStep:
-        "Request a bank-details change (which adopts the investor's own source), then have a different staff member approve it, then a third verify it.",
+        "Request a bank-details change (which adopts the investor's own source), then obtain approval and evidence verification. Standard requests require different staff; the backend determines single-actor eligibility.",
       blocksVerification: true,
       hidden: false,
     };
@@ -184,7 +184,7 @@ export function classifyBankRecord(record: BankRecordView | null | undefined): B
   if (record.status === "VERIFIED") {
     return {
       code: "VERIFIED",
-      headline: "These bank details have been independently verified by a third staff member.",
+      headline: "These bank details have been verified by a backend-authorized staff member.",
       nextStep: null,
       blocksVerification: false,
       hidden: false,
@@ -199,8 +199,8 @@ export function classifyBankRecord(record: BankRecordView | null | undefined): B
     code: "PENDING_VERIFICATION",
     headline:
       named && masked
-        ? `These bank details (${named} · ${masked}) are awaiting independent verification by a third staff member.`
-        : "These bank details are awaiting independent verification by a third staff member.",
+        ? `These bank details (${named} · ${masked}) are awaiting verification by a backend-eligible staff member.`
+        : "These bank details are awaiting verification by a backend-eligible staff member.",
     nextStep: "A staff member who did not request the change must verify or reject them.",
     blocksVerification: false,
     hidden: false,

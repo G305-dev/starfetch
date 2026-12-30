@@ -1,3 +1,4 @@
+import {isMakerDecisionMode,matchesDecisionActor,matchesVerificationActor,matchesVerifier} from "./approval-authorization";
 /**
  * Fail-closed WHT 0.7.0 maker and receipt checks. These pure helpers are not a
  * route registration or an authorization grant; the service remains authoritative.
@@ -25,7 +26,7 @@ export function canRequestWhtChange070(capability:unknown,detail:unknown,actor:s
 export function whtChangeReceiptMatches070(response:unknown,detail:unknown,actor:string,body:unknown):boolean{
  if(!uuid(actor)||!validWhtChange(body)||!row(body)||!isWhtAction(body.action)||!validOperationalResponse("a45","requestWhtRemittanceChange",202,response)||!validOperationalResponse("a45","getWhtRemittanceBatch",200,detail)||!row(response)||!row(response.data)||!row(detail)||!row(detail.data))return false;
  const r=response.data,d=detail.data,p=WHT_ACTIONS[body.action];
- if(!row(r.target)||!row(r.maker)||!row(r.details)||!version(d.version)||!uuid(d.id)||!uuid(r.id)||r.action!==body.action||r.status!=="PENDING"||r.decisionMode!=="MAKER_CHECKER"||r.checker!==null||r.maker.staffId!==actor||r.target.type!=="wht_remittance_batch"||r.target.id!==d.id||r.target.version!==d.version||r.requiredMakerPermission!==p.maker||r.requiredCheckerPermission!==p.checker||r.reason!==body.reason)return false;
+ if(!row(r.target)||!row(r.maker)||!row(r.details)||!version(d.version)||!uuid(d.id)||!uuid(r.id)||r.action!==body.action||r.status!=="PENDING"||!isMakerDecisionMode(r)||r.checker!==null||r.maker.staffId!==actor||r.target.type!=="wht_remittance_batch"||r.target.id!==d.id||r.target.version!==d.version||r.requiredMakerPermission!==p.maker||r.requiredCheckerPermission!==p.checker||r.reason!==body.reason)return false;
  const x=r.details;if(x.action!==body.action||x.fromStatus!==d.status)return false;
  for(const k of ["batchReference","currency","amountMinor","allocationCount","scheduleHash","authorityCode","periodStart","periodEnd","whtPolicyCode","clearingAccountCode"])if(x[k]!==d[k])return false;
  const next=body.action==="WHT_REMITTANCE_AUTHORIZE"?"AUTHORIZED":body.action==="WHT_REMITTANCE_CANCEL"?"CANCELLED":body.action==="WHT_REMITTANCE_CORRECTION"?"CORRECTED":body.outcome;
@@ -56,14 +57,14 @@ function verifiedStatus(response:unknown,approval:unknown):{d:Record<string,unkn
 }
 /** Backend status and explicit grants must agree before offering independent verification. */
 export function canVerifyWht070(response:unknown,approval:unknown,actor:string,permissions:readonly string[]):boolean{
- const x=verifiedStatus(response,approval);if(!x||!uuid(actor)||!row(x.a.maker)||actor===x.a.maker.staffId||!permissions.includes("approvals.read")||!permissions.includes("finance.read")||!permissions.includes("money-flows.verify")||x.d.requiredPermission!=="money-flows.verify"||x.d.canVerify!==true||x.d.verification!==null||!Array.isArray(x.d.blockers)||x.d.blockers.length!==0||!row(x.d.stepUp))return false;
+ const x=verifiedStatus(response,approval);if(!x||!uuid(actor)||!row(x.a.maker)||!matchesVerificationActor(x.a,actor)||!permissions.includes("approvals.read")||!permissions.includes("finance.read")||!permissions.includes("money-flows.verify")||x.d.requiredPermission!=="money-flows.verify"||x.d.canVerify!==true||x.d.verification!==null||!Array.isArray(x.d.blockers)||x.d.blockers.length!==0||!row(x.d.stepUp))return false;
  const b=x.d.stepUp;return b.operation==="finance.money-flow.verify"&&b.targetType==="admin_approval_request"&&b.targetId===x.a.id&&b.targetVersion===x.a.version;
 }
 /** A checker may rely only on a verifier distinct from both the maker and checker. */
 export function hasIndependentWhtVerification070(response:unknown,approval:unknown,checker:string):boolean{
- const x=verifiedStatus(response,approval);if(!x||!uuid(checker)||!row(x.a.maker)||!row(x.a.target)||checker===x.a.maker.staffId||!row(x.d.verification))return false;
+ const x=verifiedStatus(response,approval);if(!x||!uuid(checker)||!row(x.a.maker)||!row(x.a.target)||!matchesDecisionActor(x.a,checker)||!row(x.d.verification))return false;
  const v=x.d.verification;
- return v.outcome==="VERIFIED"&&v.approvalRequestId===x.a.id&&v.action===x.a.action&&v.targetType===x.a.target.type&&v.targetId===x.a.target.id&&v.targetVersion===x.a.target.version&&v.requestPayloadHash===x.d.requestPayloadHash&&v.makerStaffId===x.a.maker.staffId&&uuid(v.verifiedByStaffId)&&v.verifiedByStaffId!==x.a.maker.staffId&&v.verifiedByStaffId!==checker;
+ return v.outcome==="VERIFIED"&&v.approvalRequestId===x.a.id&&v.action===x.a.action&&v.targetType===x.a.target.type&&v.targetId===x.a.target.id&&v.targetVersion===x.a.target.version&&v.requestPayloadHash===x.d.requestPayloadHash&&v.makerStaffId===x.a.maker.staffId&&uuid(v.verifiedByStaffId)&&matchesVerifier(x.a,checker,v.verifiedByStaffId);
 }
 
 /** Read-only policy predicate for a future WHT checker path. It does not enable decisions. */
@@ -73,7 +74,7 @@ export function canDecideWht070(capability:unknown,approval:unknown,actor:string
  if(!validWhtApprovalDetails070(a.details,a.action as string))return false;
  if(!permissions.includes(p.checker)||!row(c.viewer)||c.viewer.staffId!==actor||c.governance!=="ENABLED"||!Array.isArray(c.permissions)||!c.permissions.includes(p.checker)||!row(c.features)||!row(c.features.FINANCIAL_LEDGER)||c.features.FINANCIAL_LEDGER.state!=="ENABLED"||!row(c.actions)||!row(c.actions[a.action as WhtAction]))return false;
  const grant=c.actions[a.action as WhtAction];if(!row(grant))return false;if(grant.feature!=="ENABLED"||grant.decide!==true||grant.makerPermission!==p.maker||grant.checkerPermission!==p.checker)return false;
- if(!uuid(a.id)||!version(a.version)||a.etag!=='"'+a.version+'"'||a.status!=="PENDING"||a.decisionMode!=="MAKER_CHECKER"||a.checker!==null||a.requiredMakerPermission!==p.maker||a.requiredCheckerPermission!==p.checker||!row(a.maker)||!uuid(a.maker.staffId)||a.maker.staffId===actor||!row(a.target)||a.target.type!=="wht_remittance_batch"||!uuid(a.target.id)||!version(a.target.version)||!row(a.viewer)||!row(a.viewer.stepUp)||!row(a.viewer.stepUp[kind]))return false;
+ if(!uuid(a.id)||!version(a.version)||a.etag!=='"'+a.version+'"'||a.status!=="PENDING"||!isMakerDecisionMode(a)||a.checker!==null||a.requiredMakerPermission!==p.maker||a.requiredCheckerPermission!==p.checker||!row(a.maker)||!uuid(a.maker.staffId)||!matchesDecisionActor(a,actor)||!row(a.target)||a.target.type!=="wht_remittance_batch"||!uuid(a.target.id)||!version(a.target.version)||!row(a.viewer)||!row(a.viewer.stepUp)||!row(a.viewer.stepUp[kind]))return false;
  if(a.viewer[kind==="approve"?"canApprove":"canReject"]!==true||!(a.viewer.blockedReason==null||(kind==="reject"&&a.viewer.blockedReason==="INDEPENDENT_ACTOR_REQUIRED")))return false;
  const b=a.viewer.stepUp[kind];if(b.operation!=="governance."+kind||b.targetType!=="admin_approval_request"||b.targetId!==a.id||b.targetVersion!==a.version)return false;
  if(kind==="approve"&&p.independentVerification&&(!permissions.includes("finance.read")||!hasIndependentWhtVerification070(verification,a,actor)))return false;
@@ -86,5 +87,5 @@ export function canDecideWht070(capability:unknown,approval:unknown,actor:string
 export function whtVerificationReceiptMatches070(response:unknown,approval:unknown,actor:string,body:unknown):boolean{
  if(!validOperationalResponse("a45","verifyMoneyFlow",201,response)||!row(response)||!row(response.data)||!row(approval)||!row(body)||!validOperationalRequest("a45","verifyMoneyFlow",body)||!isWhtAction(approval.action)||!whtRequiresIndependentVerification070(approval.action)||!uuid(actor)||!row(approval.target)||!row(approval.maker))return false;
  const v=response.data;
- return approval.status==="PENDING"&&version(approval.version)&&approval.etag==='"'+approval.version+'"'&&approval.target.type==="wht_remittance_batch"&&uuid(approval.id)&&uuid(approval.target.id)&&version(approval.target.version)&&uuid(approval.maker.staffId)&&approval.maker.staffId!==actor&&body.approvalRequestId===approval.id&&typeof body.requestPayloadHash==="string"&&/^[a-f0-9]{64}$/.test(body.requestPayloadHash)&&typeof body.reason==="string"&&v.approvalRequestId===approval.id&&v.action===approval.action&&v.targetType===approval.target.type&&v.targetId===approval.target.id&&v.targetVersion===approval.target.version&&v.requestPayloadHash===body.requestPayloadHash&&v.reason===body.reason.trim()&&v.outcome==="VERIFIED"&&v.makerStaffId===approval.maker.staffId&&v.verifiedByStaffId===actor;
+ return approval.status==="PENDING"&&version(approval.version)&&approval.etag==='"'+approval.version+'"'&&approval.target.type==="wht_remittance_batch"&&uuid(approval.id)&&uuid(approval.target.id)&&version(approval.target.version)&&uuid(approval.maker.staffId)&&matchesVerificationActor(approval,actor)&&body.approvalRequestId===approval.id&&typeof body.requestPayloadHash==="string"&&/^[a-f0-9]{64}$/.test(body.requestPayloadHash)&&typeof body.reason==="string"&&v.approvalRequestId===approval.id&&v.action===approval.action&&v.targetType===approval.target.type&&v.targetId===approval.target.id&&v.targetVersion===approval.target.version&&v.requestPayloadHash===body.requestPayloadHash&&v.reason===body.reason.trim()&&v.outcome==="VERIFIED"&&v.makerStaffId===approval.maker.staffId&&v.verifiedByStaffId===actor;
 }

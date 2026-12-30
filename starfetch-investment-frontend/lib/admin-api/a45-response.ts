@@ -1,3 +1,4 @@
+import {approvalAuthorization,isMakerDecisionMode,matchesVerificationActor} from "./approval-authorization";
 import {isWhtAction} from "./wht-070-contract";
 import {validOperationalResponse} from "./operational-contract-validate";
 /** Stage 0 success validation and financial consistency. Browser receives only declared DTOs. */
@@ -81,7 +82,15 @@ function consistent(v:Row):boolean {
   if(Array.isArray(v.totalsByCurrency)&&v.totalsByCurrency.some(x=>x.postedDebitMinor!==x.postedCreditMinor))return false;
   return true;
 }
-export function validA45Response(op:A45Operation,status:number,envelope:unknown,params:Record<string,string>,body:Row={},ifMatch:string|null=null,rawQuery=""):boolean {
+/** Same-actor evidence is accepted only against the signed approval, not inferred
+ * from the verifier record. The ordinary distinct-actor contract is unchanged. */
+function sameActorVerification(v:Row,approval:unknown):boolean {
+  return obj(approval)&&validateApproval(approval).ok&&approvalAuthorization(approval)==="SUPER_ADMIN_SINGLE_ACTOR"&&
+    obj(approval.maker)&&obj(approval.target)&&uuid(v.verifiedByStaffId)&&matchesVerificationActor(approval,v.verifiedByStaffId)&&
+    approval.id===v.approvalRequestId&&approval.action===v.action&&approval.target.type===v.targetType&&
+    approval.target.id===v.targetId&&approval.target.version===v.targetVersion&&approval.maker.staffId===v.makerStaffId;
+}
+export function validA45Response(op:A45Operation,status:number,envelope:unknown,params:Record<string,string>,body:Row={},ifMatch:string|null=null,rawQuery="",approvalProof?:unknown):boolean {
   if(status!==op.successStatus||!obj(envelope)||!obj(envelope.data)||!obj(envelope.meta)||
      typeof envelope.meta.requestId!=="string"||!/^[A-Za-z0-9._-]{1,100}$/.test(envelope.meta.requestId))return false;
   // WHT was added in 0.7.0; the 0.5.1 schema does not know its actions.
@@ -104,10 +113,10 @@ export function validA45Response(op:A45Operation,status:number,envelope:unknown,
           v.details.targetTermVersionId !== body.targetTermVersionId || !obj(v.details.consent) || !obj(body.consent) ||
           ["method", "reference", "termsContentHash", "consentedAt"].some(k => (v.details as Row).consent && ((v.details as Row).consent as Row)[k] !== (body.consent as Row)[k]))) return false;
     }
-    return isA45StepUpAction(action)&&!!policy&&validateApproval(v).ok&&v.action===action&&v.status==="PENDING"&&v.decisionMode==="MAKER_CHECKER"&&v.checker===null&&uuid(v.id)&&
+    return isA45StepUpAction(action)&&!!policy&&validateApproval(v).ok&&v.action===action&&v.status==="PENDING"&&isMakerDecisionMode(v)&&v.checker===null&&uuid(v.id)&&
       typeof body.reason==="string"&&v.reason===body.reason.trim()&&v.requiredMakerPermission===policy.maker&&v.requiredCheckerPermission===policy.checker&&v.etag==='"'+v.version+'"'&&
       obj(v.target)&&v.target.id===expectedId&&version(v.target.version)&&ifMatch==='"'+v.target.version+'"'&&v.target.type===A45_STEP_UP_OPERATIONS[action].targetType&&
-      obj(v.maker)&&uuid(v.maker.staffId)&&obj(v.viewer)&&v.viewer.canApprove===false&&v.viewer.canReject===false;
+      obj(v.maker)&&uuid(v.maker.staffId)&&obj(v.viewer)&&(approvalAuthorization(v)==="SUPER_ADMIN_SINGLE_ACTOR"||(v.viewer.canApprove===false&&v.viewer.canReject===false));
   }
   if (op.id === "redemptionQuote" || op.id === "rolloverQuote") {
     if (!Array.isArray(v.blockers) || typeof v.canRequest !== "boolean" ||
@@ -122,12 +131,12 @@ export function validA45Response(op:A45Operation,status:number,envelope:unknown,
     if (target !== null && (!obj(v.quote.target) || v.quote.target.productTermVersionId !== target)) return false;
     return true;
   }
-  if(op.id==="moneyFlowVerify")return v.approvalRequestId===body.approvalRequestId&&v.requestPayloadHash===body.requestPayloadHash&&v.reason===String(body.reason).trim()&&v.outcome==="VERIFIED"&&uuid(v.makerStaffId)&&uuid(v.verifiedByStaffId)&&v.makerStaffId!==v.verifiedByStaffId;
+  if(op.id==="moneyFlowVerify")return v.approvalRequestId===body.approvalRequestId&&v.requestPayloadHash===body.requestPayloadHash&&v.reason===String(body.reason).trim()&&v.outcome==="VERIFIED"&&uuid(v.makerStaffId)&&uuid(v.verifiedByStaffId)&&(v.makerStaffId!==v.verifiedByStaffId||sameActorVerification(v,approvalProof));
   if(op.id==="moneyFlowVerification"){
     if(v.approvalRequestId!==params.approvalRequestId||!Array.isArray(v.blockers))return false;
     if(v.canVerify===true&&(!v.required||v.requestStatus!=="PENDING"||v.verification!==null||v.blockers.length!==0||!obj(v.stepUp)))return false;
     if(obj(v.stepUp)&&(v.stepUp.operation!=="finance.money-flow.verify"||v.stepUp.targetType!=="admin_approval_request"||v.stepUp.targetId!==v.approvalRequestId||v.stepUp.targetVersion!==v.requestVersion))return false;
-    if(obj(v.verification)&&(v.verification.approvalRequestId!==v.approvalRequestId||v.verification.action!==v.action||v.verification.requestPayloadHash!==v.requestPayloadHash||v.verification.makerStaffId===v.verification.verifiedByStaffId||v.canVerify===true))return false;
+    if(obj(v.verification)&&(v.verification.approvalRequestId!==v.approvalRequestId||v.verification.action!==v.action||v.verification.requestPayloadHash!==v.requestPayloadHash||(v.verification.makerStaffId===v.verification.verifiedByStaffId&&!sameActorVerification(v.verification,approvalProof))||v.canVerify===true))return false;
     return true;
   }
   if(op.id==="interestSchedule"){

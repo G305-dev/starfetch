@@ -1,3 +1,4 @@
+import {isMakerDecisionMode} from "./approval-authorization";
 /** Isolated-development maker requests; upstream must enforce token binding atomically. */
 import {NextResponse,type NextRequest} from 'next/server';
 import {adminBffHostDenial,STAFF_CSRF_HEADER} from '@/lib/admin/host-policy';
@@ -25,7 +26,7 @@ function actionReady(a:unknown,action:string,maker:string,checker:string,targetT
  const b=a.stepUp;return b.operation===`governance.request.${action}`&&b.targetType===targetType&&(b.targetId===targetId||(clientTarget&&(b.targetId==='<client uuid>'||b.targetId==='{requestId}')))&&b.targetVersion===version;
 }
 function receiptMatches(x:unknown,action:string,type:string,target:string,version:number,maker:string,checker:string,actor:string):boolean{
- if(!row(x)||!valid('ApprovalRequest',x)||!validateApproval(x).ok||x.action!==action||x.status!=='PENDING'||x.decisionMode!=='MAKER_CHECKER'||x.checker!==null||x.requiredMakerPermission!==maker||x.requiredCheckerPermission!==checker||!row(x.target)||x.target.type!==type||x.target.id!==target||x.target.version!==version||!row(x.maker)||x.maker.kind!=='STAFF'||x.maker.staffId!==actor||!row(x.details)||Object.keys(x.details).length!==1||x.details.action!==action||!row(x.viewer)||typeof x.viewer.canApprove!=='boolean'||typeof x.viewer.canReject!=='boolean'||typeof x.viewer.canCancel!=='boolean')return false;
+ if(!row(x)||!valid('ApprovalRequest',x)||!validateApproval(x).ok||x.action!==action||x.status!=='PENDING'||!isMakerDecisionMode(x)||x.checker!==null||x.requiredMakerPermission!==maker||x.requiredCheckerPermission!==checker||!row(x.target)||x.target.type!==type||x.target.id!==target||x.target.version!==version||!row(x.maker)||x.maker.kind!=='STAFF'||x.maker.staffId!==actor||!row(x.details)||Object.keys(x.details).length!==1||x.details.action!==action||!row(x.viewer)||typeof x.viewer.canApprove!=='boolean'||typeof x.viewer.canReject!=='boolean'||typeof x.viewer.canCancel!=='boolean')return false;
  return typeof x.version==='number'&&Number.isSafeInteger(x.version)&&x.version>=1&&x.etag===`"${x.version}"`;
 }
 function daysValid(p:Record<string,unknown>,max:number,required:boolean):boolean{
@@ -76,5 +77,5 @@ export async function handleA89Maker(req:NextRequest,segments:readonly string[])
   return NextResponse.json({error:classifyA2Error(st,{error:{code:error.code,context:safe}})},{status:st,headers:NO_STORE});
  }return fail(502,'INVALID_RESPONSE','The approval request outcome could not be confirmed.');}
  if(result.status!==202||!row(result.json)||!valid('Meta',result.json.meta)||!receiptMatches(result.json.data,action,type,target,version,maker,checker,actor.session.staffId))return fail(502,'INVALID_RESPONSE','The outcome could not be confirmed; inspect approvals.');
- const d=result.json.data as Record<string,unknown>,v=d.viewer as Record<string,unknown>;return NextResponse.json({data:{id:d.id,action:d.action,status:d.status,version:d.version,etag:d.etag,decisionMode:d.decisionMode,checker:null,target:{type,id:target,version},maker:{kind:'STAFF',staffId:actor.session.staffId},requiredMakerPermission:maker,requiredCheckerPermission:checker,details:{action},viewer:{canApprove:v.canApprove,canReject:v.canReject,canCancel:v.canCancel}},meta:{}},{status:202,headers:NO_STORE});
+ const d=result.json.data as Record<string,unknown>,v=d.viewer as Record<string,unknown>;return NextResponse.json({data:{id:d.id,action:d.action,status:d.status,version:d.version,etag:d.etag,decisionMode:d.decisionMode,authorizationMode:d.authorizationMode,authorizationPolicy:d.authorizationPolicy,checker:null,target:{type,id:target,version},maker:{kind:'STAFF',staffId:actor.session.staffId},requiredMakerPermission:maker,requiredCheckerPermission:checker,details:{action},viewer:{canApprove:v.canApprove,canReject:v.canReject,canCancel:v.canCancel}},meta:{}},{status:202,headers:NO_STORE});
 }
